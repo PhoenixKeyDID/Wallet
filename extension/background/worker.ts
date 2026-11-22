@@ -24,10 +24,12 @@
  *
  * ## Grants last as long as the browser session, and no longer
  *
- * A remembered grant needs a screen to review and revoke it, and a wallet whose
- * revocation screen does not exist yet should not be handing out permissions
- * that outlive the browser. `chrome.storage.session` is cleared when the
- * browser closes, which is a revocation UI that cannot have a bug in it.
+ * A remembered grant needs a screen to review and revoke it. The popup's
+ * Settings now lists the connected sites and revokes them one at a time (the
+ * record is read and written through `grants.ts`, shared with this worker), but
+ * a grant still does not outlive the browser: `chrome.storage.session` is
+ * cleared when the browser closes, which is a revocation UI that cannot have a
+ * bug in it.
  */
 import {
   CHANNEL,
@@ -43,6 +45,7 @@ import {
   type Response as RpcResponse,
 } from "../src/rpc/protocol";
 import { createRegistry, type WindowPort } from "./pending";
+import { grantOrigin, readGrants } from "./grants";
 
 // Only what is used, structurally typed — this repo does not carry
 // `@types/chrome`, and a hand-written surface is one a reviewer can check.
@@ -86,20 +89,9 @@ type Chrome = {
 
 const chrome = (globalThis as unknown as { chrome: Chrome }).chrome;
 
-const GRANTS_KEY = "phoenix.cip30.grants";
-
 /** Origins the user has said yes to, this browser session. */
-async function grants(): Promise<Record<string, true>> {
-  const got = await chrome.storage.session.get(GRANTS_KEY);
-  const v = got[GRANTS_KEY];
-  return v && typeof v === "object" ? (v as Record<string, true>) : {};
-}
-
-async function grant(origin: string): Promise<void> {
-  const all = await grants();
-  all[origin] = true;
-  await chrome.storage.session.set({ [GRANTS_KEY]: all });
-}
+const grants = () => readGrants(chrome.storage.session);
+const grant = (origin: string) => grantOrigin(chrome.storage.session, origin);
 
 // ─── The open wallet windows, by origin ──────────────────────────────────────
 

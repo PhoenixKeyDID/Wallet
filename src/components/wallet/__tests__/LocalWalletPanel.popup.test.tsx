@@ -90,6 +90,7 @@ vi.mock("@/lib/cardano", async (orig) => {
 });
 
 import { LocalWalletPanel } from "../LocalWalletPanel";
+import type { ConnectedSites } from "../ConnectedSitesCard";
 import { BalanceView } from "../BalanceView";
 import { NOTICES_STALE_EVENT, UNREAD_FIGURE } from "../moneyNotice";
 
@@ -129,12 +130,12 @@ async function renderWithI18n(node: ReactElement) {
   return render(<I18nextProvider i18n={i}>{node}</I18nextProvider>);
 }
 
-function renderPopup() {
-  return renderWithI18n(<LocalWalletPanel layout="popup" />);
+function renderPopup(connectedSites?: ConnectedSites) {
+  return renderWithI18n(<LocalWalletPanel layout="popup" connectedSites={connectedSites} />);
 }
 
-async function unlockFirst() {
-  const view = await renderPopup();
+async function unlockFirst(connectedSites?: ConnectedSites) {
+  const view = await renderPopup(connectedSites);
   const pw = (await screen.findByLabelText(en.local_password)) as HTMLInputElement;
   fireEvent.change(pw, { target: { value: "correct horse battery staple" } });
   fireEvent.click(screen.getByRole("button", { name: en.local_unlock_cta }));
@@ -306,6 +307,73 @@ describe("popup: removing a saved wallet", () => {
     await waitFor(() => expect(ctx.removed).toEqual(["w2"]));
     await waitFor(() => expect(screen.queryByText("Savings")).toBeNull());
     expect(screen.getByRole("button", { name: en.local_lock_cta })).toBeTruthy();
+  });
+});
+
+describe("popup: connected sites", () => {
+  /** A host record the cases can read back: what is granted, and what was revoked. */
+  function hostSites(origins: string[], opts: { listFails?: boolean } = {}) {
+    const granted = new Set(origins);
+    const revoked: string[] = [];
+    const sites: ConnectedSites = {
+      list: async () => {
+        if (opts.listFails) throw new Error("storage unavailable");
+        return [...granted].sort();
+      },
+      revoke: async (origin) => {
+        revoked.push(origin);
+        granted.delete(origin);
+      },
+    };
+    return { sites, revoked };
+  }
+  async function openSettings(sites?: ConnectedSites) {
+    ctx.wallets = [wallet("w1", "Daily")];
+    await unlockFirst(sites);
+    fireEvent.click(screen.getAllByRole("button", { name: en.popup_nav_settings })[0]!);
+    await screen.findByText(en.popup_settings_wallets);
+  }
+  const disconnectName = (site: string) => en.popup_sites_disconnect_named.replace("{{site}}", site);
+
+  it("lists each granted site by its host, the full origin on hover", async () => {
+    const { sites } = hostSites(["https://dex.example", "https://pool.example:8443"]);
+    await openSettings(sites);
+    await screen.findByText(en.popup_sites_title);
+    const dex = await screen.findByText("dex.example");
+    expect(dex.getAttribute("title")).toBe("https://dex.example");
+    expect(screen.getByText("pool.example:8443").getAttribute("title")).toBe("https://pool.example:8443");
+    expect(screen.getByRole("button", { name: disconnectName("dex.example") })).toBeTruthy();
+    expect(screen.getByText(en.popup_sites_session_note)).toBeTruthy();
+    expect(screen.queryByText(en.popup_sites_empty)).toBeNull();
+  });
+
+  it("Disconnect revokes that origin only, and its row leaves the list", async () => {
+    const host = hostSites(["https://dex.example", "https://pool.example"]);
+    await openSettings(host.sites);
+    fireEvent.click(await screen.findByRole("button", { name: disconnectName("dex.example") }));
+    await waitFor(() => expect(host.revoked).toEqual(["https://dex.example"]));
+    await waitFor(() => expect(screen.queryByText("dex.example")).toBeNull());
+    expect(screen.getByText("pool.example")).toBeTruthy();
+  });
+
+  it("with nothing granted, says so", async () => {
+    await openSettings(hostSites([]).sites);
+    expect(await screen.findByText(en.popup_sites_empty)).toBeTruthy();
+    expect(screen.queryByText(en.popup_sites_read_failed)).toBeNull();
+  });
+
+  it("a list that could not be read says that, and not that no site is connected", async () => {
+    await openSettings(hostSites(["https://dex.example"], { listFails: true }).sites);
+    const alert = await screen.findByText(en.popup_sites_read_failed);
+    expect(alert.getAttribute("role")).toBe("alert");
+    expect(screen.queryByText(en.popup_sites_empty)).toBeNull();
+    expect(screen.queryByText("dex.example")).toBeNull();
+  });
+
+  it("without a host record there is no Connected sites section", async () => {
+    await openSettings();
+    expect(screen.queryByText(en.popup_sites_title)).toBeNull();
+    expect(screen.queryByText(en.popup_sites_empty)).toBeNull();
   });
 });
 

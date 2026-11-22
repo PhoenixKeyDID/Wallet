@@ -86,6 +86,10 @@ const SUBMIT_ERROR = "src/lib/cardano/submitError.ts";
 const UTXO_SELECT = "src/lib/cardano/utxoSelect.ts";
 const SIGN_DATA = "src/lib/keystore/signData.ts";
 const WORKER = "extension/background/worker.ts";
+// The grant record the worker checks and the popup's Settings revokes from,
+// and the Settings card that lists it.
+const GRANTS = "extension/background/grants.ts";
+const SITES_CARD = "src/components/wallet/ConnectedSitesCard.tsx";
 const DATA_SIGN_VIEW = "extension/src/DataSignView.tsx";
 // The one rule for which outputs at the wallet's addresses are its own money,
 // and the CIP-30 path that reads UTxOs back from another wallet.
@@ -135,6 +139,7 @@ const TESTS = [
   // Conway sets read bare or under tag 258, on the screen and in the signer.
   "src/lib/keystore/__tests__/tag258Sets.test.ts",
   "extension/background/__tests__/worker.test.ts",
+  "extension/background/__tests__/grants.test.ts",
   "extension/src/__tests__/DataSignView.test.tsx",
   "scripts/__tests__/classifyRun.test.ts",
   "scripts/__tests__/checkExtensionPackage.test.ts",
@@ -341,6 +346,42 @@ const MUTANTS = [
     file: PANEL,
     from: "setRemoving(w.id);\n                                setRemoveAck(false);",
     to: "setRemoving(w.id);\n                                setRemoveAck(true);",
+  },
+  {
+    name: "connected-sites: revoking leaves the origin granted",
+    file: GRANTS,
+    from: "  delete all[origin];",
+    to: "  void origin;",
+  },
+  {
+    name: "connected-sites: revoking one origin clears every site's grant",
+    file: GRANTS,
+    from: "  delete all[origin];",
+    to: "  for (const k of Object.keys(all)) delete all[k];",
+  },
+  {
+    name: "connected-sites: Disconnect never asks the host to revoke",
+    file: SITES_CARD,
+    from: "      await sites.revoke(origin);",
+    to: "      void origin;",
+  },
+  {
+    name: "connected-sites: a list that could not be read is shown as no sites connected",
+    file: SITES_CARD,
+    from: '      if (alive.current) setRead({ kind: "failed" });',
+    to: '      if (alive.current) setRead({ kind: "read", origins: [] });',
+  },
+  {
+    name: "connected-sites: the full origin is not on hover, only the host",
+    file: SITES_CARD,
+    from: "title={origin}",
+    to: "title={hostOf(origin)}",
+  },
+  {
+    name: "connected-sites: the section is drawn with no host record behind it",
+    file: PANEL,
+    from: "{connectedSites && <ConnectedSitesCard sites={connectedSites} />}",
+    to: "<ConnectedSitesCard sites={connectedSites ?? { list: async () => [], revoke: async () => {} }} />",
   },
   {
     name: "the popup flashes its welcome screen before the saved wallets are read",

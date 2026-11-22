@@ -72,6 +72,7 @@ import {
   type PopupView,
 } from "./PopupChrome";
 import { nextAccountIndex } from "./delegationFeedback";
+import { ConnectedSitesCard, type ConnectedSites } from "./ConnectedSitesCard";
 
 type Step = "list" | "words" | "confirm" | "password" | "restore" | "unlock" | "open";
 
@@ -89,8 +90,16 @@ const primaryCls =
  * `layout`: `"page"` (default) is the web page's single column; `"popup"` is the
  * extension toolbar popup — top bar, one screen at a time, tab bar at the
  * bottom. Both run the same state and handlers below; only the frame differs.
+ *
+ * `connectedSites`: the host's record of which sites may talk to the wallet
+ * (the extension popup passes the worker's grants). Given, the popup's Settings
+ * lists them under Saved wallets with a Disconnect button each; not given, that
+ * section is not drawn. This module never reads the browser's storage itself.
  */
-export function LocalWalletPanel({ layout = "page" }: { layout?: "page" | "popup" } = {}) {
+export function LocalWalletPanel({
+  layout = "page",
+  connectedSites,
+}: { layout?: "page" | "popup"; connectedSites?: ConnectedSites } = {}) {
   const { t } = useTranslation("wallet");
   // Default to preprod, not mainnet. This mode is unaudited and holds the key
   // in the page; the safe default is the network where a mistake costs nothing,
@@ -1187,6 +1196,8 @@ export function LocalWalletPanel({ layout = "page" }: { layout?: "page" | "popup
                   )}
                 </ul>
               </section>
+
+              {connectedSites && <ConnectedSitesCard sites={connectedSites} />}
 
               <section className="pw-card">
                 <h2 className="pw-section-title">{t("network_label")}</h2>
