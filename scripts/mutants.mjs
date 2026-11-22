@@ -384,6 +384,24 @@ const MUTANTS = [
     to: "<ConnectedSitesCard sites={connectedSites ?? { list: async () => [], revoke: async () => {} }} />",
   },
   {
+    name: "a browser wallet's balance stays a dash after Refresh reads it",
+    file: "src/components/wallet/Cip30Panel.tsx",
+    from: "      // The first read may have failed; a Refresh that lands is the first read.\n      setBalanceRead(true);",
+    to: "      // The first read may have failed; a Refresh that lands is the first read.",
+  },
+  {
+    name: "a Refresh from the wallet before writes its balance under the wallet connected after",
+    file: "src/components/wallet/Cip30Panel.tsx",
+    from: "      if (session !== sessionRef.current) return;\n      setLovelace(bal.lovelace);",
+    to: "      setLovelace(bal.lovelace);",
+  },
+  {
+    name: "a failed Refresh from the wallet before marks the wallet connected after as unread",
+    file: "src/components/wallet/Cip30Panel.tsx",
+    from: "    } catch (err) {\n      if (session !== sessionRef.current) return;\n      setBalanceFailed(true);",
+    to: "    } catch (err) {\n      setBalanceFailed(true);",
+  },
+  {
     name: "the popup flashes its welcome screen before the saved wallets are read",
     file: PANEL,
     from: "} else if (!listed) {",
