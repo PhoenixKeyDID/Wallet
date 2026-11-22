@@ -325,6 +325,24 @@ const MUTANTS = [
     to: "settled={!balanceFailed}",
   },
   {
+    name: "remove-wallet: the Remove button works before the warning is ticked",
+    file: PANEL,
+    from: "disabled={!removeAck || busy}",
+    to: "disabled={busy}",
+  },
+  {
+    name: "remove-wallet: confirming does not remove the wallet from the device",
+    file: PANEL,
+    from: "      await store.remove(id);",
+    to: "      void id;",
+  },
+  {
+    name: "remove-wallet: opening the warning comes with the box already ticked",
+    file: PANEL,
+    from: "setRemoving(w.id);\n                                setRemoveAck(false);",
+    to: "setRemoving(w.id);\n                                setRemoveAck(true);",
+  },
+  {
     name: "the popup flashes its welcome screen before the saved wallets are read",
     file: PANEL,
     from: "} else if (!listed) {",

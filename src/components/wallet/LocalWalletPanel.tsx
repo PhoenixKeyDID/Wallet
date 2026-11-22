@@ -160,6 +160,14 @@ export function LocalWalletPanel({ layout = "page" }: { layout?: "page" | "popup
   /** Account the user asked to move to; `null` when the switch form is closed. */
   const [switchTo, setSwitchTo] = useState<number | null>(null);
   const [switchPw, setSwitchPw] = useState("");
+  /**
+   * The saved wallet whose removal is being confirmed, and whether its owner
+   * has ticked that they hold its recovery phrase. Removing deletes the only
+   * copy this browser has; without the phrase the funds are gone, so the
+   * button that does it stays off until the box is ticked.
+   */
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [removeAck, setRemoveAck] = useState(false);
   const [revealed, setRevealed] = useState<string | null>(null);
   // Set when the wallet locks while a recovery phrase is on screen. It hides
   // the words without destroying them: see the `locked` subscriber below.
@@ -510,6 +518,26 @@ export function LocalWalletPanel({ layout = "page" }: { layout?: "page" | "popup
       if (!w) throw new Error("local_wallet_missing");
       await openAccount(id, pw, w.accountIndex ?? 0);
       setPw("");
+    } catch (e) {
+      err(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /**
+   * Delete a saved wallet from this browser. Never the open one: its keys are
+   * in memory and its name is in the header, so it is switched away from (and
+   * locked) first.
+   */
+  const removeWallet = async (id: string) => {
+    if (busy || id === activeId || !removeAck) return;
+    setBusy(true);
+    try {
+      await store.remove(id);
+      setRemoving(null);
+      setRemoveAck(false);
+      await refresh();
     } catch (e) {
       err(e);
     } finally {
@@ -1085,34 +1113,78 @@ export function LocalWalletPanel({ layout = "page" }: { layout?: "page" | "popup
               <section className="pw-card">
                 <h2 className="pw-section-title">{t("popup_settings_wallets")}</h2>
                 <ul className="pw-list">
-                  {wallets.map((w) => (
-                    <li key={w.id} className="pw-list-row">
-                      <div className="pw-list-main">
-                        <span className="pw-list-title">{w.label}</span>
-                        <span className="mono pw-list-sub">{w.firstAddress}</span>
-                      </div>
-                      {w.id === activeId ? (
-                        // A status, not a control: "Currently open", never a verb
-                        // that reads as a button for the wallet already open.
-                        <span className="pw-pill" aria-current="true">
-                          {t("popup_wallet_current")}
-                        </span>
-                      ) : (
-                        <button
-                          className="pw-btn pw-btn-small"
-                          onClick={() => {
-                            // Lock first: one wallet's keys leave memory before
-                            // the next one's password is even asked for.
-                            session.lock();
-                            setActiveId(w.id);
-                            setStep("unlock");
-                          }}
-                        >
-                          {t("popup_wallet_switch")}
-                        </button>
-                      )}
-                    </li>
-                  ))}
+                  {wallets.map((w) =>
+                    removing === w.id && w.id !== activeId ? (
+                      <li key={w.id} className="pw-list-row pw-remove-confirm">
+                        <p className="pw-remove-warn">{t("popup_wallet_remove_warning", { name: w.label })}</p>
+                        <label className="pw-check">
+                          <input
+                            type="checkbox"
+                            checked={removeAck}
+                            onChange={(e) => setRemoveAck(e.target.checked)}
+                          />
+                          <span>{t("popup_wallet_remove_ack")}</span>
+                        </label>
+                        <div className="pw-remove-actions">
+                          <button
+                            className="pw-btn pw-btn-small"
+                            onClick={() => {
+                              setRemoving(null);
+                              setRemoveAck(false);
+                            }}
+                          >
+                            {t("cancel")}
+                          </button>
+                          <button
+                            className="pw-btn pw-btn-small pw-btn-danger"
+                            disabled={!removeAck || busy}
+                            onClick={() => void removeWallet(w.id)}
+                          >
+                            {t("popup_wallet_remove_confirm")}
+                          </button>
+                        </div>
+                      </li>
+                    ) : (
+                      <li key={w.id} className="pw-list-row">
+                        <div className="pw-list-main">
+                          <span className="pw-list-title">{w.label}</span>
+                          <span className="mono pw-list-sub">{w.firstAddress}</span>
+                        </div>
+                        {w.id === activeId ? (
+                          // A status, not a control: "Currently open", never a verb
+                          // that reads as a button for the wallet already open.
+                          <span className="pw-pill" aria-current="true">
+                            {t("popup_wallet_current")}
+                          </span>
+                        ) : (
+                          <>
+                            <button
+                              className="pw-btn pw-btn-small"
+                              onClick={() => {
+                                // Lock first: one wallet's keys leave memory before
+                                // the next one's password is even asked for.
+                                session.lock();
+                                setActiveId(w.id);
+                                setStep("unlock");
+                              }}
+                            >
+                              {t("popup_wallet_switch")}
+                            </button>
+                            <button
+                              className="pw-btn pw-btn-small"
+                              aria-label={t("popup_wallet_remove_named", { name: w.label })}
+                              onClick={() => {
+                                setRemoving(w.id);
+                                setRemoveAck(false);
+                              }}
+                            >
+                              {t("popup_wallet_remove")}
+                            </button>
+                          </>
+                        )}
+                      </li>
+                    ),
+                  )}
                 </ul>
               </section>
 

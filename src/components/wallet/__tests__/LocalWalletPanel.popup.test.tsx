@@ -30,6 +30,8 @@ const ctx = vi.hoisted(() => ({
   openGate: null as Promise<void> | null,
   /** When set, listing the saved wallets waits for this. */
   listGate: null as Promise<void> | null,
+  /** Ids the store was asked to delete. */
+  removed: [] as string[],
   ADDRESS: "addr_test1qpopupframeaddress0000000000000000000000000000000000000000000",
 }));
 
@@ -45,7 +47,10 @@ vi.mock("@/lib/keystore/storage", async (orig) => {
       },
       get: async (id: string) => ctx.wallets.find((w) => w.id === id),
       put: async () => {},
-      remove: async () => {},
+      remove: async (id: string) => {
+        ctx.removed.push(id);
+        ctx.wallets = ctx.wallets.filter((w) => w.id !== id);
+      },
     }),
   };
 });
@@ -96,6 +101,7 @@ afterEach(() => {
   ctx.opens = 0;
   ctx.openGate = null;
   ctx.listGate = null;
+  ctx.removed = [];
 });
 
 const wallet = (id: string, label: string) => ({
@@ -262,6 +268,46 @@ describe("popup: an open wallet", () => {
 // label into the figure ("Balance0 ADA"), and a letter before the 0 is no word
 // boundary — so that pattern would miss a made-up "0 ADA" as easily as a real one.
 const ZERO_FIGURE = /(?<![\d.,])0(?![\d.,])/;
+
+describe("popup: removing a saved wallet", () => {
+  async function openSettings() {
+    ctx.wallets = [wallet("w1", "Daily"), wallet("w2", "Savings")];
+    await unlockFirst();
+    fireEvent.click(screen.getAllByRole("button", { name: en.popup_nav_settings })[0]!);
+    await screen.findByText(en.popup_settings_wallets);
+  }
+  const removeName = (name: string) => en.popup_wallet_remove_named.replace("{{name}}", name);
+
+  it("offers Remove for a closed wallet only, never for the one that is open", async () => {
+    await openSettings();
+    expect(screen.getByRole("button", { name: removeName("Savings") })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: removeName("Daily") })).toBeNull();
+  });
+
+  it("removes nothing until the recovery-phrase box is ticked, and Cancel backs out", async () => {
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: removeName("Savings") }));
+    const confirm = screen.getByRole("button", { name: en.popup_wallet_remove_confirm }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(confirm);
+    expect(ctx.removed).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: en.cancel }));
+    expect(screen.queryByRole("button", { name: en.popup_wallet_remove_confirm })).toBeNull();
+    // Opening it again starts unticked.
+    fireEvent.click(screen.getByRole("button", { name: removeName("Savings") }));
+    expect((screen.getByRole("checkbox", { name: en.popup_wallet_remove_ack }) as HTMLInputElement).checked).toBe(false);
+  });
+
+  it("ticked and confirmed: that wallet is deleted and leaves the list; the open one stays", async () => {
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: removeName("Savings") }));
+    fireEvent.click(screen.getByRole("checkbox", { name: en.popup_wallet_remove_ack }));
+    fireEvent.click(screen.getByRole("button", { name: en.popup_wallet_remove_confirm }));
+    await waitFor(() => expect(ctx.removed).toEqual(["w2"]));
+    await waitFor(() => expect(screen.queryByText("Savings")).toBeNull());
+    expect(screen.getByRole("button", { name: en.local_lock_cta })).toBeTruthy();
+  });
+});
 
 describe("popup: what it does not make up", () => {
   it("shows a dash, not 0 ADA, while the balance has not been read", async () => {
