@@ -77,15 +77,39 @@ export function Cip30Panel() {
   const [slow, setSlow] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   /**
-   * Bumped on every connect and disconnect. A Refresh still in flight when the
-   * user disconnects and connects another wallet must not write the old
-   * wallet's balance under the new wallet's name.
+   * The number of the newest balance read. Every read — the one `connect`
+   * starts and every Refresh — takes its own, and Disconnect moves it on, so
+   * only the newest read may write. Numbering per connection was not enough: a
+   * first read that hangs, then a Refresh that lands with the new figure, and
+   * the first read coming back last wrote the older figure over the newer one.
    */
-  const sessionRef = useRef(0);
+  const readSeqRef = useRef(0);
+  /**
+   * The number of the current connect attempt. Disconnect and Cancel move it
+   * on, which lets the wallet list go at once: a connect that comes back after
+   * that — its wallet answering late, or its first balance read — must not
+   * show the wallet or clear the busy state of an attempt started after it.
+   */
+  const attemptRef = useRef(0);
+
+  /**
+   * Let go of the connect in flight, if any. Without this a Disconnect while
+   * the first balance read hung showed the wallet list with every button
+   * disabled, and Cancel could not free it: aborting reaches `enableWallet`,
+   * not `readBalance`.
+   */
+  const release = () => {
+    attemptRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setBusy(null);
+    setSlow(false);
+  };
 
   const connect = async (key: string, name: string) => {
     const ac = new AbortController();
     abortRef.current = ac;
+    const attempt = ++attemptRef.current;
     setBusy(key);
     setSlow(false);
     // Wipe the previous wallet's figures before showing the next one. Without
@@ -95,7 +119,6 @@ export function Cip30Panel() {
     setAssets([]);
     setBalanceFailed(false);
     setBalanceRead(false);
-    const session = ++sessionRef.current;
     try {
       const api = await enableWallet(key, {
         signal: ac.signal,
@@ -105,16 +128,18 @@ export function Cip30Panel() {
         api.getNetworkId(),
         api.getChangeAddress(),
       ]);
+      if (attempt !== attemptRef.current) return;
       setConn({ key, name, api, networkId, changeAddress });
+      const read = ++readSeqRef.current;
       try {
         const bal = await readBalance(api);
-        if (session !== sessionRef.current) return;
+        if (read !== readSeqRef.current) return;
         setLovelace(bal.lovelace);
         setAssets(bal.assets);
         setBalanceFailed(false);
         setBalanceRead(true);
       } catch {
-        if (session !== sessionRef.current) return;
+        if (read !== readSeqRef.current) return;
         // Connecting succeeded; only the balance read failed. Keep the session
         // and say so, instead of tearing down a working connection.
         setBalanceFailed(true);
@@ -130,13 +155,15 @@ export function Cip30Panel() {
       }
       toastApiError(err);
     } finally {
-      abortRef.current = null;
-      setBusy(null);
-      setSlow(false);
+      if (attempt === attemptRef.current) {
+        abortRef.current = null;
+        setBusy(null);
+        setSlow(false);
+      }
     }
   };
 
-  const cancelConnect = () => abortRef.current?.abort();
+  const cancelConnect = release;
 
   /**
    * CIP-30 hands back addresses as raw CBOR hex, and `BalanceView` turns what it
@@ -167,17 +194,17 @@ export function Cip30Panel() {
 
   const refresh = async () => {
     if (!conn) return;
-    const session = sessionRef.current;
+    const read = ++readSeqRef.current;
     try {
       const bal = await readBalance(conn.api);
-      if (session !== sessionRef.current) return;
+      if (read !== readSeqRef.current) return;
       setLovelace(bal.lovelace);
       setAssets(bal.assets);
       setBalanceFailed(false);
       // The first read may have failed; a Refresh that lands is the first read.
       setBalanceRead(true);
     } catch (err) {
-      if (session !== sessionRef.current) return;
+      if (read !== readSeqRef.current) return;
       setBalanceFailed(true);
       toastApiError(err);
     }
@@ -259,7 +286,8 @@ export function Cip30Panel() {
         <button
           type="button"
           onClick={() => {
-            sessionRef.current += 1;
+            readSeqRef.current += 1;
+            release();
             setConn(null);
             setLovelace(BigInt("0"));
             setAssets([]);

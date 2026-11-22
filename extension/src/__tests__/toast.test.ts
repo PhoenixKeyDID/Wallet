@@ -185,6 +185,32 @@ describe("extension toast > a banner never holds the popup hostage", () => {
     expect(document.querySelector<HTMLElement>(".phoenix-toasts")!.style.bottom).toBe("");
   });
 
+  it("moves above a tab bar that appears after the banner, and back down when it goes", async () => {
+    // An error raised on the unlock screen, then the wallet opens and the tab
+    // bar mounts under it: measured only when drawn, the banner sat on the bar
+    // for the rest of its twelve seconds.
+    toastError("wrong password, then the right one");
+    const column = document.querySelector<HTMLElement>(".phoenix-toasts")!;
+    expect(column.style.bottom).toBe("");
+    const bar = document.createElement("nav");
+    bar.className = "pw-tabbar";
+    vi.spyOn(bar, "getBoundingClientRect").mockReturnValue({ height: 57 } as DOMRect);
+    const app = document.createElement("div");
+    document.body.appendChild(app);
+    try {
+      // Mounted deep inside the app, as React would.
+      app.appendChild(bar);
+      // Mutation observers report in a microtask.
+      await Promise.resolve();
+      expect(column.style.bottom).toBe("65px");
+      bar.remove();
+      await Promise.resolve();
+      expect(column.style.bottom).toBe("");
+    } finally {
+      app.remove();
+    }
+  });
+
   it("stacks two banners instead of laying one over the other", () => {
     toastError("first");
     toastError("second");

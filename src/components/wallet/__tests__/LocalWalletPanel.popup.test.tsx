@@ -445,7 +445,7 @@ describe("popup: choosing a password", () => {
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
   const FIRST = "TestPopup-2026!";
 
-  async function reachPasswordStep() {
+  async function reachPasswordStep(first: string = FIRST) {
     await renderPopup();
     fireEvent.click(await screen.findByRole("button", { name: en.local_restore_cta }));
     fireEvent.change(await screen.findByPlaceholderText(en.local_restore_placeholder), {
@@ -454,9 +454,16 @@ describe("popup: choosing a password", () => {
     fireEvent.click(screen.getByRole("button", { name: en.local_words_next }));
     // Read the two fields from the card that chooses the password.
     const card = within((await screen.findByRole("heading", { name: en.local_password_title })).parentElement!);
-    fireEvent.change(card.getByLabelText(en.local_password), { target: { value: FIRST } });
+    fireEvent.change(card.getByLabelText(en.local_password), { target: { value: first } });
     return card.getByLabelText(en.local_password_again);
   }
+
+  it("does not call the passwords different while the first one is still empty", async () => {
+    const again = await reachPasswordStep("");
+    fireEvent.change(again, { target: { value: "TestPopup" } });
+    expect(screen.queryByText(en.local_password_mismatch)).toBeNull();
+    expect((screen.getByRole("button", { name: en.local_save_cta }) as HTMLButtonElement).disabled).toBe(true);
+  });
 
   it("says why Save is disabled once the second password has gone a different way", async () => {
     const again = await reachPasswordStep();

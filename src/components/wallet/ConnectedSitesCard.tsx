@@ -26,7 +26,7 @@ export type ConnectedSites = {
 
 type Read = { kind: "reading" } | { kind: "read"; origins: string[] } | { kind: "failed" };
 
-/** `https://app.example:8443` → `app.example:8443`; anything else as given. */
+/** An origin as its host and port, the scheme dropped; anything else as given. */
 function hostOf(origin: string): string {
   try {
     return new URL(origin).host || origin;

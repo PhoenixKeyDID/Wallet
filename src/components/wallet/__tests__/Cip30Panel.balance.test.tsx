@@ -9,19 +9,28 @@
  * the card shows a dash and no fiat line until the read is in.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, cleanup, fireEvent, screen } from "@testing-library/react";
+import { render, cleanup, fireEvent, screen, act } from "@testing-library/react";
 import i18next from "i18next";
 import type { ReactElement } from "react";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import en from "../../../../locales/en/wallet.json";
 
+const LOVELACE = BigInt(12_345_678);
 const ctx = vi.hoisted(() => ({
   /** When set, the balance read waits for this. */
   balanceGate: null as Promise<void> | null,
   /** When set, the balance read throws. */
   balanceFails: false,
-  lovelace: BigInt(12_345_678),
+  /** Read when a balance read starts, as a wallet's answer would be. */
+  lovelace: BigInt(0),
+  /** When set, the wallet's answer to "enable" waits for this. */
+  enableGate: null as Promise<void> | null,
+  /** Every balance read and every enable started, to wait on by promise, not by clock. */
+  pending: [] as Promise<unknown>[],
+  /** How many error toasts were raised. */
+  toasts: 0,
 }));
+ctx.lovelace = LOVELACE;
 
 vi.mock("@/lib/cardano", async (orig) => {
   const real = (await orig()) as Record<string, unknown>;
@@ -32,20 +41,36 @@ vi.mock("@/lib/cardano", async (orig) => {
   return {
     ...real,
     listWallets: () => [{ key: "slowwallet", name: "Slow", icon: "", apiVersion: "1" }],
-    enableWallet: async () => api,
-    readBalance: async () => {
-      // Whether this read fails is fixed when it starts, as a wallet's would be.
+    enableWallet: () => {
+      const gate = ctx.enableGate;
+      const p = (async () => {
+        if (gate) await gate;
+        return api;
+      })();
+      ctx.pending.push(p);
+      return p;
+    },
+    readBalance: () => {
+      // What this read answers is fixed when it starts, as a wallet's would be.
       const fails = ctx.balanceFails;
-      if (ctx.balanceGate) await ctx.balanceGate;
-      if (fails) throw new Error("balance read failed");
-      return { lovelace: ctx.lovelace, assets: [] };
+      const lovelace = ctx.lovelace;
+      const gate = ctx.balanceGate;
+      const p = (async () => {
+        if (gate) await gate;
+        if (fails) throw new Error("balance read failed");
+        return { lovelace, assets: [] };
+      })();
+      ctx.pending.push(p);
+      return p;
     },
     cip30Port: () => ({ kind: "cip30" }),
   };
 });
 vi.mock("@/lib/toast", async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
-  toastApiError: () => {},
+  toastApiError: () => {
+    ctx.toasts += 1;
+  },
 }));
 // The feature tabs below the card are not what this file is about.
 vi.mock("../WalletTabs", () => ({ WalletTabs: () => null }));
@@ -57,7 +82,23 @@ afterEach(() => {
   cleanup();
   ctx.balanceGate = null;
   ctx.balanceFails = false;
+  ctx.lovelace = LOVELACE;
+  ctx.enableGate = null;
+  ctx.pending = [];
+  ctx.toasts = 0;
 });
+
+/**
+ * Wait until every read and enable started so far has settled and the panel
+ * has handled what came back. The panel's own `await` on each promise was
+ * registered before this one, so it runs first; `act` then flushes the
+ * renders. A fixed sleep here let a late write land after the assertions.
+ */
+async function settle() {
+  await act(async () => {
+    await Promise.allSettled(ctx.pending);
+  });
+}
 
 async function renderWithI18n(node: ReactElement) {
   const i = i18next.createInstance();
@@ -119,7 +160,7 @@ describe("Cip30Panel: the balance card before the first read", () => {
     fireEvent.click(await screen.findByText("Slow"));
     await screen.findByText(en.balance_load_failed);
     release();
-    await new Promise((r) => setTimeout(r, 30));
+    await settle();
     const text = view.container.textContent ?? "";
     expect(text).not.toMatch(/12\.345678/);
     expect(text).toContain(`${en.balance_label}${UNREAD_FIGURE}`);
@@ -142,10 +183,136 @@ describe("Cip30Panel: the balance card before the first read", () => {
     fireEvent.click(await screen.findByText("Slow"));
     await screen.findByText(/12\.345678/);
     release();
-    await new Promise((r) => setTimeout(r, 30));
+    await settle();
     const text = view.container.textContent ?? "";
     expect(text).toMatch(/12\.345678/);
     expect(text).not.toContain(`${en.balance_label}${UNREAD_FIGURE}`);
     expect(text).not.toContain(en.balance_load_failed);
+  });
+
+  it("does not write a first read that comes back after a newer Refresh", async () => {
+    // The first read hangs; the user presses Refresh, which lands with the new
+    // figure; then the first read comes back with the old one.
+    let release!: () => void;
+    ctx.balanceGate = new Promise<void>((r) => (release = r));
+    ctx.lovelace = BigInt(1_111_111);
+    const view = await renderWithI18n(<Cip30Panel />);
+    fireEvent.click(await screen.findByText("Slow"));
+    await screen.findByText(en.disconnect);
+    ctx.balanceGate = null;
+    ctx.lovelace = BigInt(2_222_222);
+    fireEvent.click(screen.getByText(en.refresh));
+    await screen.findByText(/2\.222222/);
+    release();
+    await settle();
+    expect(ctx.pending).toHaveLength(3); // enable, the first read, the Refresh
+    const text = view.container.textContent ?? "";
+    expect(text).toMatch(/2\.222222/);
+    expect(text).not.toMatch(/1\.111111/);
+  });
+
+  it("does not mark the balance unread when a first read fails after a newer Refresh landed", async () => {
+    let release!: () => void;
+    ctx.balanceGate = new Promise<void>((r) => (release = r));
+    ctx.balanceFails = true;
+    const view = await renderWithI18n(<Cip30Panel />);
+    fireEvent.click(await screen.findByText("Slow"));
+    await screen.findByText(en.disconnect);
+    ctx.balanceGate = null;
+    ctx.balanceFails = false;
+    ctx.lovelace = BigInt(2_222_222);
+    fireEvent.click(screen.getByText(en.refresh));
+    await screen.findByText(/2\.222222/);
+    release();
+    await settle();
+    expect(ctx.pending).toHaveLength(3);
+    const text = view.container.textContent ?? "";
+    expect(text).toMatch(/2\.222222/);
+    expect(text).not.toContain(en.balance_load_failed);
+  });
+
+  it("frees the wallet list when the user disconnects while the first read hangs", async () => {
+    let release!: () => void;
+    ctx.balanceGate = new Promise<void>((r) => (release = r));
+    ctx.lovelace = BigInt(1_111_111);
+    const view = await renderWithI18n(<Cip30Panel />);
+    fireEvent.click(await screen.findByText("Slow"));
+    await screen.findByText(en.disconnect);
+    fireEvent.click(screen.getByText(en.disconnect));
+    // The list is usable at once: no locked buttons, no spinner, no Cancel.
+    const pick = (await screen.findByText("Slow")).closest("button")!;
+    expect(pick.disabled).toBe(false);
+    expect(screen.queryByText(en.connecting)).toBeNull();
+    expect(screen.queryByText(en.cancel)).toBeNull();
+    // Connect again; then the abandoned read comes back and writes nothing.
+    ctx.balanceGate = null;
+    ctx.lovelace = LOVELACE;
+    fireEvent.click(pick);
+    await screen.findByText(/12\.345678/);
+    release();
+    await settle();
+    const text = view.container.textContent ?? "";
+    expect(text).toMatch(/12\.345678/);
+    expect(text).not.toMatch(/1\.111111/);
+  });
+
+  it("does not end the next connect when an abandoned first read comes back", async () => {
+    let releaseRead!: () => void;
+    ctx.balanceGate = new Promise<void>((r) => (releaseRead = r));
+    await renderWithI18n(<Cip30Panel />);
+    fireEvent.click(await screen.findByText("Slow"));
+    await screen.findByText(en.disconnect);
+    fireEvent.click(screen.getByText(en.disconnect));
+    // The next connect waits on the wallet.
+    let releaseEnable!: () => void;
+    ctx.enableGate = new Promise<void>((r) => (releaseEnable = r));
+    ctx.balanceGate = null;
+    fireEvent.click(await screen.findByText("Slow"));
+    await screen.findByText(en.connecting);
+    releaseRead();
+    // Wait for everything but the new enable, which is held on purpose; waiting
+    // on it too would never return.
+    expect(ctx.pending).toHaveLength(3); // the first enable, its read, the new enable
+    await act(async () => {
+      await Promise.allSettled(ctx.pending.slice(0, 2));
+    });
+    // Still connecting: the old attempt's ending is not this attempt's.
+    expect(screen.queryByText(en.connecting)).not.toBeNull();
+    expect(screen.queryByText(en.cancel)).not.toBeNull();
+    expect(screen.getByText("Slow").closest("button")!.disabled).toBe(true);
+    releaseEnable();
+    await screen.findByText(/12\.345678/);
+  });
+
+  it("frees the list on Cancel, and a wallet answering after it does not connect", async () => {
+    let releaseEnable!: () => void;
+    ctx.enableGate = new Promise<void>((r) => (releaseEnable = r));
+    await renderWithI18n(<Cip30Panel />);
+    fireEvent.click(await screen.findByText("Slow"));
+    await screen.findByText(en.connecting);
+    fireEvent.click(screen.getByText(en.cancel));
+    expect(screen.queryByText(en.connecting)).toBeNull();
+    expect(screen.getByText("Slow").closest("button")!.disabled).toBe(false);
+    releaseEnable();
+    await settle();
+    expect(ctx.pending).toHaveLength(1); // the enable; no balance read started
+    expect(screen.queryByText(en.disconnect)).toBeNull();
+    expect(screen.getByText("Slow").closest("button")!.disabled).toBe(false);
+  });
+
+  it("raises no error for a Refresh that fails after the user disconnected", async () => {
+    await renderWithI18n(<Cip30Panel />);
+    fireEvent.click(await screen.findByText("Slow"));
+    await screen.findByText(/12\.345678/);
+    let release!: () => void;
+    ctx.balanceGate = new Promise<void>((r) => (release = r));
+    ctx.balanceFails = true;
+    fireEvent.click(screen.getByText(en.refresh));
+    fireEvent.click(screen.getByText(en.disconnect));
+    await screen.findByText(en.choose_wallet);
+    release();
+    await settle();
+    expect(ctx.pending).toHaveLength(3);
+    expect(ctx.toasts).toBe(0);
   });
 });

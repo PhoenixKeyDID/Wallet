@@ -91,8 +91,12 @@ function paint(kind: ToastKind, message: string): void {
  * The one column every banner sits in, newest last, so two banners stack
  * instead of covering each other. Above the popup's tab bar when there is one:
  * fixed to the bottom of the window it covered the bar and took its clicks
- * (`elementFromPoint` on a tab answered with the banner). Measured at each
- * banner, since the bar comes and goes with the lock.
+ * (`elementFromPoint` on a tab answered with the banner).
+ *
+ * Measured at each banner AND whenever the page's elements change, since the
+ * bar comes and goes with the lock: measured only when drawn, an error raised
+ * on the unlock screen sat over the tab bar that appeared under it for the
+ * rest of its twelve seconds.
  */
 function stack(): HTMLElement {
   let s = document.getElementById(STACK_ID);
@@ -102,9 +106,30 @@ function stack(): HTMLElement {
     s.className = "phoenix-toasts";
     document.body.appendChild(s);
   }
+  placeAboveTabBar(s);
+  watchTabBar();
+  return s;
+}
+
+function placeAboveTabBar(s: HTMLElement): void {
   const bar = document.querySelector(".pw-tabbar");
   s.style.bottom = bar ? `${Math.ceil(bar.getBoundingClientRect().height) + 8}px` : "";
-  return s;
+}
+
+let watching = false;
+/**
+ * Re-place the column when elements are added or removed anywhere on the page
+ * — the tab bar mounting after the unlock, or going away with a lock. Child
+ * lists only: the column's own `style` write is an attribute change, so it
+ * does not wake this up again.
+ */
+function watchTabBar(): void {
+  if (watching || typeof MutationObserver === "undefined") return;
+  new MutationObserver(() => {
+    const s = document.getElementById(STACK_ID);
+    if (s) placeAboveTabBar(s);
+  }).observe(document.body, { childList: true, subtree: true });
+  watching = true;
 }
 
 const STACK_ID = "phoenix-toasts";

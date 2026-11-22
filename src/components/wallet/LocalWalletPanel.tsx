@@ -518,9 +518,9 @@ export function LocalWalletPanel({
     if (!id || busy || !pw) return;
     // The popup picks the wallet on the unlock screen itself instead of on a
     // list before it, so the id arrives here; the page passes nothing and gets
-    // the one it already chose. Either way it becomes the active wallet before
-    // the slow part, which is what reveal and export read afterwards.
-    setActiveId(id);
+    // the one it already chose. It becomes the active wallet in `openAccount`,
+    // once its keys are actually open — not here: a wrong password must leave
+    // the active wallet as it was.
     setBusy(true);
     try {
       const w = await store.get(id);
@@ -741,8 +741,9 @@ export function LocalWalletPanel({
             </p>
           )}
           {/* The save button is disabled while the two fields differ; say why, but only once
-              the second field can no longer grow into the first (not while it is half typed). */}
-          {pw2.length > 0 && !pw.startsWith(pw2) && (
+              the second field can no longer grow into the first (not while it is half typed),
+              and not while the first is still empty — there is nothing yet to differ from. */}
+          {pw.length > 0 && pw2.length > 0 && !pw.startsWith(pw2) && (
             <p className="text-xs text-amber-brand" data-testid="password-mismatch-hint">
               {t("local_password_mismatch")}
             </p>
