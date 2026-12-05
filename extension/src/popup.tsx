@@ -22,7 +22,29 @@ import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { i18n } from "./i18n";
 import { LocalWalletPanel } from "../../src/components/wallet/LocalWalletPanel";
+import type { ConnectedSites } from "../../src/components/wallet/ConnectedSitesCard";
+import { connectedSitesOver, type RuntimeMessenger, type SessionArea, type StorageEvents } from "../background/grants";
 import "./popup.css";
+
+/**
+ * The sites the worker has granted, for Settings to list and revoke. Read
+ * through `grants.ts`, the same module the worker uses, so the popup cannot
+ * look under a different key than the one the worker checks — and revoked by
+ * asking the worker, never by writing the record here: two pages writing one
+ * key lose each other's writes (`grants.ts`, "One writer"). Outside an
+ * extension page (no `chrome.storage.session`) there is no record, and the
+ * panel draws no section for it.
+ */
+function connectedSitesOf(): ConnectedSites | undefined {
+  const c = (globalThis as unknown as {
+    chrome?: { storage?: Partial<StorageEvents> & { session?: SessionArea }; runtime?: RuntimeMessenger };
+  }).chrome;
+  const area = c?.storage?.session;
+  if (!area || !c?.runtime) return undefined;
+  const events = c.storage?.onChanged ? { onChanged: c.storage.onChanged } : undefined;
+  return connectedSitesOver(area, c.runtime, events);
+}
+const connectedSites = connectedSitesOf();
 
 /**
  * The popup draws its own frame (top bar, bottom tabs) through
@@ -31,7 +53,7 @@ import "./popup.css";
  * they are on screen before a wallet exists and in Settings after.
  */
 function App() {
-  return <LocalWalletPanel layout="popup" />;
+  return <LocalWalletPanel layout="popup" connectedSites={connectedSites} />;
 }
 
 const el = document.getElementById("root");

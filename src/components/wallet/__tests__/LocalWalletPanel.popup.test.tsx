@@ -30,6 +30,8 @@ const ctx = vi.hoisted(() => ({
   openGate: null as Promise<void> | null,
   /** When set, listing the saved wallets waits for this. */
   listGate: null as Promise<void> | null,
+  /** Ids the store was asked to delete. */
+  removed: [] as string[],
   ADDRESS: "addr_test1qpopupframeaddress0000000000000000000000000000000000000000000",
 }));
 
@@ -45,7 +47,10 @@ vi.mock("@/lib/keystore/storage", async (orig) => {
       },
       get: async (id: string) => ctx.wallets.find((w) => w.id === id),
       put: async () => {},
-      remove: async () => {},
+      remove: async (id: string) => {
+        ctx.removed.push(id);
+        ctx.wallets = ctx.wallets.filter((w) => w.id !== id);
+      },
     }),
   };
 });
@@ -85,6 +90,7 @@ vi.mock("@/lib/cardano", async (orig) => {
 });
 
 import { LocalWalletPanel } from "../LocalWalletPanel";
+import type { ConnectedSites } from "../ConnectedSitesCard";
 import { BalanceView } from "../BalanceView";
 import { NOTICES_STALE_EVENT, UNREAD_FIGURE } from "../moneyNotice";
 
@@ -96,6 +102,7 @@ afterEach(() => {
   ctx.opens = 0;
   ctx.openGate = null;
   ctx.listGate = null;
+  ctx.removed = [];
 });
 
 const wallet = (id: string, label: string) => ({
@@ -123,12 +130,12 @@ async function renderWithI18n(node: ReactElement) {
   return render(<I18nextProvider i18n={i}>{node}</I18nextProvider>);
 }
 
-function renderPopup() {
-  return renderWithI18n(<LocalWalletPanel layout="popup" />);
+function renderPopup(connectedSites?: ConnectedSites) {
+  return renderWithI18n(<LocalWalletPanel layout="popup" connectedSites={connectedSites} />);
 }
 
-async function unlockFirst() {
-  const view = await renderPopup();
+async function unlockFirst(connectedSites?: ConnectedSites) {
+  const view = await renderPopup(connectedSites);
   const pw = (await screen.findByLabelText(en.local_password)) as HTMLInputElement;
   fireEvent.change(pw, { target: { value: "correct horse battery staple" } });
   fireEvent.click(screen.getByRole("button", { name: en.local_unlock_cta }));
@@ -263,6 +270,220 @@ describe("popup: an open wallet", () => {
 // boundary — so that pattern would miss a made-up "0 ADA" as easily as a real one.
 const ZERO_FIGURE = /(?<![\d.,])0(?![\d.,])/;
 
+describe("popup: removing a saved wallet", () => {
+  async function openSettings() {
+    ctx.wallets = [wallet("w1", "Daily"), wallet("w2", "Savings")];
+    await unlockFirst();
+    fireEvent.click(screen.getAllByRole("button", { name: en.popup_nav_settings })[0]!);
+    await screen.findByText(en.popup_settings_wallets);
+  }
+  const removeName = (name: string) => en.popup_wallet_remove_named.replace("{{name}}", name);
+
+  it("offers Remove for a closed wallet only, never for the one that is open", async () => {
+    await openSettings();
+    expect(screen.getByRole("button", { name: removeName("Savings") })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: removeName("Daily") })).toBeNull();
+  });
+
+  it("removes nothing until the recovery-phrase box is ticked, and Cancel backs out", async () => {
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: removeName("Savings") }));
+    const confirm = screen.getByRole("button", { name: en.popup_wallet_remove_confirm }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(confirm);
+    expect(ctx.removed).toEqual([]);
+    // Ticked, then backed out of: the tick must not survive the Cancel.
+    fireEvent.click(screen.getByRole("checkbox", { name: en.popup_wallet_remove_ack }));
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: en.cancel }));
+    expect(screen.queryByRole("button", { name: en.popup_wallet_remove_confirm })).toBeNull();
+    // Opening it again starts unticked.
+    fireEvent.click(screen.getByRole("button", { name: removeName("Savings") }));
+    expect((screen.getByRole("checkbox", { name: en.popup_wallet_remove_ack }) as HTMLInputElement).checked).toBe(false);
+  });
+
+  it("ticked and confirmed: that wallet is deleted and leaves the list; the open one stays", async () => {
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: removeName("Savings") }));
+    fireEvent.click(screen.getByRole("checkbox", { name: en.popup_wallet_remove_ack }));
+    fireEvent.click(screen.getByRole("button", { name: en.popup_wallet_remove_confirm }));
+    await waitFor(() => expect(ctx.removed).toEqual(["w2"]));
+    await waitFor(() => expect(screen.queryByText("Savings")).toBeNull());
+    expect(screen.getByRole("button", { name: en.local_lock_cta })).toBeTruthy();
+  });
+
+  it("a lock ends a half-made removal: after unlocking, the row asks nothing and nothing is ticked", async () => {
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: removeName("Savings") }));
+    fireEvent.click(screen.getByRole("checkbox", { name: en.popup_wallet_remove_ack }));
+    expect((screen.getByRole("button", { name: en.popup_wallet_remove_confirm }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    fireEvent.click(screen.getByRole("button", { name: en.local_lock_cta }));
+    const pw = (await screen.findByLabelText(en.local_password)) as HTMLInputElement;
+    fireEvent.change(pw, { target: { value: "correct horse battery staple" } });
+    fireEvent.click(screen.getByRole("button", { name: en.local_unlock_cta }));
+    await screen.findByRole("button", { name: en.local_lock_cta });
+    fireEvent.click(screen.getAllByRole("button", { name: en.popup_nav_settings })[0]!);
+    await screen.findByText(en.popup_settings_wallets);
+    expect(screen.queryByRole("button", { name: en.popup_wallet_remove_confirm })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: en.popup_wallet_remove_ack })).toBeNull();
+    expect(screen.getByRole("button", { name: removeName("Savings") })).toBeTruthy();
+    // Opening the removal again starts unticked: the tick from before the lock is gone.
+    fireEvent.click(screen.getByRole("button", { name: removeName("Savings") }));
+    expect((screen.getByRole("checkbox", { name: en.popup_wallet_remove_ack }) as HTMLInputElement).checked).toBe(false);
+    expect(ctx.removed).toEqual([]);
+  });
+});
+
+describe("popup: connected sites", () => {
+  /** A host record the cases can read back: what is granted, and what was revoked. */
+  function hostSites(origins: string[], opts: { listFails?: boolean; watchable?: boolean } = {}) {
+    const granted = new Set(origins);
+    const revoked: string[] = [];
+    /** The card's change listeners, as the host holds them. */
+    const watchers = new Set<() => void>();
+    const sites: ConnectedSites = {
+      list: async () => {
+        if (opts.listFails) throw new Error("storage unavailable");
+        return [...granted].sort();
+      },
+      revoke: async (origin) => {
+        revoked.push(origin);
+        granted.delete(origin);
+      },
+      ...(opts.watchable
+        ? {
+            watch: (onChange: () => void) => {
+              watchers.add(onChange);
+              return () => void watchers.delete(onChange);
+            },
+          }
+        : {}),
+    };
+    /** Another page changed the record: grant `origin` and tell whoever listens. */
+    const grantElsewhere = (origin: string) => {
+      granted.add(origin);
+      for (const w of watchers) w();
+    };
+    return { sites, revoked, watchers, grantElsewhere };
+  }
+  async function openSettings(sites?: ConnectedSites) {
+    ctx.wallets = [wallet("w1", "Daily")];
+    await unlockFirst(sites);
+    fireEvent.click(screen.getAllByRole("button", { name: en.popup_nav_settings })[0]!);
+    await screen.findByText(en.popup_settings_wallets);
+  }
+  const disconnectName = (site: string) => en.popup_sites_disconnect_named.replace("{{site}}", site);
+
+  it("lists each granted site by its host, the full origin on hover", async () => {
+    const { sites } = hostSites(["https://dex.example", "https://pool.example:8443"]);
+    await openSettings(sites);
+    await screen.findByText(en.popup_sites_title);
+    const dex = await screen.findByText("dex.example");
+    expect(dex.getAttribute("title")).toBe("https://dex.example");
+    expect(screen.getByText("pool.example:8443").getAttribute("title")).toBe("https://pool.example:8443");
+    expect(screen.getByRole("button", { name: disconnectName("dex.example") })).toBeTruthy();
+    expect(screen.getByText(en.popup_sites_session_note)).toBeTruthy();
+    expect(screen.queryByText(en.popup_sites_empty)).toBeNull();
+  });
+
+  it("Disconnect revokes that origin only, and its row leaves the list", async () => {
+    const host = hostSites(["https://dex.example", "https://pool.example"]);
+    await openSettings(host.sites);
+    fireEvent.click(await screen.findByRole("button", { name: disconnectName("dex.example") }));
+    await waitFor(() => expect(host.revoked).toEqual(["https://dex.example"]));
+    await waitFor(() => expect(screen.queryByText("dex.example")).toBeNull());
+    expect(screen.getByText("pool.example")).toBeTruthy();
+  });
+
+  it("keeps the scheme of a site not on https, so two schemes of one host are two rows", async () => {
+    const host = hostSites(["http://dex.example", "https://dex.example"]);
+    await openSettings(host.sites);
+    const plain = await screen.findByText("http://dex.example");
+    expect(plain.getAttribute("title")).toBe("http://dex.example");
+    expect(screen.getByText("dex.example").getAttribute("title")).toBe("https://dex.example");
+    // The two buttons are named apart, and each ends its own grant.
+    fireEvent.click(screen.getByRole("button", { name: disconnectName("http://dex.example") }));
+    await waitFor(() => expect(host.revoked).toEqual(["http://dex.example"]));
+    expect(screen.getByRole("button", { name: disconnectName("dex.example") })).toBeTruthy();
+  });
+
+  it("a site connected while Settings is open joins the list, and the card stops listening when it goes", async () => {
+    const host = hostSites(["https://dex.example"], { watchable: true });
+    await openSettings(host.sites);
+    await screen.findByText("dex.example");
+    expect(host.watchers.size).toBe(1);
+    host.grantElsewhere("https://pool.example");
+    expect(await screen.findByText("pool.example")).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: en.popup_nav_home })[0]!);
+    await waitFor(() => expect(screen.queryByText(en.popup_sites_title)).toBeNull());
+    expect(host.watchers.size).toBe(0);
+  });
+
+  it("a disconnect that fails says so on that row, and the row stays", async () => {
+    const host = hostSites(["https://dex.example", "https://pool.example"]);
+    host.sites.revoke = async () => {
+      throw new Error("worker did not answer");
+    };
+    await openSettings(host.sites);
+    fireEvent.click(await screen.findByRole("button", { name: disconnectName("dex.example") }));
+    const alert = await screen.findByText(en.popup_sites_revoke_failed);
+    expect(alert.getAttribute("role")).toBe("alert");
+    expect(alert.closest("li")?.textContent).toContain("dex.example");
+    expect(screen.getByText("pool.example")).toBeTruthy();
+  });
+
+  it("an older read that answers last does not hide a site connected since", async () => {
+    let releaseFirst: ((origins: string[]) => void) | undefined;
+    let onChange: (() => void) | undefined;
+    const sites: ConnectedSites = {
+      list: () =>
+        releaseFirst === undefined
+          ? new Promise<string[]>((resolve) => {
+              releaseFirst = resolve;
+            })
+          : Promise.resolve(["https://a.example", "https://b.example"]),
+      revoke: async () => {},
+      watch: (cb) => {
+        onChange = cb;
+        return () => {
+          onChange = undefined;
+        };
+      },
+    };
+    await openSettings(sites);
+    await waitFor(() => expect(onChange).toBeDefined());
+    // The record changes while the first read is still out; the second read answers first.
+    onChange!();
+    expect(await screen.findByText("b.example")).toBeTruthy();
+    // The first read lands last, with the list from before b.example connected.
+    releaseFirst!(["https://a.example"]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByText("b.example")).toBeTruthy();
+  });
+
+  it("with nothing granted, says so", async () => {
+    await openSettings(hostSites([]).sites);
+    expect(await screen.findByText(en.popup_sites_empty)).toBeTruthy();
+    expect(screen.queryByText(en.popup_sites_read_failed)).toBeNull();
+  });
+
+  it("a list that could not be read says that, and not that no site is connected", async () => {
+    await openSettings(hostSites(["https://dex.example"], { listFails: true }).sites);
+    const alert = await screen.findByText(en.popup_sites_read_failed);
+    expect(alert.getAttribute("role")).toBe("alert");
+    expect(screen.queryByText(en.popup_sites_empty)).toBeNull();
+    expect(screen.queryByText("dex.example")).toBeNull();
+  });
+
+  it("without a host record there is no Connected sites section", async () => {
+    await openSettings();
+    expect(screen.queryByText(en.popup_sites_title)).toBeNull();
+    expect(screen.queryByText(en.popup_sites_empty)).toBeNull();
+  });
+});
+
 describe("popup: what it does not make up", () => {
   it("shows a dash, not 0 ADA, while the balance has not been read", async () => {
     // "0 ADA" in large type over "Balance not read" is a number the page made
@@ -331,7 +552,7 @@ describe("popup: choosing a password", () => {
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
   const FIRST = "TestPopup-2026!";
 
-  async function reachPasswordStep() {
+  async function reachPasswordStep(first: string = FIRST) {
     await renderPopup();
     fireEvent.click(await screen.findByRole("button", { name: en.local_restore_cta }));
     fireEvent.change(await screen.findByPlaceholderText(en.local_restore_placeholder), {
@@ -340,9 +561,16 @@ describe("popup: choosing a password", () => {
     fireEvent.click(screen.getByRole("button", { name: en.local_words_next }));
     // Read the two fields from the card that chooses the password.
     const card = within((await screen.findByRole("heading", { name: en.local_password_title })).parentElement!);
-    fireEvent.change(card.getByLabelText(en.local_password), { target: { value: FIRST } });
+    fireEvent.change(card.getByLabelText(en.local_password), { target: { value: first } });
     return card.getByLabelText(en.local_password_again);
   }
+
+  it("does not call the passwords different while the first one is still empty", async () => {
+    const again = await reachPasswordStep("");
+    fireEvent.change(again, { target: { value: "TestPopup" } });
+    expect(screen.queryByText(en.local_password_mismatch)).toBeNull();
+    expect((screen.getByRole("button", { name: en.local_save_cta }) as HTMLButtonElement).disabled).toBe(true);
+  });
 
   it("says why Save is disabled once the second password has gone a different way", async () => {
     const again = await reachPasswordStep();

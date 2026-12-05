@@ -96,6 +96,11 @@
 # that was never created.
 /src/lib/cardano/submitError.test.ts           @AladinContract @GreenSun-Tech
 /src/lib/cardano/submitError.ts                @AladinContract @GreenSun-Tech
+# Lists the sites the wallet is connected to by origin, and checks that
+# Disconnect revokes exactly the origin shown. The hosts are reserved
+# documentation names that resolve nowhere; listed so an edit that turns one
+# into a real host needs an owner's eye.
+/src/components/wallet/__tests__/LocalWalletPanel.popup.test.tsx  @AladinContract @GreenSun-Tech
 
 # The two files a stranger reads first, and the ones a search engine indexes.
 # `docs/Phoenix Wallet-Feat.md` names the Midnight redemption portal and two

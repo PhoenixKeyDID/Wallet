@@ -86,6 +86,10 @@ const SUBMIT_ERROR = "src/lib/cardano/submitError.ts";
 const UTXO_SELECT = "src/lib/cardano/utxoSelect.ts";
 const SIGN_DATA = "src/lib/keystore/signData.ts";
 const WORKER = "extension/background/worker.ts";
+// The grant record the worker checks and the popup's Settings revokes from,
+// and the Settings card that lists it.
+const GRANTS = "extension/background/grants.ts";
+const SITES_CARD = "src/components/wallet/ConnectedSitesCard.tsx";
 const DATA_SIGN_VIEW = "extension/src/DataSignView.tsx";
 // The one rule for which outputs at the wallet's addresses are its own money,
 // and the CIP-30 path that reads UTxOs back from another wallet.
@@ -122,6 +126,8 @@ const TESTS = [
   "src/components/wallet/__tests__/LocalWalletPanel.context.test.tsx",
   "src/components/wallet/__tests__/LocalWalletPanel.popup.test.tsx",
   "src/components/wallet/__tests__/Cip30Panel.balance.test.tsx",
+  // Where the extension's banners sit relative to the popup's tab bar.
+  "extension/src/__tests__/toast.test.ts",
   "scripts/__tests__/checkPopupCss.test.ts",
   "scripts/__tests__/checkLocales.test.ts",
   "extension/background/__tests__/pending.test.ts",
@@ -142,6 +148,9 @@ const TESTS = [
   // Conway sets read bare or under tag 258, on the screen and in the signer.
   "src/lib/keystore/__tests__/tag258Sets.test.ts",
   "extension/background/__tests__/worker.test.ts",
+  "extension/background/__tests__/grants.test.ts",
+  // The worker as the grant record's one writer, through its message listener.
+  "extension/background/__tests__/worker.grants.test.ts",
   "extension/src/__tests__/DataSignView.test.tsx",
   "scripts/__tests__/classifyRun.test.ts",
   "scripts/__tests__/checkExtensionPackage.test.ts",
@@ -335,6 +344,60 @@ const MUTANTS = [
     to: "settled={!balanceFailed}",
   },
   {
+    name: "remove-wallet: the Remove button works before the warning is ticked",
+    file: PANEL,
+    from: "disabled={!removeAck || busy}",
+    to: "disabled={busy}",
+  },
+  {
+    name: "remove-wallet: confirming does not remove the wallet from the device",
+    file: PANEL,
+    from: "      await store.remove(id);",
+    to: "      void id;",
+  },
+  {
+    name: "remove-wallet: opening the warning comes with the box already ticked",
+    file: PANEL,
+    from: "setRemoving(w.id);\n                                setRemoveAck(false);",
+    to: "setRemoving(w.id);\n                                setRemoveAck(true);",
+  },
+  {
+    name: "connected-sites: revoking leaves the origin granted",
+    file: GRANTS,
+    from: "  delete all[origin];",
+    to: "  void origin;",
+  },
+  {
+    name: "connected-sites: revoking one origin clears every site's grant",
+    file: GRANTS,
+    from: "  delete all[origin];",
+    to: "  for (const k of Object.keys(all)) delete all[k];",
+  },
+  {
+    name: "connected-sites: Disconnect never asks the host to revoke",
+    file: SITES_CARD,
+    from: "      await sites.revoke(origin);",
+    to: "      void origin;",
+  },
+  {
+    name: "connected-sites: a list that could not be read is shown as no sites connected",
+    file: SITES_CARD,
+    from: '      if (current()) setRead({ kind: "failed" });',
+    to: '      if (current()) setRead({ kind: "read", origins: [] });',
+  },
+  {
+    name: "connected-sites: the full origin is not on hover, only the host",
+    file: SITES_CARD,
+    from: "title={origin}",
+    to: "title={siteLabel(origin)}",
+  },
+  {
+    name: "connected-sites: the section is drawn with no host record behind it",
+    file: PANEL,
+    from: "{connectedSites && <ConnectedSitesCard sites={connectedSites} />}",
+    to: "<ConnectedSitesCard sites={connectedSites ?? { list: async () => [], revoke: async () => {} }} />",
+  },
+  {
     name: "a browser wallet's balance stays a dash after Refresh reads it",
     file: "src/components/wallet/Cip30Panel.tsx",
     from: "      // The first read may have failed; a Refresh that lands is the first read.\n      setBalanceRead(true);",
@@ -343,14 +406,188 @@ const MUTANTS = [
   {
     name: "a Refresh from the wallet before writes its balance under the wallet connected after",
     file: "src/components/wallet/Cip30Panel.tsx",
-    from: "      if (session !== sessionRef.current) return;\n      setLovelace(bal.lovelace);",
+    from: "      if (read !== readSeqRef.current) return;\n      setLovelace(bal.lovelace);",
     to: "      setLovelace(bal.lovelace);",
   },
   {
     name: "a failed Refresh from the wallet before marks the wallet connected after as unread",
     file: "src/components/wallet/Cip30Panel.tsx",
-    from: "    } catch (err) {\n      if (session !== sessionRef.current) return;\n      setBalanceFailed(true);",
+    from: "    } catch (err) {\n      if (read !== readSeqRef.current) return;\n      setBalanceFailed(true);",
     to: "    } catch (err) {\n      setBalanceFailed(true);",
+  },
+  {
+    name: "cip30-read-order: a Refresh does not take its own read number",
+    file: "src/components/wallet/Cip30Panel.tsx",
+    from: "    const read = ++readSeqRef.current;\n    try {\n      const bal = await readBalance(conn.api);",
+    to: "    const read = readSeqRef.current;\n    try {\n      const bal = await readBalance(conn.api);",
+  },
+  {
+    name: "cip30-read-order: a first read that comes back after a newer Refresh writes its figure",
+    file: "src/components/wallet/Cip30Panel.tsx",
+    from: "        if (read !== readSeqRef.current) return;\n        setLovelace(bal.lovelace);",
+    to: "        setLovelace(bal.lovelace);",
+  },
+  {
+    name: "cip30-read-order: a first read that fails after a newer Refresh marks the balance unread",
+    file: "src/components/wallet/Cip30Panel.tsx",
+    from: "      } catch {\n        if (read !== readSeqRef.current) return;",
+    to: "      } catch {",
+  },
+  {
+    name: "cip30-release: Disconnect while the first read hangs leaves the wallet list locked",
+    file: "src/components/wallet/Cip30Panel.tsx",
+    from: "            readSeqRef.current += 1;\n            release();",
+    to: "            readSeqRef.current += 1;",
+  },
+  {
+    name: "cip30-release: Disconnect does not move the read number on, so a Refresh failing after it raises an error",
+    file: "src/components/wallet/Cip30Panel.tsx",
+    from: "            readSeqRef.current += 1;\n            release();",
+    to: "            release();",
+  },
+  {
+    name: "cip30-release: an abandoned connect ends the busy state of the connect after it",
+    file: "src/components/wallet/Cip30Panel.tsx",
+    from: "      if (attempt === attemptRef.current) {\n        abortRef.current = null;",
+    to: "      if (true) {\n        abortRef.current = null;",
+  },
+  {
+    name: "cip30-release: Cancel does not free the wallet list",
+    file: "src/components/wallet/Cip30Panel.tsx",
+    from: "  const cancelConnect = release;",
+    to: "  const cancelConnect = () => abortRef.current?.abort();",
+  },
+  {
+    name: "cip30-release: a wallet answering after Cancel still connects",
+    file: "src/components/wallet/Cip30Panel.tsx",
+    from: "      if (attempt !== attemptRef.current) return;\n      setConn(",
+    to: "      setConn(",
+  },
+  {
+    name: "password-mismatch: the passwords are called different while the first is still empty",
+    file: PANEL,
+    from: "{pw.length > 0 && pw2.length > 0 && !pw.startsWith(pw2) && (",
+    to: "{pw2.length > 0 && !pw.startsWith(pw2) && (",
+  },
+  {
+    name: "toast-tabbar: a banner drawn before the tab bar appears stays over it",
+    file: "extension/src/toast.ts",
+    from: "  placeAboveTabBar(s);\n  watchTabBar();",
+    to: "  placeAboveTabBar(s);",
+  },
+  // PR #85 review: the grant record has one writer, a revoke reaches a request
+  // still in the window, and the popup's smaller leftovers.
+  {
+    name: "connected-sites: a revoke and a grant run side by side, and the later write puts back what the other changed",
+    file: GRANTS,
+    from: "    const next = tail.then(step, step);",
+    to: "    const next = step(); /* MUT_GRANTS_QUEUE */",
+    marker: "MUT_GRANTS_QUEUE",
+  },
+  {
+    name: "connected-sites: a deciding read does not wait for the revoke asked for before it",
+    file: GRANTS,
+    from: "    read: () => inTurn(() => readGrants(area)),",
+    to: "    read: () => readGrants(area) /* MUT_GRANTS_READ_QUEUE */,",
+    marker: "MUT_GRANTS_READ_QUEUE",
+  },
+  {
+    name: "connected-sites: the popup writes the record itself instead of asking the worker",
+    file: GRANTS,
+    from: "    revoke: (origin: string) => revokeThroughWorker(runtime, origin),",
+    to: "    revoke: (origin: string) => (void runtime, createGrantStore(area).revoke(origin)) /* MUT_POPUP_WRITES */,",
+    marker: "MUT_POPUP_WRITES",
+  },
+  {
+    name: "connected-sites: a worker answer that is not ok reads as a done revoke",
+    file: GRANTS,
+    from: "  if (answer && answer.ok === true) return;",
+    to: "  if (answer) return; /* MUT_REVOKE_ANSWER */",
+    marker: "MUT_REVOKE_ANSWER",
+  },
+  {
+    name: "connected-sites: the worker takes a revoke message from any page",
+    file: WORKER,
+    from: "    if (!isExtensionPage(sender.url, \"popup.html\")) {",
+    to: "    if (!isExtensionPage(sender.url, \"popup.html\") && false /* MUT_REVOKE_ANY_SENDER */) {",
+    marker: "MUT_REVOKE_ANY_SENDER",
+  },
+  {
+    name: "connected-sites: any storage change reads as a change to the grants",
+    file: GRANTS,
+    from: "    if (areaName === \"session\" && GRANTS_KEY in changes) onChange();",
+    to: "    if (areaName === areaName || GRANTS_KEY in changes) onChange(); /* MUT_WATCH_FILTER */",
+    marker: "MUT_WATCH_FILTER",
+  },
+  {
+    name: "connected-sites: an origin on http is drawn and named like the same host on https",
+    file: SITES_CARD,
+    from: "    return url.protocol === \"https:\" ? url.host : `${url.protocol}//${url.host}`;",
+    to: "    return url.host; /* MUT_SITE_SCHEME */",
+    marker: "MUT_SITE_SCHEME",
+  },
+  {
+    name: "connected-sites: the card never hears of a site connected while it is open",
+    file: SITES_CARD,
+    from: "  useEffect(() => sites.watch?.(() => void load()), [sites, load]);",
+    to: "  useEffect(() => void sites /* MUT_SITES_WATCH */, [sites, load]);",
+    marker: "MUT_SITES_WATCH",
+  },
+  {
+    name: "connected-sites: the card keeps listening after it is gone",
+    file: SITES_CARD,
+    from: "  useEffect(() => sites.watch?.(() => void load()), [sites, load]);",
+    to: "  useEffect(() => {\n    sites.watch?.(() => void load()); /* MUT_SITES_UNWATCH */\n  }, [sites, load]);",
+    marker: "MUT_SITES_UNWATCH",
+  },
+  {
+    name: "connected-sites: an older read that answers last overwrites the newer list",
+    file: SITES_CARD,
+    from: "    const current = () => alive.current && seq === readSeq.current;",
+    to: "    const current = () => alive.current; /* MUT_SITES_STALE_READ */",
+    marker: "MUT_SITES_STALE_READ",
+  },
+  {
+    name: "connected-sites: a failed disconnect says nothing",
+    file: SITES_CARD,
+    from: "      if (alive.current) setRevokeFailed(origin);",
+    to: "      void origin; /* MUT_SITES_REVOKE_SILENT */",
+    marker: "MUT_SITES_REVOKE_SILENT",
+  },
+  {
+    name: "cip30-revoke: the window's answer reaches a site disconnected while it was asking",
+    file: WORKER,
+    from: "  if (need !== \"enable\" && (await grants.read())[origin] !== true) {",
+    to: "  if (need !== \"enable\" && (await grants.read())[origin] !== true && false /* MUT_RECHECK_GRANT */) {",
+    marker: "MUT_RECHECK_GRANT",
+  },
+  {
+    name: "remove-wallet: a lock leaves a half-made removal waiting for the next unlock",
+    file: PANEL,
+    from: "      // remove row already asking to confirm, with its box already ticked.\n      setRemoving(null);",
+    to: "      // remove row already asking to confirm, with its box already ticked.\n      /* MUT_REMOVE_LOCK */",
+    marker: "MUT_REMOVE_LOCK",
+  },
+  {
+    name: "cip30-release: a connect the user cancelled raises its late failure over the connect after it",
+    file: "src/components/wallet/Cip30Panel.tsx",
+    from: "      if (attempt !== attemptRef.current) return;\n      // Cancelling is a decision",
+    to: "      /* MUT_CONNECT_LATE_ERROR */\n      // Cancelling is a decision",
+    marker: "MUT_CONNECT_LATE_ERROR",
+  },
+  {
+    name: "toast-tabbar: the page stays watched after the last banner goes",
+    file: "extension/src/toast.ts",
+    from: "    own.disconnect();\n    if (watcher === own) watcher = null;",
+    to: "    void own; /* MUT_TOAST_WATCH_FOREVER */",
+    marker: "MUT_TOAST_WATCH_FOREVER",
+  },
+  {
+    name: "toast-tabbar: a banner after the column emptied is no longer followed",
+    file: "extension/src/toast.ts",
+    from: "    if (watcher === own) watcher = null;",
+    to: "    /* MUT_TOAST_NO_REWATCH */",
+    marker: "MUT_TOAST_NO_REWATCH",
   },
   {
     name: "the popup flashes its welcome screen before the saved wallets are read",
@@ -1648,6 +1885,53 @@ const MUTANTS = [
     from: "if (qty === BigInt(0)) bad(",
     to: "if (false /* MUT_MINT_ZERO */) bad(",
     marker: "MUT_MINT_ZERO",
+  },
+  // ── #80 follow-ups: a created token whose policy has no redeemer in a body
+  // that commits to script data says the page can attach one; an empty asset
+  // name is labelled in the created and burn lists (TxSummaryView.test.tsx);
+  // a mint field that is not a map is refused as undescribable
+  // (foreignMint.test.ts). ──
+  {
+    name: "mint-followups: no 'may attach' note for a token without a mint redeemer",
+    file: TX_SUMMARY_VIEW,
+    from: "{!m.script && summary.scriptDataCommitted && (",
+    to: "{/* MUT_MINT_ATTACH_NOTE */ false && !m.script && summary.scriptDataCommitted && (",
+    marker: "MUT_MINT_ATTACH_NOTE",
+  },
+  {
+    name: "mint-followups: the 'may attach' note ignores whether the body commits to script data",
+    file: TX_SUMMARY_VIEW,
+    from: "{!m.script && summary.scriptDataCommitted && (",
+    to: "{/* MUT_MINT_ATTACH_ALWAYS */ !m.script && (",
+    marker: "MUT_MINT_ATTACH_ALWAYS",
+  },
+  {
+    name: "mint-followups: an empty asset name renders as no name at all",
+    file: TX_SUMMARY_VIEW,
+    from: 'asset.assetNameHex === "" ? `${noName} · ${policyIdShort(asset.policyId)}` : assetLabel(asset);',
+    to: 'false /* MUT_NO_NAME_LABEL */ ? `${noName} · ${policyIdShort(asset.policyId)}` : assetLabel(asset);',
+    marker: "MUT_NO_NAME_LABEL",
+  },
+  {
+    name: "mint-followups: the burn list drops the no-name label",
+    file: TX_SUMMARY_VIEW,
+    from: '<li key={b.unit}>{`${b.amount.toString()} ${listedAssetLabel(b, t("cip30_asset_no_name"))}`}</li>',
+    to: "<li key={b.unit}>{`${b.amount.toString()} ${assetLabel(b) /* MUT_BURN_NO_NAME */}`}</li>",
+    marker: "MUT_BURN_NO_NAME",
+  },
+  {
+    name: "mint-followups: the signer refuses a non-map mint field as not a transaction",
+    file: SIGN_FOREIGN,
+    from: "  let summary: TxSummary;\n  try {\n",
+    to: '  if (b.get(9) !== undefined && !(b.get(9) instanceof Map)) throw new LocalSignError("sign_foreign_not_a_tx"); /* MUT_MINT_NOT_MAP_CODE */\n  let summary: TxSummary;\n  try {\n',
+    marker: "MUT_MINT_NOT_MAP_CODE",
+  },
+  {
+    name: "mint-followups: the decoder reads a non-map mint field without refusing it",
+    file: TX_SUMMARY,
+    from: 'if (!(raw instanceof Map)) bad("this transaction mints in a shape this wallet cannot read");',
+    to: 'if (false /* MUT_MINT_NOT_MAP_READ */) bad("this transaction mints in a shape this wallet cannot read");',
+    marker: "MUT_MINT_NOT_MAP_READ",
   },
   {
     name: "signer: a body for another network is signed",

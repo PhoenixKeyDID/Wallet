@@ -146,6 +146,12 @@ describe("recovery phrase screen", () => {
     // of the components that hold them (see FORWARDS).
     "extension/src/popup.tsx#App: \"popup\"",
     "src/components/wallet/LocalWalletPanel.tsx#LocalWalletPanel: \"popup\"",
+    // The sites the user let connect: a list of web origins and the call that
+    // revokes one, read from the extension's session storage. An origin is a
+    // site's address, never a key, a phrase or a password. It reaches the copy
+    // buttons only because it is a prop of the panel that holds them.
+    "extension/src/popup.tsx#App: connectedSites",
+    "extension/src/popup.tsx#App: connectedSites reads what code outside the component keeps",
     // The tab the popup shows, derived from its own screen state — one of a
     // fixed set of screen names (`WalletTab`), or null for home/settings.
     "src/components/wallet/LocalWalletPanel.tsx#LocalWalletPanel: openTab",
@@ -197,6 +203,9 @@ describe("recovery phrase screen", () => {
     // answer, so it counts as derived from the port and what it was asked with.
     "src/components/wallet/HistoryPanel.tsx#HistoryPanel: network",
     "src/components/wallet/HistoryPanel.tsx#HistoryPanel: port",
+    // The sites the user let connect (web origins) and the call that revokes
+    // one; a prop of the panel beside the copy buttons, never copied by them.
+    "src/components/wallet/LocalWalletPanel.tsx#LocalWalletPanel: connectedSites",
     // Which layout to render, and so which markup holds the address copy
     // button; it is a layout name, never a value a button copies.
     "src/components/wallet/LocalWalletPanel.tsx#LocalWalletPanel: layout",
@@ -250,6 +259,8 @@ describe("recovery phrase screen", () => {
     };
     walk(join(REPO, "src"));
     walk(join(REPO, "extension/src"));
+    // The popup reads the connected-site grants through the worker's module.
+    walk(join(REPO, "extension/background"));
     const config = ts.getParsedCommandLineOfConfigFile(join(REPO, "tsconfig.json"), {}, {
       ...ts.sys,
       onUnRecoverableConfigFileDiagnostic: (d) => {

@@ -91,8 +91,12 @@ function paint(kind: ToastKind, message: string): void {
  * The one column every banner sits in, newest last, so two banners stack
  * instead of covering each other. Above the popup's tab bar when there is one:
  * fixed to the bottom of the window it covered the bar and took its clicks
- * (`elementFromPoint` on a tab answered with the banner). Measured at each
- * banner, since the bar comes and goes with the lock.
+ * (`elementFromPoint` on a tab answered with the banner).
+ *
+ * Measured at each banner AND whenever the page's elements change, since the
+ * bar comes and goes with the lock: measured only when drawn, an error raised
+ * on the unlock screen sat over the tab bar that appeared under it for the
+ * rest of its twelve seconds.
  */
 function stack(): HTMLElement {
   let s = document.getElementById(STACK_ID);
@@ -102,9 +106,40 @@ function stack(): HTMLElement {
     s.className = "phoenix-toasts";
     document.body.appendChild(s);
   }
+  placeAboveTabBar(s);
+  watchTabBar();
+  return s;
+}
+
+function placeAboveTabBar(s: HTMLElement): void {
   const bar = document.querySelector(".pw-tabbar");
   s.style.bottom = bar ? `${Math.ceil(bar.getBoundingClientRect().height) + 8}px` : "";
-  return s;
+}
+
+let watcher: MutationObserver | null = null;
+/**
+ * Re-place the column when elements are added or removed anywhere on the page
+ * — the tab bar mounting after the unlock, or going away with a lock. Child
+ * lists only: the column's own `style` write is an attribute change, so it
+ * does not wake this up again.
+ *
+ * Only while a banner is on screen. An observer on the whole page wakes on
+ * every render; with nothing to place it is work for nothing, so it stops when
+ * the column empties and the next banner starts it again.
+ */
+function watchTabBar(): void {
+  if (watcher || typeof MutationObserver === "undefined") return;
+  const own = new MutationObserver(() => {
+    const s = document.getElementById(STACK_ID);
+    if (s && s.childElementCount > 0) {
+      placeAboveTabBar(s);
+      return;
+    }
+    own.disconnect();
+    if (watcher === own) watcher = null;
+  });
+  own.observe(document.body, { childList: true, subtree: true });
+  watcher = own;
 }
 
 const STACK_ID = "phoenix-toasts";
