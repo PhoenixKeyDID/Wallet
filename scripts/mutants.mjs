@@ -3551,6 +3551,13 @@ const MUTANTS = [
     marker: "MUT_ATTACH_DID_SENTENCE",
   },
   {
+    name: "attach-ascii: an address or nonce refusal blames the wallet",
+    file: IMPORTED_PANEL,
+    from: ': "imported_err_local" });',
+    to: ': "imported_err_address" /* MUT_ATTACH_LOCAL_SENTENCE */ });',
+    marker: "MUT_ATTACH_LOCAL_SENTENCE",
+  },
+  {
     name: "chain-base: a build-time key with no base quietly reads the default again",
     file: CHAIN_ENV,
     from: "  if (!base) {\n",

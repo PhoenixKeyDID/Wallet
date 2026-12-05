@@ -16,7 +16,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import en from "../../../../locales/en/wallet.json";
 import { ApiError } from "@/lib/api";
 import { CONNECT_TIMEOUT_MS, WalletConnectError } from "@/lib/cardano";
-import { IMPORT_PROOF_LIFETIME_SEC } from "@/lib/wallet";
+import { IMPORT_PROOF_LIFETIME_SEC, ImportFieldError, ImportProofLocalError } from "@/lib/wallet";
 
 const BASE_HEX = "00" + "11".repeat(28) + "22".repeat(28);
 const SCRIPT_HEX = "10" + "11".repeat(28) + "22".repeat(28);
@@ -40,6 +40,8 @@ const m = vi.hoisted(() => ({
   attach: vi.fn(),
   detach: vi.fn(),
   list: vi.fn(),
+  /** When set, stands in for signImportProof; otherwise the real one runs. */
+  sign: null as null | ((...a: unknown[]) => Promise<unknown>),
 }));
 
 vi.mock("@/lib/cardano", async (orig) => {
@@ -57,6 +59,8 @@ vi.mock("@/lib/wallet", async (orig) => {
     attachImportedWallet: m.attach,
     detachImportedWallet: m.detach,
     listImportedWallets: m.list,
+    signImportProof: (...a: unknown[]) =>
+      m.sign ? m.sign(...a) : (real.signImportProof as (...b: unknown[]) => Promise<unknown>)(...a),
   };
 });
 
@@ -371,6 +375,22 @@ describe("ImportedWalletsPanel — attach", () => {
     expect(m.api.signData).not.toHaveBeenCalled();
     expect(m.attach).not.toHaveBeenCalled();
   });
+
+  it.each(["address", "nonce"] as const)(
+    "a refused %s is ours, so it gets the local sentence and never names the wallet",
+    async (field) => {
+      // Both are made on this device; the wallet only hands over bytes.
+      m.sign = () => Promise.reject(new ImportProofLocalError(new ImportFieldError(field, "refused")));
+      try {
+        mount();
+        await clickAttach();
+        expect((await screen.findByRole("alert")).textContent).toBe(tr("imported_err_local"));
+        expect(m.attach).not.toHaveBeenCalled();
+      } finally {
+        m.sign = null;
+      }
+    },
+  );
 
   it("a variant of a key already on this DID says which address holds it", async () => {
     m.list.mockResolvedValue([row(OTHER_KEY), row(VARIANT)]);

@@ -266,12 +266,11 @@ function ImportedWalletsForDid({ did }: Props) {
           // send the user to look for a problem it does not have. A DID outside
           // the form the signed message allows is a fact about the account, not
           // this device, so "reload and try again" would be a false promise.
+          // The address and the nonce are made on this device (the wallet only
+          // hands over bytes), so a refusal of either is ours and gets the
+          // local sentence.
           const field = err.cause instanceof ImportFieldError ? err.cause.field : null;
-          setNotice({
-            kind: "error",
-            key:
-              field === "did" ? "imported_err_did" : field === "address" ? "imported_err_address" : "imported_err_local",
-          });
+          setNotice({ kind: "error", key: field === "did" ? "imported_err_did" : "imported_err_local" });
           return;
         }
         const code = dataSignCode(err);
