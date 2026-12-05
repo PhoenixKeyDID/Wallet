@@ -162,8 +162,31 @@ reaches the browser:
 ```bash
 NEXT_PUBLIC_CHAIN_BASE_PREPROD=https://<your endpoint>/api/v0   # Next
 VITE_CHAIN_BASE_PREPROD=https://<your endpoint>/api/v0          # Vite, incl. the extension
-VITE_BLOCKFROST_PROJECT_ID_PREPROD=<key>   # only if the endpoint is Blockfrost's own service
+VITE_BLOCKFROST_PROJECT_ID_PREPROD=<key>   # only if that endpoint meters by a project_id header
 ```
+
+For example, the platform's own Preprod gateway (Cnode) speaks this dialect.
+Reads without a key run under a small anonymous quota and answer 429 past it;
+a `project_id` header lifts the quota and is required for submit:
+
+```bash
+VITE_CHAIN_BASE_PREPROD=https://cnode-preprod.lampnet.cloud/api/v0
+VITE_BLOCKFROST_PROJECT_ID_PREPROD=<gateway token>
+```
+
+That gateway does not send CORS headers yet (a preflight answers 405), so a
+page cannot call it straight from the browser: a web build needs a same-origin
+proxy in front of it. The extension is not affected, because the build declares
+the base's host in the manifest's host permissions.
+
+**A key always needs a base.** Setting `…_BLOCKFROST_PROJECT_ID_<NETWORK>`
+without `…_CHAIN_BASE_<NETWORK>` is refused, not resolved to a vendor host:
+`bun run build:extension` stops and names the base variable to set, and a web
+build that ships it anyway logs the same sentence on the console and reads the
+default instead. The variable keeps its old name; it is the `project_id` header
+of whatever endpoint the base names. Blockfrost's own hosted service closes
+Preview on 2026-12-15, Preprod on 2026-12-30 and Mainnet on 2027-01-31, so the
+wallet no longer falls back to it.
 
 **The extension is stricter than the web app, and refuses at build time rather
 than at run time.** `bun run build:extension` rejects an endpoint carrying a
@@ -182,12 +205,12 @@ mainnet read at a preprod node returns a confident zero rather than an error.
 `setChainSource` still wins over the build; setting neither keeps today's
 behaviour. A `project_id` compiled into a browser bundle is **public** — anyone
 who opens the page or unpacks the extension can read it. That is not a storage
-mistake, it is what using a keyed third-party indexer from a browser costs.
+mistake, it is what using a keyed endpoint from a browser costs.
 
 The dialect is Blockfrost's REST API, which is what this platform's own chain
 access already speaks — Cnode runs Dolos, and Dolos serves a Blockfrost-compatible
 face from nodes the platform operates. That is the intended endpoint: no third
-party, no API key. Byte-level parity between a given Dolos build and Blockfrost's
+party, and no key for reads. Byte-level parity between a given Dolos build and Blockfrost's
 documented shapes is **not verified here** and must not be assumed — see
 `src/lib/cardano/blockfrost.ts`.
 
@@ -232,7 +255,7 @@ session at all — they never touch the Phoenix backend.
 
 ```bash
 bun install
-bun run test          # 1939 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
+bun run test          # 1953 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
 bun run typecheck
 bun run check:locales # 4 languages × 2 namespaces must stay in step
 bun run check:i18n-keys # every key the code asks for has a string — locale parity cannot see a key missing from all four

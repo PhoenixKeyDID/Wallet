@@ -17,38 +17,27 @@
  * A `project_id` compiled into a browser bundle is **public**. Anyone who opens
  * the page, or unpacks the extension, can read it and spend the quota. That is
  * not a flaw in how it is stored — there is no way to hold a secret in code the
- * user's own browser runs. It is the price of using a keyed third-party
- * indexer at all, and the reason the platform runs its own: a self-hosted Dolos
- * MiniBF endpoint needs no key, and `…_CHAIN_BASE_*` alone (with no project id)
- * is exactly that case.
+ * user's own browser runs. It is the price of using a keyed endpoint at all,
+ * and the reason a self-hosted Dolos MiniBF endpoint needs no key:
+ * `…_CHAIN_BASE_*` alone (with no project id) is exactly that case.
  *
- * ## Why the hosts are literals here and not in `chainSource.ts`
+ * ## Why this file names no host
  *
- * `chainSource.ts` deliberately ships no URL: it is the mechanism, and a URL
- * there would be a claim about infrastructure. These three are different — they
- * are the published addresses of one named vendor, they change only when that
- * vendor changes them, and `check:urls` plus a CODEOWNERS entry make adding a
- * fourth a reviewed act. Keeping them out of the mechanism keeps the mechanism
- * honest about owning nothing.
+ * It used to carry Blockfrost's three published hosts, used whenever a build
+ * set a project id and no base. Blockfrost closes Preview on 2026-12-15,
+ * Preprod on 2026-12-30 and Mainnet on 2027-01-31, after which every one of
+ * those addresses fails. A default that points at a closed service is worse
+ * than no default: the build succeeds, the wallet loads, and every chain read
+ * fails as "the endpoint is unreachable" — sending whoever investigates to a
+ * node that is fine.
+ *
+ * So a key now needs a base, and a key without one is refused by name (see
+ * `chainSourceFromEnv`) rather than resolved to a host nobody chose. The
+ * platform's own gateway speaks the same dialect and takes the key in the same
+ * `project_id` header, so the variable names stay as they were.
  */
 import type { PhoenixNetwork } from "./address";
 import type { ChainSource } from "./chainSource";
-
-/**
- * Blockfrost's published REST hosts, one per network.
- *
- * Only ever a default: any of them is replaced by `…_CHAIN_BASE_<NETWORK>`,
- * which is how this points at the platform's own node without a code change.
- */
-// `satisfies` rather than a type annotation: the commit guard reads
-// `BLOCKFROST…: <long value>` as a key being written down, which is exactly the
-// shape it should stop. Being blunt is the right setting for that gate, so the
-// declaration moves rather than the gate.
-const BLOCKFROST_HOST = {
-  1: "https://cardano-mainnet.blockfrost.io/api/v0",
-  0: "https://cardano-preprod.blockfrost.io/api/v0",
-  2: "https://cardano-preview.blockfrost.io/api/v0",
-} satisfies Record<PhoenixNetwork, string>;
 
 const SUFFIX: Record<PhoenixNetwork, string> = { 1: "MAINNET", 0: "PREPROD", 2: "PREVIEW" };
 
@@ -90,11 +79,37 @@ function pick(env: BuildEnv, name: string): string | undefined {
 }
 
 /**
+ * Thrown when a build sets a key for a network and no endpoint to send it to.
+ *
+ * A class rather than a message match so callers — the extension build, the
+ * tests — can tell this refusal from a malformed URL without parsing prose.
+ */
+export class ChainBaseMissingError extends Error {
+  constructor(
+    readonly keyVariable: string,
+    readonly baseVariable: string,
+  ) {
+    super(
+      `${keyVariable} is set but ${baseVariable} is not. A project id needs the endpoint it ` +
+        `belongs to: set ${baseVariable} to that endpoint's base URL (up to and including the ` +
+        `API version, no trailing slash), or unset ${keyVariable}. No vendor host is assumed.`,
+    );
+    this.name = "ChainBaseMissingError";
+  }
+}
+
+/**
  * The endpoint this build was given for one network, or `null` for "none".
  *
  * `null` is not a failure and must not be reported as one: a build with no
  * variable set is the normal open-source build, and it reads the chain the way
  * it always did.
+ *
+ * A key with no base **throws** `ChainBaseMissingError`. Somebody set that key
+ * on purpose, so answering `null` would quietly read Koios instead of the
+ * endpoint they meant — and guessing a host would send their key somewhere
+ * they did not name. The extension build lets the throw stop the build; the
+ * runtime (`getChainSource`) reports it on the console and reads the default.
  *
  * Pure, and takes the environment as an argument, because the alternative is a
  * function whose behaviour depends on which bundler compiled it — untestable in
@@ -105,10 +120,15 @@ export function chainSourceFromEnv(network: PhoenixNetwork, env: BuildEnv): Chai
   const projectId = pick(env, `BLOCKFROST_PROJECT_ID_${suffix}`);
   const base = pick(env, `CHAIN_BASE_${suffix}`);
   if (!projectId && !base) return null;
-  // A base with no key is the self-hosted case and the one this is aiming at;
-  // a key with no base is Blockfrost's own service. Both are legitimate, and
-  // the difference between them is a question about the endpoint, not an error.
-  return { kind: "blockfrost", base: base ?? BLOCKFROST_HOST[network], ...(projectId ? { projectId } : {}) };
+  if (!base) {
+    // Name the variable under the prefix the key actually came in on, so the
+    // sentence tells a Vite build to set `VITE_…` and a Next build `NEXT_PUBLIC_…`.
+    const prefix = env[`VITE_BLOCKFROST_PROJECT_ID_${suffix}`]?.trim() ? "VITE_" : "NEXT_PUBLIC_";
+    throw new ChainBaseMissingError(`${prefix}BLOCKFROST_PROJECT_ID_${suffix}`, `${prefix}CHAIN_BASE_${suffix}`);
+  }
+  // A base with no key is the self-hosted case; a base with a key is a gateway
+  // that meters by `project_id` (the platform's own does). Both are legitimate.
+  return { kind: "blockfrost", base, ...(projectId ? { projectId } : {}) };
 }
 
 /**
