@@ -16,6 +16,7 @@ import {
   classifyImportError,
   detachImportedWallet,
   IMPORT_PROOF_LIFETIME_SEC,
+  ImportFieldError,
   ImportProofLocalError,
   listImportedWallets,
   samePaymentKeyAs,
@@ -262,8 +263,15 @@ function ImportedWalletsForDid({ did }: Props) {
         }
         if (err instanceof ImportProofLocalError) {
           // Refused here before the wallet was asked: naming the wallet would
-          // send the user to look for a problem it does not have.
-          setNotice({ kind: "error", key: "imported_err_local" });
+          // send the user to look for a problem it does not have. A DID outside
+          // the form the signed message allows is a fact about the account, not
+          // this device, so "reload and try again" would be a false promise.
+          const field = err.cause instanceof ImportFieldError ? err.cause.field : null;
+          setNotice({
+            kind: "error",
+            key:
+              field === "did" ? "imported_err_did" : field === "address" ? "imported_err_address" : "imported_err_local",
+          });
           return;
         }
         const code = dataSignCode(err);

@@ -355,10 +355,19 @@ describe("ImportedWalletsPanel — attach", () => {
     expect(m.attach).not.toHaveBeenCalled();
   });
 
-  it("a DID that cannot go into the signed message is refused here, without blaming or asking the wallet", async () => {
-    mount("did:phoenix:preprod:7f3a\nx");
+  it.each([
+    ["a newline", "did:phoenix:preprod:7f3a\nx"],
+    ["U+2028", "did:phoenix:preprod:7f3a\u2028x"],
+    ["U+2029", "did:phoenix:preprod:7f3a\u2029x"],
+    ["U+0085", "did:phoenix:preprod:7f3a\u0085x"],
+    ["a non-ASCII letter", "did:phoenix:preprod:7f3é"],
+  ])("a DID holding %s is refused here with the DID sentence, without asking the wallet", async (_, did) => {
+    // Not the "reload and try again" sentence: the DID comes from the account,
+    // so reloading changes nothing, and saying otherwise sends the person round
+    // a loop.
+    mount(did);
     await clickAttach();
-    expect((await screen.findByRole("alert")).textContent).toBe(tr("imported_err_local"));
+    expect((await screen.findByRole("alert")).textContent).toBe(tr("imported_err_did"));
     expect(m.api.signData).not.toHaveBeenCalled();
     expect(m.attach).not.toHaveBeenCalled();
   });

@@ -523,6 +523,7 @@
   "imported_err_not_attached": "该钱包已不再绑定到你的 DID（可能已在别处解绑）。",
   "imported_err_generic": "与 Phoenix 服务器通信时出错。请稍后重试。",
   "imported_err_local": "无法在此设备上准备请求，因此未要求钱包签名。没有绑定任何内容。请重新加载页面后重试。",
+  "imported_err_did": "您的 DID 包含绑定请求无法携带的字符，因此未要求钱包签名。没有绑定任何内容。重新加载无法解决此问题，请联系支持。",
   "imported_err_connect": "无法连接到 {{name}}。",
   "imported_err_sign": "{{name}} 无法签署该消息。",
   "imported_err_declined": "你在钱包中拒绝了签名。没有绑定任何内容。",
