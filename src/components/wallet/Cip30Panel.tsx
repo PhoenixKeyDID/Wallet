@@ -145,6 +145,9 @@ export function Cip30Panel() {
         setBalanceFailed(true);
       }
     } catch (err) {
+      // An attempt the user cancelled or moved on from has nothing left to
+      // say: its late failure would land over the connect they are in now.
+      if (attempt !== attemptRef.current) return;
       // Cancelling is a decision, not a failure: the user just pressed the
       // button we gave them, so shouting an error at them would be noise.
       if (isConnectRefused(err)) return toastError(t("connect_refused"));

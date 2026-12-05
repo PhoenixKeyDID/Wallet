@@ -25,6 +25,8 @@ const ctx = vi.hoisted(() => ({
   lovelace: BigInt(0),
   /** When set, the wallet's answer to "enable" waits for this. */
   enableGate: null as Promise<void> | null,
+  /** When set, the wallet's answer to "enable" is a failure, after its gate. */
+  enableFails: false,
   /** Every balance read and every enable started, to wait on by promise, not by clock. */
   pending: [] as Promise<unknown>[],
   /** How many error toasts were raised. */
@@ -43,8 +45,10 @@ vi.mock("@/lib/cardano", async (orig) => {
     listWallets: () => [{ key: "slowwallet", name: "Slow", icon: "", apiVersion: "1" }],
     enableWallet: () => {
       const gate = ctx.enableGate;
+      const fails = ctx.enableFails;
       const p = (async () => {
         if (gate) await gate;
+        if (fails) throw new Error("the wallet extension stopped answering");
         return api;
       })();
       ctx.pending.push(p);
@@ -84,6 +88,7 @@ afterEach(() => {
   ctx.balanceFails = false;
   ctx.lovelace = LOVELACE;
   ctx.enableGate = null;
+  ctx.enableFails = false;
   ctx.pending = [];
   ctx.toasts = 0;
 });
@@ -298,6 +303,36 @@ describe("Cip30Panel: the balance card before the first read", () => {
     expect(ctx.pending).toHaveLength(1); // the enable; no balance read started
     expect(screen.queryByText(en.disconnect)).toBeNull();
     expect(screen.getByText("Slow").closest("button")!.disabled).toBe(false);
+  });
+
+  it("raises no error when a connect the user cancelled fails later, over the connect after it", async () => {
+    let releaseOld!: () => void;
+    ctx.enableGate = new Promise<void>((r) => (releaseOld = r));
+    ctx.enableFails = true;
+    await renderWithI18n(<Cip30Panel />);
+    fireEvent.click(await screen.findByText("Slow"));
+    await screen.findByText(en.connecting);
+    fireEvent.click(screen.getByText(en.cancel));
+    // The next connect is under way, and its wallet has not answered yet.
+    ctx.enableGate = new Promise<void>(() => {});
+    ctx.enableFails = false;
+    fireEvent.click(await screen.findByText("Slow"));
+    await screen.findByText(en.connecting);
+    releaseOld();
+    await act(async () => {
+      await Promise.allSettled(ctx.pending.slice(0, 1));
+    });
+    expect(ctx.toasts).toBe(0);
+    // The connect in progress is untouched by the old one's failure.
+    expect(screen.queryByText(en.connecting)).not.toBeNull();
+  });
+
+  it("still raises the error of the connect in progress", async () => {
+    ctx.enableFails = true;
+    await renderWithI18n(<Cip30Panel />);
+    fireEvent.click(await screen.findByText("Slow"));
+    await settle();
+    expect(ctx.toasts).toBe(1);
   });
 
   it("raises no error for a Refresh that fails after the user disconnected", async () => {

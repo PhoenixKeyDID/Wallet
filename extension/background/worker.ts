@@ -26,7 +26,8 @@
  *
  * A remembered grant needs a screen to review and revoke it. The popup's
  * Settings now lists the connected sites and revokes them one at a time (the
- * record is read and written through `grants.ts`, shared with this worker), but
+ * record's shape lives in `grants.ts`, and this worker is its only writer: the
+ * popup asks it to revoke with a message), but
  * a grant still does not outlive the browser: `chrome.storage.session` is
  * cleared when the browser closes, which is a revocation UI that cannot have a
  * bug in it.
@@ -49,7 +50,7 @@ import {
   type Response as RpcResponse,
 } from "../src/rpc/protocol";
 import { createRegistry, type WindowPort } from "./pending";
-import { grantOrigin, readGrants } from "./grants";
+import { createGrantStore, isRevokeGrant } from "./grants";
 import enWallet from "../../locales/en/wallet.json";
 import viWallet from "../../locales/vi/wallet.json";
 import jaWallet from "../../locales/ja/wallet.json";
@@ -98,9 +99,13 @@ type Chrome = {
 
 const chrome = (globalThis as unknown as { chrome: Chrome }).chrome;
 
-/** Origins the user has said yes to, this browser session. */
-const grants = () => readGrants(chrome.storage.session);
-const grant = (origin: string) => grantOrigin(chrome.storage.session, origin);
+/**
+ * Origins the user has said yes to, this browser session. The one store over
+ * the record: every write and every deciding read waits its turn here, so a
+ * revoke from the popup and a grant from an `enable` cannot overwrite each
+ * other (see `grants.ts`).
+ */
+const grants = createGrantStore(chrome.storage.session);
 
 // ─── What a site is told, in the browser's own language ─────────────────────
 //
@@ -167,10 +172,14 @@ const opening = new Map<string, Promise<WindowPort | null>>();
  * fragment: a bare prefix test would also accept `approve.html.evil`.
  */
 function fromWalletWindow(port: Port): boolean {
-  const url = port.sender?.url;
+  return isExtensionPage(port.sender?.url, "approve.html");
+}
+
+/** Whether `url` is this extension's `page`, with or without a query or fragment. */
+function isExtensionPage(url: string | undefined, page: string): boolean {
   if (typeof url !== "string") return false;
-  const page = chrome.runtime.getURL("approve.html");
-  return url === page || url.startsWith(`${page}?`) || url.startsWith(`${page}#`);
+  const full = chrome.runtime.getURL(page);
+  return url === full || url.startsWith(`${full}?`) || url.startsWith(`${full}#`);
 }
 
 chrome.runtime.onConnect.addListener((port) => {
@@ -270,7 +279,7 @@ async function handle(req: Request, sender: { origin?: string; frameId?: number 
   const need = requirementOf(req.method);
   if (need === "refused") return fail(invalid(`Unknown method "${req.method}".`));
 
-  const granted = (await grants())[origin] === true;
+  const granted = (await grants.read())[origin] === true;
 
   if (need === "open") {
     // `isEnabled` must not open a window or ask anything: it is the call a page
@@ -291,15 +300,36 @@ async function handle(req: Request, sender: { origin?: string; frameId?: number 
     | { ok: false; error: ApiError }
     | undefined;
 
+  // The grant was checked when the request arrived, and the window may have
+  // sat open for minutes since. A site the user disconnected in the meantime
+  // gets nothing the window produced — not the signature, not the addresses.
+  if (need !== "enable" && (await grants.read())[origin] !== true) {
+    return fail(refused(siteText("cip30_not_connected")));
+  }
+
   if (!raw || typeof raw !== "object") return fail(internal("The wallet window gave no answer."));
   if (!raw.ok) return fail(raw.error);
   // Only a completed `enable` creates the grant — the window has by then shown
   // the origin to the user and been told yes.
-  if (need === "enable") await grant(origin);
+  if (need === "enable") await grants.grant(origin);
   return { channel: CHANNEL, kind: "res", id: req.id, ok: true, value: raw.value };
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, send) => {
+  if (isRevokeGrant(msg)) {
+    // Only the toolbar popup's Settings revokes. A content script relays only
+    // what `parseRequest` accepts, but the page that sent this is judged here
+    // anyway, from the URL the browser recorded, not from the message.
+    if (!isExtensionPage(sender.url, "popup.html")) {
+      send({ ok: false, error: "revoke refused: not sent by the wallet's popup" });
+      return undefined;
+    }
+    grants.revoke(msg.origin).then(
+      () => send({ ok: true }),
+      (e: unknown) => send({ ok: false, error: e instanceof Error ? e.message : String(e) }),
+    );
+    return true; // keep the message channel open for the async reply
+  }
   const req = parseRequest(msg);
   if (!req) return undefined;
   handle(req, sender).then(send, (e: unknown) =>

@@ -290,6 +290,11 @@ export function LocalWalletPanel({
       setSwitchPw("");
       setSwitchTo(null);
       setPw2("");
+      // A half-made decision to delete a wallet belongs to the session that
+      // made it: after a lock and an unlock, Settings must not open on a
+      // remove row already asking to confirm, with its box already ticked.
+      setRemoving(null);
+      setRemoveAck(false);
       // The next wallet opened starts on its own home screen, not on the
       // previous one's settings.
       setPopupView("home");

@@ -308,13 +308,35 @@ describe("popup: removing a saved wallet", () => {
     await waitFor(() => expect(screen.queryByText("Savings")).toBeNull());
     expect(screen.getByRole("button", { name: en.local_lock_cta })).toBeTruthy();
   });
+
+  it("a lock ends a half-made removal: after unlocking, the row asks nothing and nothing is ticked", async () => {
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: removeName("Savings") }));
+    fireEvent.click(screen.getByRole("checkbox", { name: en.popup_wallet_remove_ack }));
+    expect((screen.getByRole("button", { name: en.popup_wallet_remove_confirm }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    fireEvent.click(screen.getByRole("button", { name: en.local_lock_cta }));
+    const pw = (await screen.findByLabelText(en.local_password)) as HTMLInputElement;
+    fireEvent.change(pw, { target: { value: "correct horse battery staple" } });
+    fireEvent.click(screen.getByRole("button", { name: en.local_unlock_cta }));
+    await screen.findByRole("button", { name: en.local_lock_cta });
+    fireEvent.click(screen.getAllByRole("button", { name: en.popup_nav_settings })[0]!);
+    await screen.findByText(en.popup_settings_wallets);
+    expect(screen.queryByRole("button", { name: en.popup_wallet_remove_confirm })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: en.popup_wallet_remove_ack })).toBeNull();
+    expect(screen.getByRole("button", { name: removeName("Savings") })).toBeTruthy();
+    expect(ctx.removed).toEqual([]);
+  });
 });
 
 describe("popup: connected sites", () => {
   /** A host record the cases can read back: what is granted, and what was revoked. */
-  function hostSites(origins: string[], opts: { listFails?: boolean } = {}) {
+  function hostSites(origins: string[], opts: { listFails?: boolean; watchable?: boolean } = {}) {
     const granted = new Set(origins);
     const revoked: string[] = [];
+    /** The card's change listeners, as the host holds them. */
+    const watchers = new Set<() => void>();
     const sites: ConnectedSites = {
       list: async () => {
         if (opts.listFails) throw new Error("storage unavailable");
@@ -324,8 +346,21 @@ describe("popup: connected sites", () => {
         revoked.push(origin);
         granted.delete(origin);
       },
+      ...(opts.watchable
+        ? {
+            watch: (onChange: () => void) => {
+              watchers.add(onChange);
+              return () => void watchers.delete(onChange);
+            },
+          }
+        : {}),
     };
-    return { sites, revoked };
+    /** Another page changed the record: grant `origin` and tell whoever listens. */
+    const grantElsewhere = (origin: string) => {
+      granted.add(origin);
+      for (const w of watchers) w();
+    };
+    return { sites, revoked, watchers, grantElsewhere };
   }
   async function openSettings(sites?: ConnectedSites) {
     ctx.wallets = [wallet("w1", "Daily")];
@@ -354,6 +389,30 @@ describe("popup: connected sites", () => {
     await waitFor(() => expect(host.revoked).toEqual(["https://dex.example"]));
     await waitFor(() => expect(screen.queryByText("dex.example")).toBeNull());
     expect(screen.getByText("pool.example")).toBeTruthy();
+  });
+
+  it("keeps the scheme of a site not on https, so two schemes of one host are two rows", async () => {
+    const host = hostSites(["http://dex.example", "https://dex.example"]);
+    await openSettings(host.sites);
+    const plain = await screen.findByText("http://dex.example");
+    expect(plain.getAttribute("title")).toBe("http://dex.example");
+    expect(screen.getByText("dex.example").getAttribute("title")).toBe("https://dex.example");
+    // The two buttons are named apart, and each ends its own grant.
+    fireEvent.click(screen.getByRole("button", { name: disconnectName("http://dex.example") }));
+    await waitFor(() => expect(host.revoked).toEqual(["http://dex.example"]));
+    expect(screen.getByRole("button", { name: disconnectName("dex.example") })).toBeTruthy();
+  });
+
+  it("a site connected while Settings is open joins the list, and the card stops listening when it goes", async () => {
+    const host = hostSites(["https://dex.example"], { watchable: true });
+    await openSettings(host.sites);
+    await screen.findByText("dex.example");
+    expect(host.watchers.size).toBe(1);
+    host.grantElsewhere("https://pool.example");
+    expect(await screen.findByText("pool.example")).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: en.popup_nav_home })[0]!);
+    await waitFor(() => expect(screen.queryByText(en.popup_sites_title)).toBeNull());
+    expect(host.watchers.size).toBe(0);
   });
 
   it("with nothing granted, says so", async () => {

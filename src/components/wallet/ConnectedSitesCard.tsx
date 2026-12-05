@@ -3,9 +3,10 @@
  * to the wallet, each with a button that takes the permission back.
  *
  * This is a library component, so it never touches `chrome.*`. The host hands
- * it the two operations through `ConnectedSites` — the extension popup backs
- * them with the worker's grant record — and a host that has no such record
- * passes nothing, and the section is not drawn at all.
+ * it the operations through `ConnectedSites` (read, revoke, and optionally
+ * watch) — the extension popup backs them with the worker's grant record — and
+ * a host that has no such record passes nothing, and the section is not drawn
+ * at all.
  *
  * Disconnecting asks for no confirmation. It is the one action in Settings that
  * is undone by doing nothing special: the site asks to connect again and the
@@ -18,18 +19,32 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-/** What the host supplies: read the granted origins, and revoke one. */
+/**
+ * What the host supplies: read the granted origins, and revoke one. `watch`, if
+ * the host can report changes, calls back whenever the record changes outside
+ * this card — a site connected while Settings is open — and returns the call
+ * that stops it.
+ */
 export type ConnectedSites = {
   list(): Promise<string[]>;
   revoke(origin: string): Promise<void>;
+  watch?(onChange: () => void): () => void;
 };
 
 type Read = { kind: "reading" } | { kind: "read"; origins: string[] } | { kind: "failed" };
 
-/** An origin as its host and port, the scheme dropped; anything else as given. */
-function hostOf(origin: string): string {
+/**
+ * An origin as its host and port, the scheme dropped only when it is `https:`;
+ * anything else as given. The same host over `http:` and over `https:` is two
+ * grants to two different sites, and dropping the scheme from both drew two
+ * identical rows with the same button name — the user could not tell which one
+ * Disconnect would end.
+ */
+function siteLabel(origin: string): string {
   try {
-    return new URL(origin).host || origin;
+    const url = new URL(origin);
+    if (!url.host) return origin;
+    return url.protocol === "https:" ? url.host : `${url.protocol}//${url.host}`;
   } catch {
     return origin;
   }
@@ -67,6 +82,11 @@ export function ConnectedSitesCard({ sites }: { sites: ConnectedSites }) {
     void load();
   }, [load]);
 
+  // Read again whenever the record changes elsewhere; read only on opening,
+  // a site connected while Settings was open stayed off the list until the
+  // popup was closed and reopened.
+  useEffect(() => sites.watch?.(() => void load()), [sites, load]);
+
   const disconnect = async (origin: string) => {
     if (revoking) return;
     setRevoking(origin);
@@ -98,7 +118,7 @@ export function ConnectedSitesCard({ sites }: { sites: ConnectedSites }) {
             <li key={origin} className="pw-list-row">
               <div className="pw-list-main">
                 <span className="pw-list-title" title={origin}>
-                  {hostOf(origin)}
+                  {siteLabel(origin)}
                 </span>
                 {revokeFailed === origin && (
                   <span className="pw-error-text" role="alert">
@@ -108,7 +128,7 @@ export function ConnectedSitesCard({ sites }: { sites: ConnectedSites }) {
               </div>
               <button
                 className="pw-btn pw-btn-small"
-                aria-label={t("popup_sites_disconnect_named", { site: hostOf(origin) })}
+                aria-label={t("popup_sites_disconnect_named", { site: siteLabel(origin) })}
                 disabled={revoking !== null}
                 onClick={() => void disconnect(origin)}
               >

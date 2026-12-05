@@ -116,20 +116,30 @@ function placeAboveTabBar(s: HTMLElement): void {
   s.style.bottom = bar ? `${Math.ceil(bar.getBoundingClientRect().height) + 8}px` : "";
 }
 
-let watching = false;
+let watcher: MutationObserver | null = null;
 /**
  * Re-place the column when elements are added or removed anywhere on the page
  * — the tab bar mounting after the unlock, or going away with a lock. Child
  * lists only: the column's own `style` write is an attribute change, so it
  * does not wake this up again.
+ *
+ * Only while a banner is on screen. An observer on the whole page wakes on
+ * every render; with nothing to place it is work for nothing, so it stops when
+ * the column empties and the next banner starts it again.
  */
 function watchTabBar(): void {
-  if (watching || typeof MutationObserver === "undefined") return;
-  new MutationObserver(() => {
+  if (watcher || typeof MutationObserver === "undefined") return;
+  const own = new MutationObserver(() => {
     const s = document.getElementById(STACK_ID);
-    if (s) placeAboveTabBar(s);
-  }).observe(document.body, { childList: true, subtree: true });
-  watching = true;
+    if (s && s.childElementCount > 0) {
+      placeAboveTabBar(s);
+      return;
+    }
+    own.disconnect();
+    if (watcher === own) watcher = null;
+  });
+  own.observe(document.body, { childList: true, subtree: true });
+  watcher = own;
 }
 
 const STACK_ID = "phoenix-toasts";

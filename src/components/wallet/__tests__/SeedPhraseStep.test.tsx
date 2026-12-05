@@ -203,11 +203,11 @@ describe("recovery phrase screen", () => {
     // answer, so it counts as derived from the port and what it was asked with.
     "src/components/wallet/HistoryPanel.tsx#HistoryPanel: network",
     "src/components/wallet/HistoryPanel.tsx#HistoryPanel: port",
-    // Which layout to render, and so which markup holds the address copy
-    // button; it is a layout name, never a value a button copies.
     // The sites the user let connect (web origins) and the call that revokes
     // one; a prop of the panel beside the copy buttons, never copied by them.
     "src/components/wallet/LocalWalletPanel.tsx#LocalWalletPanel: connectedSites",
+    // Which layout to render, and so which markup holds the address copy
+    // button; it is a layout name, never a value a button copies.
     "src/components/wallet/LocalWalletPanel.tsx#LocalWalletPanel: layout",
     "src/components/wallet/PhoenixCustodyPanel.tsx#PhoenixCustodyPanel: did",
     "src/components/wallet/ReceivePanel.tsx#AddressCard: address",

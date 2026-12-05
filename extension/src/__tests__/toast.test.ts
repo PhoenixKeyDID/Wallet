@@ -211,6 +211,49 @@ describe("extension toast > a banner never holds the popup hostage", () => {
     }
   });
 
+  it("watches the page only while a banner is on screen", async () => {
+    // An observer on the whole page wakes on every render. Left on after the
+    // last banner went, it did that for the rest of the popup's life.
+    const live = new Set<MutationObserver>();
+    const Real = globalThis.MutationObserver;
+    class Counted extends Real {
+      observe(target: Node, options?: MutationObserverInit) {
+        live.add(this);
+        super.observe(target, options);
+      }
+      disconnect() {
+        live.delete(this);
+        super.disconnect();
+      }
+    }
+    globalThis.MutationObserver = Counted;
+    try {
+      // `beforeEach` emptied the column; let a watcher from an earlier case see it.
+      await Promise.resolve();
+      await Promise.resolve();
+      toastError("one");
+      expect(live.size).toBe(1);
+      document.querySelector<HTMLButtonElement>(".phoenix-toast .phoenix-toast-close")!.click();
+      await Promise.resolve();
+      expect(live.size).toBe(0);
+      // The next banner starts it again, and it still moves the column.
+      toastError("two");
+      expect(live.size).toBe(1);
+      const bar = document.createElement("nav");
+      bar.className = "pw-tabbar";
+      vi.spyOn(bar, "getBoundingClientRect").mockReturnValue({ height: 57 } as DOMRect);
+      document.body.appendChild(bar);
+      try {
+        await Promise.resolve();
+        expect(document.querySelector<HTMLElement>(".phoenix-toasts")!.style.bottom).toBe("65px");
+      } finally {
+        bar.remove();
+      }
+    } finally {
+      globalThis.MutationObserver = Real;
+    }
+  });
+
   it("stacks two banners instead of laying one over the other", () => {
     toastError("first");
     toastError("second");
