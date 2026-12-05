@@ -382,8 +382,8 @@ const MUTANTS = [
   {
     name: "connected-sites: a list that could not be read is shown as no sites connected",
     file: SITES_CARD,
-    from: '      if (alive.current) setRead({ kind: "failed" });',
-    to: '      if (alive.current) setRead({ kind: "read", origins: [] });',
+    from: '      if (current()) setRead({ kind: "failed" });',
+    to: '      if (current()) setRead({ kind: "read", origins: [] });',
   },
   {
     name: "connected-sites: the full origin is not on hover, only the host",
@@ -539,6 +539,20 @@ const MUTANTS = [
     from: "  useEffect(() => sites.watch?.(() => void load()), [sites, load]);",
     to: "  useEffect(() => {\n    sites.watch?.(() => void load()); /* MUT_SITES_UNWATCH */\n  }, [sites, load]);",
     marker: "MUT_SITES_UNWATCH",
+  },
+  {
+    name: "connected-sites: an older read that answers last overwrites the newer list",
+    file: SITES_CARD,
+    from: "    const current = () => alive.current && seq === readSeq.current;",
+    to: "    const current = () => alive.current; /* MUT_SITES_STALE_READ */",
+    marker: "MUT_SITES_STALE_READ",
+  },
+  {
+    name: "connected-sites: a failed disconnect says nothing",
+    file: SITES_CARD,
+    from: "      if (alive.current) setRevokeFailed(origin);",
+    to: "      void origin; /* MUT_SITES_REVOKE_SILENT */",
+    marker: "MUT_SITES_REVOKE_SILENT",
   },
   {
     name: "cip30-revoke: the window's answer reaches a site disconnected while it was asking",

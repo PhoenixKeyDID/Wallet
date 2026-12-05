@@ -27,11 +27,13 @@
  *
  * ## When a revoke takes effect
  *
- * At once, for every request still to be answered: the worker reads the record
+ * For every answer that has not yet been re-checked: the worker reads the record
  * when a request arrives, and reads it again when the wallet window answers
  * anything but `enable` (`handle()` in `worker.ts`). A site disconnected while
  * its request sat in an open approval window is refused that answer, and every
- * later one, until it calls `enable` again and the user approves it again.
+ * later one, until it calls `enable` again and the user approves it again. An
+ * answer whose re-check already ran before the revoke reached the queue still
+ * goes out: the revoke ends what comes after it, not a reply already on its way.
  *
  * The record lives in `chrome.storage.session`, so closing the browser still
  * revokes every grant; see the worker's docstring for why.

@@ -58,6 +58,12 @@ export function ConnectedSitesCard({ sites }: { sites: ConnectedSites }) {
   /** The origin whose revoke threw, so the row says it is still connected. */
   const [revokeFailed, setRevokeFailed] = useState<string | null>(null);
   const alive = useRef(true);
+  /**
+   * The number of the latest read. A read that comes back after a later one
+   * started is dropped: landing last, it would put back a list older than the
+   * one on screen, and a site connected meanwhile would vanish from it.
+   */
+  const readSeq = useRef(0);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -66,15 +72,17 @@ export function ConnectedSitesCard({ sites }: { sites: ConnectedSites }) {
   }, []);
 
   const load = useCallback(async () => {
+    const seq = ++readSeq.current;
+    const current = () => alive.current && seq === readSeq.current;
     try {
       const origins = await sites.list();
       // Anything but a list of strings is a broken host, not an empty one.
       if (!Array.isArray(origins) || origins.some((o) => typeof o !== "string")) {
         throw new Error("connected sites: list() did not return a list of origins");
       }
-      if (alive.current) setRead({ kind: "read", origins });
+      if (current()) setRead({ kind: "read", origins });
     } catch {
-      if (alive.current) setRead({ kind: "failed" });
+      if (current()) setRead({ kind: "failed" });
     }
   }, [sites]);
 

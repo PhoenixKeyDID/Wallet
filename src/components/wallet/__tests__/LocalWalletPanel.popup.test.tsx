@@ -292,6 +292,9 @@ describe("popup: removing a saved wallet", () => {
     expect(confirm.disabled).toBe(true);
     fireEvent.click(confirm);
     expect(ctx.removed).toEqual([]);
+    // Ticked, then backed out of: the tick must not survive the Cancel.
+    fireEvent.click(screen.getByRole("checkbox", { name: en.popup_wallet_remove_ack }));
+    expect(confirm.disabled).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: en.cancel }));
     expect(screen.queryByRole("button", { name: en.popup_wallet_remove_confirm })).toBeNull();
     // Opening it again starts unticked.
@@ -326,6 +329,9 @@ describe("popup: removing a saved wallet", () => {
     expect(screen.queryByRole("button", { name: en.popup_wallet_remove_confirm })).toBeNull();
     expect(screen.queryByRole("checkbox", { name: en.popup_wallet_remove_ack })).toBeNull();
     expect(screen.getByRole("button", { name: removeName("Savings") })).toBeTruthy();
+    // Opening the removal again starts unticked: the tick from before the lock is gone.
+    fireEvent.click(screen.getByRole("button", { name: removeName("Savings") }));
+    expect((screen.getByRole("checkbox", { name: en.popup_wallet_remove_ack }) as HTMLInputElement).checked).toBe(false);
     expect(ctx.removed).toEqual([]);
   });
 });
@@ -413,6 +419,48 @@ describe("popup: connected sites", () => {
     fireEvent.click(screen.getAllByRole("button", { name: en.popup_nav_home })[0]!);
     await waitFor(() => expect(screen.queryByText(en.popup_sites_title)).toBeNull());
     expect(host.watchers.size).toBe(0);
+  });
+
+  it("a disconnect that fails says so on that row, and the row stays", async () => {
+    const host = hostSites(["https://dex.example", "https://pool.example"]);
+    host.sites.revoke = async () => {
+      throw new Error("worker did not answer");
+    };
+    await openSettings(host.sites);
+    fireEvent.click(await screen.findByRole("button", { name: disconnectName("dex.example") }));
+    const alert = await screen.findByText(en.popup_sites_revoke_failed);
+    expect(alert.getAttribute("role")).toBe("alert");
+    expect(alert.closest("li")?.textContent).toContain("dex.example");
+    expect(screen.getByText("pool.example")).toBeTruthy();
+  });
+
+  it("an older read that answers last does not hide a site connected since", async () => {
+    let releaseFirst: ((origins: string[]) => void) | undefined;
+    let onChange: (() => void) | undefined;
+    const sites: ConnectedSites = {
+      list: () =>
+        releaseFirst === undefined
+          ? new Promise<string[]>((resolve) => {
+              releaseFirst = resolve;
+            })
+          : Promise.resolve(["https://a.example", "https://b.example"]),
+      revoke: async () => {},
+      watch: (cb) => {
+        onChange = cb;
+        return () => {
+          onChange = undefined;
+        };
+      },
+    };
+    await openSettings(sites);
+    await waitFor(() => expect(onChange).toBeDefined());
+    // The record changes while the first read is still out; the second read answers first.
+    onChange!();
+    expect(await screen.findByText("b.example")).toBeTruthy();
+    // The first read lands last, with the list from before b.example connected.
+    releaseFirst!(["https://a.example"]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByText("b.example")).toBeTruthy();
   });
 
   it("with nothing granted, says so", async () => {
