@@ -47,7 +47,9 @@ const mintMap = (spec: MintSpec) =>
   new Map(spec.map(([p, assets]) => [Buffer.from(p, "hex"), new Map(assets.map(([n, q]) => [Buffer.from(n, "hex"), q]))]));
 
 /** An ordinary spend of this wallet's coin, with field 9 (and optionally 5) added. */
-function tx(opts: { mint?: MintSpec; withdrawals?: [string, number][]; redeemers?: [number, number][] } = {}): string {
+function tx(
+  opts: { mint?: MintSpec; rawMint?: unknown; withdrawals?: [string, number][]; redeemers?: [number, number][] } = {},
+): string {
   const body = new Map<number, unknown>([
     [0, [[Buffer.from(OWN_TXID, "hex"), 1]]],
     [1, [[Buffer.from(addrHex(PAYEE), "hex"), 2_000_000]]],
@@ -55,6 +57,7 @@ function tx(opts: { mint?: MintSpec; withdrawals?: [string, number][]; redeemers
   ]);
   if (opts.withdrawals) body.set(5, new Map(opts.withdrawals.map(([hex, n]) => [Buffer.from(hex, "hex"), n])));
   if (opts.mint) body.set(9, mintMap(opts.mint));
+  if (opts.rawMint !== undefined) body.set(9, opts.rawMint);
   const ws = new Map<number, unknown>();
   if (opts.redeemers) ws.set(5, new Map(opts.redeemers.map(([tag, index]) => [[tag, index], [0, [1000, 100000]]])));
   return Encoder.encode([body, ws, true, null]).toString("hex");
@@ -157,6 +160,13 @@ describe("a created token blocks the signature until that unit is confirmed", ()
     const ws = signForeignTx(cbor, a, viewOf(a), true, new Set([A_GOLD, A_SILVER, B_GOLD].map(mintConfirmKey)));
     expect(typeof ws).toBe("string");
     expect(ws.length).toBeGreaterThan(0);
+  });
+
+  it("a mint field (body key 9) that is not a map is refused as undescribable, not as a malformed transaction", async () => {
+    const a = await acct();
+    for (const rawMint of [5, [[Buffer.from(POLICY_A, "hex"), 1]], Buffer.from(POLICY_A, "hex")]) {
+      expect(() => signForeignTx(tx({ rawMint }), a, viewOf(a), true)).toThrow(/^sign_foreign_undescribable: /);
+    }
   });
 
   it("a burn alone needs no confirmation", async () => {

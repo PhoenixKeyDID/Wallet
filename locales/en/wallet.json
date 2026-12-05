@@ -464,6 +464,8 @@
   "cip30_mints_heading": "New tokens this creates",
   "cip30_mints_note": "The site's minting policy takes your signature as its approval. This wallet cannot tell what these tokens are worth or what the policy checks.",
   "cip30_mint_script": "A script runs for this policy (redeemer: mint).",
+  "cip30_mint_redeemer_unknown": "This request carries no script run for this policy, but the transaction commits to script data: the site can still attach one after you sign. The policy then decides with your signature as its approval.",
+  "cip30_asset_no_name": "(no name)",
   "cip30_mint_confirm": "I see this token and want it created with my signature",
   "cip30_collateral_risk": "If the contract fails on chain, you lose {{ada}} ADA of collateral.",
   "cip30_collateral_explain": "Collateral is taken only when the contract's script fails. A transaction that runs as built does not lose it — but the site built this one, so the site decides whether it can fail.",

@@ -419,6 +419,33 @@ describe("TxSummaryView — created tokens are named one by one, by unit, and lo
     expect(getByTestId("sign-locked")).toBeTruthy();
   });
 
+  it("a body that commits to script data: a token with no mint redeemer says the page can still attach one", () => {
+    const text = shown({
+      scriptDataCommitted: true,
+      foreignMintList: [mint(POLICY_A, GOLD, BigInt(1), true), mint(POLICY_B, SILVER, BigInt(1))],
+    });
+    // Only policy B has no redeemer; policy A's script line stands instead.
+    expect(text.split(en.cip30_mint_redeemer_unknown).length - 1).toBe(1);
+    expect(text.split(en.cip30_mint_script).length - 1).toBe(1);
+  });
+
+  it("no script data in the body: no 'may attach' line for a token without a redeemer", () => {
+    const text = shown({ foreignMintList: [mint(POLICY_B, SILVER, BigInt(1))] });
+    expect(text).toContain(`1 SILVER · ${policyIdShort(POLICY_B)}`);
+    expect(text).not.toContain(en.cip30_mint_redeemer_unknown);
+  });
+
+  it("a token with an empty name is labelled as having no name, in the created list and the burn list", () => {
+    const text = shown({
+      foreignMintList: [mint(POLICY_A, "", BigInt(3))],
+      burns: [{ unit: POLICY_B, policyId: POLICY_B, assetNameHex: "", amount: BigInt(-2) }],
+    });
+    expect(text).toContain(`3 ${en.cip30_asset_no_name} · ${policyIdShort(POLICY_A)}`);
+    expect(text).toContain(`-2 ${en.cip30_asset_no_name} · ${policyIdShort(POLICY_B)}`);
+    // A named token keeps its name.
+    expect(shown({ foreignMintList: [mint(POLICY_A, GOLD, BigInt(3))] })).not.toContain(en.cip30_asset_no_name);
+  });
+
   it("no created token: no list, no box", () => {
     const text = shown({ burns: [token(REAL, BigInt(1))] });
     expect(text).not.toContain(en.cip30_mints_heading);

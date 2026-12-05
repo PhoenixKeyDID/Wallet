@@ -1728,6 +1728,53 @@ const MUTANTS = [
     to: "if (false /* MUT_MINT_ZERO */) bad(",
     marker: "MUT_MINT_ZERO",
   },
+  // ── #80 follow-ups: a created token whose policy has no redeemer in a body
+  // that commits to script data says the page can attach one; an empty asset
+  // name is labelled in the created and burn lists (TxSummaryView.test.tsx);
+  // a mint field that is not a map is refused as undescribable
+  // (foreignMint.test.ts). ──
+  {
+    name: "mint-followups: no 'may attach' note for a token without a mint redeemer",
+    file: TX_SUMMARY_VIEW,
+    from: "{!m.script && summary.scriptDataCommitted && (",
+    to: "{/* MUT_MINT_ATTACH_NOTE */ false && !m.script && summary.scriptDataCommitted && (",
+    marker: "MUT_MINT_ATTACH_NOTE",
+  },
+  {
+    name: "mint-followups: the 'may attach' note ignores whether the body commits to script data",
+    file: TX_SUMMARY_VIEW,
+    from: "{!m.script && summary.scriptDataCommitted && (",
+    to: "{/* MUT_MINT_ATTACH_ALWAYS */ !m.script && (",
+    marker: "MUT_MINT_ATTACH_ALWAYS",
+  },
+  {
+    name: "mint-followups: an empty asset name renders as no name at all",
+    file: TX_SUMMARY_VIEW,
+    from: 'asset.assetNameHex === "" ? `${noName} · ${policyIdShort(asset.policyId)}` : assetLabel(asset);',
+    to: 'false /* MUT_NO_NAME_LABEL */ ? `${noName} · ${policyIdShort(asset.policyId)}` : assetLabel(asset);',
+    marker: "MUT_NO_NAME_LABEL",
+  },
+  {
+    name: "mint-followups: the burn list drops the no-name label",
+    file: TX_SUMMARY_VIEW,
+    from: '<li key={b.unit}>{`${b.amount.toString()} ${listedAssetLabel(b, t("cip30_asset_no_name"))}`}</li>',
+    to: "<li key={b.unit}>{`${b.amount.toString()} ${assetLabel(b) /* MUT_BURN_NO_NAME */}`}</li>",
+    marker: "MUT_BURN_NO_NAME",
+  },
+  {
+    name: "mint-followups: the signer refuses a non-map mint field as not a transaction",
+    file: SIGN_FOREIGN,
+    from: "  let summary: TxSummary;\n  try {\n",
+    to: '  if (b.get(9) !== undefined && !(b.get(9) instanceof Map)) throw new LocalSignError("sign_foreign_not_a_tx"); /* MUT_MINT_NOT_MAP_CODE */\n  let summary: TxSummary;\n  try {\n',
+    marker: "MUT_MINT_NOT_MAP_CODE",
+  },
+  {
+    name: "mint-followups: the decoder reads a non-map mint field without refusing it",
+    file: TX_SUMMARY,
+    from: 'if (!(raw instanceof Map)) bad("this transaction mints in a shape this wallet cannot read");',
+    to: 'if (false /* MUT_MINT_NOT_MAP_READ */) bad("this transaction mints in a shape this wallet cannot read");',
+    marker: "MUT_MINT_NOT_MAP_READ",
+  },
   {
     name: "signer: a body for another network is signed",
     file: SIGN_FOREIGN,

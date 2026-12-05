@@ -1,6 +1,14 @@
 import { useTranslation } from "react-i18next";
 import { mintConfirmKey, unconfirmedForeignActions, type TxSummary } from "../../src/lib/cardano/txSummary";
-import { assetLabel, formatAda } from "../../src/lib/cardano/provider";
+import { assetLabel, formatAda, policyIdShort } from "../../src/lib/cardano/provider";
+
+/**
+ * `assetLabel` for a list that names tokens one by one. An empty asset name is
+ * a valid Cardano name, and `assetNameOnly` returns it as "" — which would print
+ * as a bare amount beside a policy id. Here it is labelled as having no name.
+ */
+const listedAssetLabel = (asset: { policyId: string; assetNameHex: string }, noName: string): string =>
+  asset.assetNameHex === "" ? `${noName} · ${policyIdShort(asset.policyId)}` : assetLabel(asset);
 
 /**
  * What a website's transaction does to this wallet, as the approval window
@@ -151,7 +159,7 @@ export function TxSummaryView({
           <p className="approve-heading">{t("cip30_burns")}</p>
           <ul>
             {summary.burns.map((b) => (
-              <li key={b.unit}>{`${b.amount.toString()} ${assetLabel(b)}`}</li>
+              <li key={b.unit}>{`${b.amount.toString()} ${listedAssetLabel(b, t("cip30_asset_no_name"))}`}</li>
             ))}
           </ul>
         </>
@@ -217,8 +225,14 @@ export function TxSummaryView({
           <ul data-testid="foreign-mint-list">
             {summary.foreignMintList.map((m) => (
               <li key={m.unit} className="approve-payout">
-                <b title={m.policyId}>{`${m.quantity.toString()} ${assetLabel(m)}`}</b>
+                <b title={m.policyId}>{`${m.quantity.toString()} ${listedAssetLabel(m, t("cip30_asset_no_name"))}`}</b>
                 {m.script && <span className="approve-error">{t("cip30_mint_script")}</span>}
+                {/* No mint redeemer in this request, but the body commits to
+                    script data: the page can attach one after signing, as for
+                    a withdrawal above. */}
+                {!m.script && summary.scriptDataCommitted && (
+                  <span className="approve-error">{t("cip30_mint_redeemer_unknown")}</span>
+                )}
                 {locks && (
                 <label>
                   <input
