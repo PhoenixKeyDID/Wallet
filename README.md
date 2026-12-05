@@ -165,13 +165,19 @@ VITE_CHAIN_BASE_PREPROD=https://<your endpoint>/api/v0          # Vite, incl. th
 VITE_BLOCKFROST_PROJECT_ID_PREPROD=<key>   # only if that endpoint meters by a project_id header
 ```
 
-For example, the platform's own Preprod gateway (Cnode) speaks this dialect,
-serves reads without a key and takes a `project_id` header for submit:
+For example, the platform's own Preprod gateway (Cnode) speaks this dialect.
+Reads without a key run under a small anonymous quota and answer 429 past it;
+a `project_id` header lifts the quota and is required for submit:
 
 ```bash
 VITE_CHAIN_BASE_PREPROD=https://cnode-preprod.lampnet.cloud/api/v0
 VITE_BLOCKFROST_PROJECT_ID_PREPROD=<gateway token>
 ```
+
+That gateway does not send CORS headers yet (a preflight answers 405), so a
+page cannot call it straight from the browser: a web build needs a same-origin
+proxy in front of it. The extension is not affected, because the build declares
+the base's host in the manifest's host permissions.
 
 **A key always needs a base.** Setting `…_BLOCKFROST_PROJECT_ID_<NETWORK>`
 without `…_CHAIN_BASE_<NETWORK>` is refused, not resolved to a vendor host:
@@ -249,7 +255,7 @@ session at all — they never touch the Phoenix backend.
 
 ```bash
 bun install
-bun run test          # 1939 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
+bun run test          # 1952 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
 bun run typecheck
 bun run check:locales # 4 languages × 2 namespaces must stay in step
 bun run check:i18n-keys # every key the code asks for has a string — locale parity cannot see a key missing from all four

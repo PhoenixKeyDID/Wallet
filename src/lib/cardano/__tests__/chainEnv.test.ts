@@ -85,7 +85,7 @@ describe("chainSourceFromEnv > a key with no base is refused by name", () => {
   });
 
   it("the message names no host", () => {
-    expect(() => chainSourceFromEnv(0, { VITE_BLOCKFROST_PROJECT_ID_PREPROD: "id" })).toThrow(/^(?!.*https?:\/\/)/s);
+    expect(() => chainSourceFromEnv(0, { VITE_BLOCKFROST_PROJECT_ID_PREPROD: "id" })).toThrow(/^(?![\s\S]*https?:\/\/)/);
   });
 
   it("this file carries no vendor host to fall back to", () => {
