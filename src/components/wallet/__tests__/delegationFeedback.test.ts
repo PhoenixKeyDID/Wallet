@@ -199,9 +199,10 @@ describe("lookUpVoteTx — the transaction itself, found in a block", () => {
   });
 
   it("the DRep-change signal stays secondary: equal or unread says nothing", () => {
-    expect(voteDelegationLanded({ ...vote, drepBefore: "drep1x" }, "drep1x")).toBe(false);
-    expect(voteDelegationLanded({ ...vote }, "drep1x")).toBe(false);
-    expect(voteDelegationLanded({ ...vote, drepBefore: null }, "drep1x")).toBe(true);
+    const read = T0 + 60_000;
+    expect(voteDelegationLanded({ ...vote, drepBefore: "drep1x" }, "drep1x", read)).toBe(false);
+    expect(voteDelegationLanded({ ...vote }, "drep1x", read)).toBe(false);
+    expect(voteDelegationLanded({ ...vote, drepBefore: null }, "drep1x", read)).toBe(true);
   });
 });
 
@@ -250,21 +251,40 @@ describe("voteDelegationConfirmed — the sent target, not any vote delegation",
   });
 
   it("the DRep-change signal on the Governance tab needs the target, and a change", () => {
-    expect(voteDelegationLanded({ ...base, drepBefore: OLD, target: NEW }, NEW)).toBe(true);
-    expect(voteDelegationLanded({ ...base, drepBefore: OLD, target: NEW }, "drep1third")).toBe(false);
-    expect(voteDelegationLanded({ ...base, drepBefore: OLD, target: OLD }, OLD)).toBe(false);
-    expect(voteDelegationLanded({ ...base, target: NEW }, NEW)).toBe(false);
-    expect(voteDelegationLanded({ ...base, drepBefore: null, target: NEW }, NEW)).toBe(true);
+    const read = T0 + 60_000;
+    expect(voteDelegationLanded({ ...base, drepBefore: OLD, target: NEW }, NEW, read)).toBe(true);
+    expect(voteDelegationLanded({ ...base, drepBefore: OLD, target: NEW }, "drep1third", read)).toBe(false);
+    expect(voteDelegationLanded({ ...base, drepBefore: OLD, target: OLD }, OLD, read)).toBe(false);
+    expect(voteDelegationLanded({ ...base, target: NEW }, NEW, read)).toBe(false);
+    expect(voteDelegationLanded({ ...base, drepBefore: null, target: NEW }, NEW, read)).toBe(true);
   });
 
   it("#66: a send-back (X → Y landed, then X) is never ended by a read showing X", () => {
     // A Koios instance that has not applied X → Y still answers X: a read
     // cannot tell that from X landed. The hash look-up decides instead.
-    expect(voteDelegationLanded({ ...base, drepBefore: NEW, target: OLD, resend: true }, OLD)).toBe(false);
+    expect(voteDelegationLanded({ ...base, drepBefore: NEW, target: OLD, resend: true }, OLD, T0 + 60_000)).toBe(false);
     // Control: the same record not marked as a send-back is ended by that read.
-    expect(voteDelegationLanded({ ...base, drepBefore: NEW, target: OLD }, OLD)).toBe(true);
+    expect(voteDelegationLanded({ ...base, drepBefore: NEW, target: OLD }, OLD, T0 + 60_000)).toBe(true);
     // The hash path still confirms it once the read shows the target.
     expect(voteDelegationConfirmed({ ...base, drepBefore: NEW, target: OLD, resend: true }, OLD)).toBe(true);
+  });
+
+  it("#74: a send-back record past the unseen mark is ended by a read showing the choice", () => {
+    // The fallback for a `/tx_status` that is down or answers in an unknown
+    // shape: without it the record waited out its whole watch (two hours) even
+    // though every read showed the choice. The read that ends it must itself
+    // have started `DELEGATION_UNSEEN_MS` after the send — an instance still
+    // before the move this send undoes is minutes behind at most.
+    const sent: SentVoteDelegation = { ...base, drepBefore: NEW, target: OLD, resend: true };
+    expect(voteDelegationLanded(sent, OLD, T0 + DELEGATION_UNSEEN_MS - 1)).toBe(false);
+    expect(voteDelegationLanded(sent, OLD, T0 + DELEGATION_UNSEEN_MS)).toBe(true);
+    // A read that old still says nothing unless it shows the sent choice.
+    expect(voteDelegationLanded(sent, NEW, T0 + DELEGATION_UNSEEN_MS)).toBe(false);
+    expect(voteDelegationLanded(sent, null, T0 + DELEGATION_UNSEEN_MS)).toBe(false);
+    expect(voteDelegationLanded(sent, undefined, T0 + DELEGATION_UNSEEN_MS)).toBe(false);
+    // The read behind the answer is younger than the mark wherever the answer
+    // came from: a read started before the send never ends a send-back.
+    expect(voteDelegationLanded(sent, OLD, T0 - 1)).toBe(false);
   });
 
   it("lookUpVoteTx tells the tab once the look-up has answered, whatever the answer", async () => {
@@ -309,57 +329,89 @@ describe("clock time of a vote delegation", () => {
 
 describe("withdrawalWatch — a sent withdrawal, until a later read or the TTL says it is over", () => {
   const AMOUNT = BigInt(5_000_000);
-  const w: SentWithdrawal = { account: ACCOUNT, network: 0, amount: AMOUNT, sentAt: T0, txHash: "cd".repeat(32) };
+  // `sentMono`/`readSeq` are what the watch counts; `sentAt` is the record's
+  // wall-clock stamp, which no comparison below reads.
+  const w: SentWithdrawal = {
+    account: ACCOUNT,
+    network: 0,
+    amount: AMOUNT,
+    sentAt: T0,
+    sentMono: T0,
+    readSeq: 5,
+    txHash: "cd".repeat(32),
+  };
   const LATER = T0 + 20_000;
+  // Read counters: one started after the send, one as it was sent, one before.
+  const AFTER = 6;
+  const AT = 5;
+  const BEFORE = 4;
 
   it("is none with nothing sent", () => {
-    expect(withdrawalWatch(null, ACCOUNT, 0, AMOUNT, LATER, null, LATER)).toBe("none");
+    expect(withdrawalWatch(null, ACCOUNT, 0, AMOUNT, AFTER, null, LATER)).toBe("none");
   });
 
   // Each input below would release (or hold) the record on its own account and
   // network, so an answer other than `none` means the key check is gone.
   it("is none for another account, whatever the read says", () => {
-    expect(withdrawalWatch(w, OTHER, 0, AMOUNT, LATER, null, LATER)).toBe("none");
-    expect(withdrawalWatch(w, OTHER, 0, BigInt(0), LATER, null, LATER)).toBe("none");
-    expect(withdrawalWatch(w, null, 0, AMOUNT, LATER, null, LATER)).toBe("none");
+    expect(withdrawalWatch(w, OTHER, 0, AMOUNT, AFTER, null, LATER)).toBe("none");
+    expect(withdrawalWatch(w, OTHER, 0, BigInt(0), AFTER, null, LATER)).toBe("none");
+    expect(withdrawalWatch(w, null, 0, AMOUNT, AFTER, null, LATER)).toBe("none");
   });
 
   it("is none for another network, whatever the read says", () => {
-    expect(withdrawalWatch(w, ACCOUNT, 2, AMOUNT, LATER, null, LATER)).toBe("none");
-    expect(withdrawalWatch(w, ACCOUNT, 1, BigInt(0), LATER, null, LATER)).toBe("none");
+    expect(withdrawalWatch(w, ACCOUNT, 2, AMOUNT, AFTER, null, LATER)).toBe("none");
+    expect(withdrawalWatch(w, ACCOUNT, 1, BigInt(0), AFTER, null, LATER)).toBe("none");
   });
 
   it("holds while a later read still shows the amount withdrawn", () => {
-    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT, LATER, null, LATER)).toBe("held");
+    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT, AFTER, null, LATER)).toBe("held");
   });
 
   it("holds while nothing has been read, or the read failed", () => {
-    expect(withdrawalWatch(w, ACCOUNT, 0, undefined, LATER, null, LATER)).toBe("held");
+    expect(withdrawalWatch(w, ACCOUNT, 0, undefined, AFTER, null, LATER)).toBe("held");
     expect(withdrawalWatch(w, ACCOUNT, 0, BigInt(0), null, null, LATER)).toBe("held");
   });
 
   it("opens the door on a later read showing less than was withdrawn", () => {
-    expect(withdrawalWatch(w, ACCOUNT, 0, BigInt(0), LATER, null, LATER)).toBe("open");
-    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT - BigInt(1), T0 + 1, null, LATER)).toBe("open");
+    expect(withdrawalWatch(w, ACCOUNT, 0, BigInt(0), AFTER, null, LATER)).toBe("open");
+    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT - BigInt(1), AFTER, null, LATER)).toBe("open");
   });
 
   // A Conway withdrawal must equal the whole balance when it lands: a later
   // read of MORE means it landed and a new epoch paid out, or the balance grew
   // first and the node can no longer take it. Either way it is over.
   it("opens the door on a later read showing MORE than was withdrawn", () => {
-    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT + BigInt(1_000_000), LATER, null, LATER)).toBe("open");
+    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT + BigInt(1_000_000), AFTER, null, LATER)).toBe("open");
   });
 
   it("holds when the read showing another balance started before or as the withdrawal was sent", () => {
-    expect(withdrawalWatch(w, ACCOUNT, 0, BigInt(0), T0, null, LATER)).toBe("held");
-    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT + BigInt(1), T0, null, LATER)).toBe("held");
-    expect(withdrawalWatch(w, ACCOUNT, 0, BigInt(0), T0 - 1, null, LATER)).toBe("held");
+    expect(withdrawalWatch(w, ACCOUNT, 0, BigInt(0), AT, null, LATER)).toBe("held");
+    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT + BigInt(1), AT, null, LATER)).toBe("held");
+    expect(withdrawalWatch(w, ACCOUNT, 0, BigInt(0), BEFORE, null, LATER)).toBe("held");
+  });
+
+  // Issue #72: "after the send" is counted, not timed. The wall clock below has
+  // stepped an hour back after the send, so the read's wall time reads as
+  // BEFORE the send — its counter still says after, and the door opens.
+  it("counts a read as after the send by its counter, not by the wall clock", () => {
+    const steppedBack: SentWithdrawal = { ...w, sentAt: T0 + 3_600_000 };
+    expect(withdrawalWatch(steppedBack, ACCOUNT, 0, BigInt(0), AFTER, null, LATER)).toBe("open");
   });
 
   it("releases once the validity window has closed, even on the old balance", () => {
-    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT, LATER, null, T0 + WITHDRAWAL_WATCH_LIMIT_MS - 1)).toBe("held");
-    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT, LATER, null, T0 + WITHDRAWAL_WATCH_LIMIT_MS)).toBe("released");
+    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT, AFTER, null, T0 + WITHDRAWAL_WATCH_LIMIT_MS - 1)).toBe("held");
+    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT, AFTER, null, T0 + WITHDRAWAL_WATCH_LIMIT_MS)).toBe("released");
     expect(withdrawalWatch(w, ACCOUNT, 0, undefined, null, null, T0 + WITHDRAWAL_WATCH_LIMIT_MS)).toBe("released");
+  });
+
+  // Issue #72: the window is counted on the monotonic clock. The wall stamp
+  // below is an hour ahead of the monotonic one, so a window read off it would
+  // stay shut for that hour past the transaction's TTL.
+  it("counts the window on the monotonic stamp, not the wall-clock one", () => {
+    const wallAhead: SentWithdrawal = { ...w, sentAt: T0 + 3_600_000 };
+    expect(
+      withdrawalWatch(wallAhead, ACCOUNT, 0, AMOUNT, AFTER, null, T0 + WITHDRAWAL_WATCH_LIMIT_MS),
+    ).toBe("released");
   });
 
   // Review of #57: a transaction dropped from the mempool never moves the
@@ -367,24 +419,24 @@ describe("withdrawalWatch — a sent withdrawal, until a later read or the TTL s
   const PAST = T0 + DELEGATION_UNSEEN_MS + 20_000;
   const notIn = (askedAt: number) => ({ txHash: w.txHash, seen: false, askedAt });
   it("is unseen once a look-up started past the threshold says the transaction is not in a block", () => {
-    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT, PAST, notIn(PAST), PAST)).toBe("unseen");
+    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT, AFTER, notIn(PAST), PAST)).toBe("unseen");
     expect(withdrawalWatch(w, ACCOUNT, 0, undefined, null, notIn(PAST), PAST)).toBe("unseen");
   });
 
   it("stays held past the threshold when the only 'not in a block' was asked before it", () => {
-    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT, PAST, notIn(T0 + DELEGATION_UNSEEN_MS), PAST)).toBe("held");
-    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT, PAST, null, PAST)).toBe("held");
+    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT, AFTER, notIn(T0 + DELEGATION_UNSEEN_MS), PAST)).toBe("held");
+    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT, AFTER, null, PAST)).toBe("held");
   });
 
   it("does not take another transaction's answer for this one", () => {
-    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT, PAST, { ...notIn(PAST), txHash: "ef".repeat(32) }, PAST)).toBe("held");
+    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT, AFTER, { ...notIn(PAST), txHash: "ef".repeat(32) }, PAST)).toBe("held");
   });
 
   it("found in a block: a read of exactly the amount is stale until the window closes", () => {
     const seen = { txHash: w.txHash, seen: true, askedAt: PAST };
-    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT, PAST, seen, PAST)).toBe("held");
-    expect(withdrawalWatch(w, ACCOUNT, 0, BigInt(0), PAST, seen, PAST)).toBe("open");
-    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT, PAST, seen, T0 + WITHDRAWAL_WATCH_LIMIT_MS)).toBe("released");
+    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT, AFTER, seen, PAST)).toBe("held");
+    expect(withdrawalWatch(w, ACCOUNT, 0, BigInt(0), AFTER, seen, PAST)).toBe("open");
+    expect(withdrawalWatch(w, ACCOUNT, 0, AMOUNT, AFTER, seen, T0 + WITHDRAWAL_WATCH_LIMIT_MS)).toBe("released");
   });
 
   it("a hash once found in a block stays found; another hash starts over", () => {

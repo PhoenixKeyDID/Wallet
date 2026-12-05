@@ -285,9 +285,10 @@ export function WalletTabs({
    * above: the indexer keeps reporting the old reward balance after it lands,
    * and a trip to another tab and back must not bring the withdraw button back
    * with that balance on it. Released by the Staking tab when the
-   * transaction's validity window has closed (`withdrawalWatch`) — it reads
-   * the clock on mount, so a record that outlives its window on another tab
-   * goes the moment Staking opens. A read showing another balance opens the
+   * transaction's validity window has closed (`withdrawalWatch`, counted on
+   * the monotonic clock, and ticked while the Staking tab stays open) — it
+   * reads the clock on mount, so a record that outlives its window on another
+   * tab goes the moment Staking opens. A read showing another balance opens the
    * door without dropping the record, so a lagging read of the old balance
    * afterwards still holds it. Only the record for that hash goes.
    *
@@ -335,8 +336,9 @@ export function WalletTabs({
       // The hash is held lower-case, as the store and the indexer hold it.
       const record: SentVoteDelegation = { ...sent, txHash: sent.txHash.toLowerCase() };
       // Sending back the choice this account last moved away from (X → Y
-      // landed, then X): marked, so no account read ends it — a lagging
-      // instance still shows X (`voteDelegationLanded`). Only the hash does.
+      // landed, then X): marked, so no account read inside the first ten
+      // minutes ends it — a lagging instance still shows X
+      // (`voteDelegationLanded`). Inside that window only the hash does.
       const left = readLeftVote(store, sent.network, accountKey, sent.sentAt);
       if (left !== null && sent.target !== undefined && sameVoteTarget(left, sent.target)) record.resend = true;
       writeSentVote(store, accountKey, record);

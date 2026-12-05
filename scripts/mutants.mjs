@@ -842,8 +842,41 @@ const MUTANTS = [
   {
     name: "a 5xx counts as the node saying no (invites a second payment)",
     file: "src/lib/cardano/submitError.ts",
-    from: "  return err instanceof SubmitRejectedError && err.status >= 400 && err.status < 500;",
-    to: "  return err instanceof SubmitRejectedError;",
+    from: [
+      "  if (!(err instanceof SubmitRejectedError)) return false;",
+      "  if (err.status < 400 || err.status >= 500) return false;",
+    ].join("\n"),
+    to: "  if (!(err instanceof SubmitRejectedError)) return false;",
+  },
+  {
+    // Issue #71: the 400 half of the guard. Reverted to the status alone, a
+    // proxy's 400 for bytes a node already read is answered as the node's own
+    // refusal — the site rebuilds the payment, the person pays twice.
+    name: "a 400 counts as definite again, whatever its body says",
+    file: "src/lib/cardano/submitError.ts",
+    from: [
+      "  if (err.status !== 400) return true;",
+      "  return MEASURED_PRE_NODE_400.test(err.detail) || ledgerNames(err.detail).length > 0;",
+    ].join("\n"),
+    to: "  return true;",
+  },
+  {
+    // The one measured pre-node 400: without its branch, every non-ledger
+    // 400 — this one included — is unknown, and a refusal that never reached
+    // a node locks the screen over a hash that exists nowhere.
+    name: "the measured socket 400 no longer counts as definite",
+    file: "src/lib/cardano/submitError.ts",
+    from: "  return MEASURED_PRE_NODE_400.test(err.detail) || ledgerNames(err.detail).length > 0;",
+    to: "  return ledgerNames(err.detail).length > 0;",
+  },
+  {
+    // The ledger-rule branch: without it, a real ledger refusal (BadInputsUTxO,
+    // fee too low) is unknown, and the screen sends the reader to look up a
+    // hash that is on no explorer.
+    name: "a 400 that names a ledger rule no longer counts as definite",
+    file: "src/lib/cardano/submitError.ts",
+    from: "  return MEASURED_PRE_NODE_400.test(err.detail) || ledgerNames(err.detail).length > 0;",
+    to: "  return MEASURED_PRE_NODE_400.test(err.detail);",
   },
   {
     name: "Send review prints the bare token name again (policy id dropped on the last screen)",
@@ -2638,14 +2671,14 @@ const MUTANTS = [
     name: "MUT57-DROP: a later read showing another balance than the amount withdrawn does not open the door",
     file: FEEDBACK,
     from:
-      "  if (\n    readAt !== null &&\n    readAt > sent.sentAt &&\n    rewardsAvailable !== undefined &&\n" +
+      "  if (\n    readSeq !== null &&\n    readSeq > sent.readSeq &&\n    rewardsAvailable !== undefined &&\n" +
       '    rewardsAvailable !== sent.amount\n  )\n    return "open";\n',
     to: "  /* MUT57-DROP */\n",
   },
   {
     name: "MUT57-READAT: a read started before (or as) the withdrawal was sent releases the hold",
     file: FEEDBACK,
-    from: "    readAt > sent.sentAt &&\n",
+    from: "    readSeq > sent.readSeq &&\n",
     to: "    /* MUT57-READAT */\n",
   },
   {
@@ -2659,20 +2692,20 @@ const MUTANTS = [
     file: FEEDBACK,
     from:
       '  if (sent === null || sent.account !== account || sent.network !== network) return "none";\n' +
-      "  if (now - sent.sentAt >= WITHDRAWAL_WATCH_LIMIT_MS)",
+      "  if (nowMono - sent.sentMono >= WITHDRAWAL_WATCH_LIMIT_MS)",
     to:
       '  if (sent === null /* MUT57-ACCOUNT */ || sent.network !== network) return "none";\n' +
-      "  if (now - sent.sentAt >= WITHDRAWAL_WATCH_LIMIT_MS)",
+      "  if (nowMono - sent.sentMono >= WITHDRAWAL_WATCH_LIMIT_MS)",
   },
   {
     name: "MUT57-NETWORK: a withdrawal sent on another network is held on this one",
     file: FEEDBACK,
     from:
       '  if (sent === null || sent.account !== account || sent.network !== network) return "none";\n' +
-      "  if (now - sent.sentAt >= WITHDRAWAL_WATCH_LIMIT_MS)",
+      "  if (nowMono - sent.sentMono >= WITHDRAWAL_WATCH_LIMIT_MS)",
     to:
       '  if (sent === null || sent.account !== account /* MUT57-NETWORK */) return "none";\n' +
-      "  if (now - sent.sentAt >= WITHDRAWAL_WATCH_LIMIT_MS)",
+      "  if (nowMono - sent.sentMono >= WITHDRAWAL_WATCH_LIMIT_MS)",
   },
   {
     name: "MUT57-READ-ORDER: an account read that answers late lays an older balance over a newer one",
@@ -2690,7 +2723,7 @@ const MUTANTS = [
   {
     name: "MUT57-TTL: a held withdrawal outlives the transaction's validity window",
     file: FEEDBACK,
-    from: '  if (now - sent.sentAt >= WITHDRAWAL_WATCH_LIMIT_MS) return "released";\n',
+    from: '  if (nowMono - sent.sentMono >= WITHDRAWAL_WATCH_LIMIT_MS) return "released";\n',
     to: "  /* MUT57-TTL */\n",
   },
   {
@@ -2718,7 +2751,7 @@ const MUTANTS = [
   {
     name: "MUT57-UNSEEN: a withdrawal not in a block long past the threshold holds the door for the whole validity window",
     file: FEEDBACK,
-    from: '  if (answer !== null && !answer.seen && answer.askedAt - sent.sentAt > DELEGATION_UNSEEN_MS) return "unseen";\n',
+    from: '  if (answer !== null && !answer.seen && answer.askedAt - sent.sentMono > DELEGATION_UNSEEN_MS) return "unseen";\n',
     to: "  /* MUT57-UNSEEN */\n",
   },
   {
@@ -2739,8 +2772,8 @@ const MUTANTS = [
   {
     name: "MUT57-UNSEEN-ASKED: a 'not in a block' asked before the threshold still says 'not seen' after it",
     file: FEEDBACK,
-    from: "answer.askedAt - sent.sentAt > DELEGATION_UNSEEN_MS",
-    to: "now - sent.sentAt > DELEGATION_UNSEEN_MS /* MUT57-UNSEEN-ASKED */",
+    from: "answer.askedAt - sent.sentMono > DELEGATION_UNSEEN_MS",
+    to: "nowMono - sent.sentMono > DELEGATION_UNSEEN_MS /* MUT57-UNSEEN-ASKED */",
   },
   {
     name: "MUT57-SEEN: a transaction found in a block can still be called 'not seen'",
@@ -2757,8 +2790,41 @@ const MUTANTS = [
   {
     name: "MUT57-SEQ: account reads are ordered by the wall clock, so a clock stepped back drops every later read",
     file: STAKING,
-    from: "  const startRead = (): AccountRead => ({ seq: ++readSeqRef.current, at: Date.now() });\n",
+    from: "  const startRead = (): AccountRead => ({ seq: ++accountReadSeqCounter, at: Date.now() });\n",
     to: "  const startRead = (): AccountRead => ({ seq: Date.now() /* MUT57-SEQ */, at: Date.now() });\n",
+  },
+  // ── Issue #72 (MUT72-*): the held-withdrawal door waits on the wall clock
+  // no longer — "a read after the send" is counted, the window is counted on
+  // the monotonic clock, Confirm re-checks `held`, and `open` ticks its own
+  // clock so the record can reach `released` on an open panel ──
+  {
+    name: "MUT72-SEQ: a read counted before (or as) the withdrawal was sent releases the hold",
+    file: FEEDBACK,
+    from: "    readSeq > sent.readSeq &&\n",
+    to: "    readSeq >= 0 /* MUT72-SEQ */ &&\n",
+  },
+  {
+    name: "MUT72-MONO: the validity window is counted on the wall clock, so a step back after the send holds the door for the length of the step",
+    file: FEEDBACK,
+    from: '  if (nowMono - sent.sentMono >= WITHDRAWAL_WATCH_LIMIT_MS) return "released";\n',
+    to: '  if (nowMono - sent.sentAt >= WITHDRAWAL_WATCH_LIMIT_MS) return "released"; /* MUT72-MONO */\n',
+  },
+  {
+    name: "MUT72-CONFIRM: Confirm on the review screen sends a second withdrawal behind a door that went back to held",
+    file: STAKING,
+    from:
+      '    if (withdrawal === "held") {\n' +
+      "      setWithdrawReview(null);\n" +
+      "      setChecked(false);\n" +
+      '      return toastError(t("withdraw_sent_waiting"));\n' +
+      "    }\n",
+    to: "    /* MUT72-CONFIRM */\n",
+  },
+  {
+    name: "MUT72-OPEN-TICK: nothing ticks the clock in `open`, so the record never reaches `released` on an open panel",
+    file: STAKING,
+    from: '    if (withdrawal !== "open") return;\n',
+    to: "    if (true /* MUT72-OPEN-TICK */) return;\n",
   },
   // ── The confirm gate re-arms inside the commit, so a tick right after a review
   // appears is not undone, and still re-arms when the destination changes ──
@@ -3259,6 +3325,17 @@ const MUTANTS = [
     to: "ShelleyTxValidationError ShelleyBasedEra[A-Za-z]+ \\($/; /* MUTSUBMITERACLOSED */",
     marker: "MUTSUBMITERACLOSED",
   },
+  // Issue #79, point 1: the lookbehind ahead of ShelleyTxValidationError was
+  // the one half of the gate above no test held — with it removed the whole
+  // suite stayed green, and a path the provider carried
+  // (`/var/ShelleyTxValidationError …`) opened the wrapper.
+  {
+    name: "MUT-SUBMIT-APPLYTXPREFIX: a prefix glued before ShelleyTxValidationError (/var/ShelleyTxValidationError…) opens a lone ApplyTxError",
+    file: SUBMIT_ERROR,
+    from: "/(?<![\\w./@:=\\\\&?-])ShelleyTxValidationError ShelleyBasedEra(?:Shelley|Allegra|Mary|Alonzo|Babbage|Conway) \\($/;",
+    to: "/ShelleyTxValidationError ShelleyBasedEra(?:Shelley|Allegra|Mary|Alonzo|Babbage|Conway) \\($/; /* MUTSUBMITAPPLYTXPREFIX */",
+    marker: "MUTSUBMITAPPLYTXPREFIX",
+  },
   {
     name: "MUT-SUBMIT-BRIDGECLOSED: any XInYUtxoPredFailure-shaped word (SecretInHostUtxoPredFailure) counts as a wrapper",
     file: SUBMIT_ERROR,
@@ -3405,7 +3482,7 @@ const MUTANTS = [
   {
     name: "MUT66-LANDED: a read showing the target ends a send-back record",
     file: FEEDBACK,
-    from: "  if (sent.resend === true) return false;\n",
+    from: "  if (sent.resend === true && readAt - sent.sentAt < DELEGATION_UNSEEN_MS) return false;\n",
     to: "  /* MUT66-LANDED */\n",
     marker: "MUT66-LANDED",
   },
@@ -3458,6 +3535,144 @@ const MUTANTS = [
     to: "      false /* MUT66-LEFT-SHAPE */ ||\n",
     marker: "MUT66-LEFT-SHAPE",
   },
+  // ── Issue #74 (MUT74-*): a record carrying a field this build does not know
+  // is kept, not removed on read; a send-back record whose hash look-up is
+  // down or answers in an unknown shape is ended by a read past the unseen
+  // mark; the Staking tab's re-read-failed flag does not outlive the record it
+  // was about ──
+  {
+    name: "MUT74-UNKNOWN-FIELD: a record carrying a field this build does not know is removed again",
+    file: VOTE_STORE,
+    from: "  const o = v as Record<string, unknown>;\n  const { account, sentAt, txHash, drepBefore, target, resend } = o;\n",
+    to:
+      "  const o = v as Record<string, unknown>;\n" +
+      '  if (Object.keys(o).some((k) => !["account", "network", "sentAt", "txHash", "drepBefore", "target", "resend"].includes(k))) return null; /* MUT74-UNKNOWN-FIELD */\n' +
+      "  const { account, sentAt, txHash, drepBefore, target, resend } = o;\n",
+    marker: "MUT74-UNKNOWN-FIELD",
+  },
+  {
+    name: "MUT74-RESEND-FALLBACK: a send-back record is never ended by a read again (the /tx_status-down fallback is gone)",
+    file: FEEDBACK,
+    from: "  if (sent.resend === true && readAt - sent.sentAt < DELEGATION_UNSEEN_MS) return false;\n",
+    to: "  if (sent.resend === true) return false; /* MUT74-RESEND-FALLBACK */\n",
+    marker: "MUT74-RESEND-FALLBACK",
+  },
+  {
+    name: "MUT74-STAKE-READAT: the Staking tab judges every read by the record's own send time, so the fallback never fires",
+    file: STAKING,
+    from:
+      "    accountReadAt > sentVoteDelegation.sentAt &&\n" +
+      "    voteDelegationLanded(sentVoteDelegation, accountState.delegatedDRep, accountReadAt);",
+    to:
+      "    accountReadAt > sentVoteDelegation.sentAt &&\n" +
+      "    voteDelegationLanded(sentVoteDelegation, accountState.delegatedDRep, sentVoteDelegation.sentAt) /* MUT74-STAKE-READAT */;",
+    marker: "MUT74-STAKE-READAT",
+  },
+  {
+    name: "MUT74-GOV-READAT: the Governance tab judges every read by the record's own send time, so the fallback never fires",
+    file: GOV,
+    from:
+      "    currentReadAt > sentVoteDelegation.sentAt &&\n" +
+      "    voteDelegationLanded(sentVoteDelegation, current, currentReadAt);",
+    to:
+      "    currentReadAt > sentVoteDelegation.sentAt &&\n" +
+      "    voteDelegationLanded(sentVoteDelegation, current, sentVoteDelegation.sentAt) /* MUT74-GOV-READAT */;",
+    marker: "MUT74-GOV-READAT",
+  },
+  {
+    name: "MUT74-REREAD-CLEAR: the Staking tab's re-read-failed flag outlives the record it was about",
+    file: STAKING,
+    from:
+      "  useEffect(() => {\n" +
+      "    if (waiting || withdrawalWatched || voteWatch.kind !== \"none\") return;\n" +
+      "    setRereadFailed(false);\n" +
+      "    // Each term is the watch state the flag-setting reads above key on; the\n" +
+      "    // flag itself is the only thing moved.\n" +
+      "    // eslint-disable-next-line react-hooks/exhaustive-deps\n" +
+      "  }, [waiting, withdrawalWatched, voteWatch.kind]);\n",
+    to: "  void setRereadFailed; /* MUT74-REREAD-CLEAR */\n",
+    marker: "MUT74-REREAD-CLEAR",
+  },
+  // ── Issue #59 (MUT59-*): the CIP-30 review's leftovers — the idle lock
+  // over a request on screen, translated refusals, the method's own decline on
+  // a closed window, one foreign-inputs block, and Plutus data the ledger
+  // allows ──
+  {
+    name: "MUT59-LOCK-CANCEL: the idle lock drops a request on screen without telling the site or the person",
+    file: APPROVE,
+    from:
+      "      if (\n        !busyRef.current &&\n        decidingRef.current &&\n" +
+      '        (onScreen.at === "decide" || onScreen.at === "connect")\n      ) {\n',
+    to: "      if (false /* MUT59-LOCK-CANCEL */) {\n",
+  },
+  {
+    name: "MUT59-DECLINE: a window closed mid-request answers every method with the generic refusal",
+    file: WORKER,
+    from:
+      '  if (method === "signTx") return declined(info);\n' +
+      '  if (method === "submitTx") return sendRefused(info);\n' +
+      '  if (method === "signData") return dataSignError(DATA_SIGN_ERROR.UserDeclined, info);\n',
+    to: "  /* MUT59-DECLINE */\n",
+  },
+  {
+    name: "MUT59-CLOSED-TEXT: the closed-window sentence goes to the site in fixed English again",
+    file: WORKER,
+    from: 'siteText("cip30_window_closed")',
+    to: '"The wallet window was closed." /* MUT59-CLOSED-TEXT */',
+  },
+  {
+    name: "MUT59-ONE-AT-A-TIME: the second-request refusal goes to the site in fixed English again",
+    file: APPROVE,
+    from:
+      "        if (decidingRef.current) {\n" +
+      "          p.postMessage({\n" +
+      "            type: \"result\",\n" +
+      "            id: req.id,\n" +
+      '            result: { ok: false, error: refused(tRef.current("cip30_one_at_a_time")) },\n' +
+      "          });\n" +
+      "          return;\n" +
+      "        }\n" +
+      "        decidingRef.current = true;\n" +
+      "        setLockCancelled(null);\n" +
+      '        setPhase({ at: "decide", req });\n',
+    to:
+      "        if (decidingRef.current) {\n" +
+      "          p.postMessage({\n" +
+      "            type: \"result\",\n" +
+      "            id: req.id,\n" +
+      '            result: { ok: false, error: refused("another request is already on screen" /* MUT59-ONE-AT-A-TIME */) },\n' +
+      "          });\n" +
+      "          return;\n" +
+      "        }\n" +
+      "        decidingRef.current = true;\n" +
+      "        setLockCancelled(null);\n" +
+      '        setPhase({ at: "decide", req });\n',
+  },
+  {
+    name: "MUT59-FOREIGN-BLOCKS: the contract explanation is a second red block, not a grey note",
+    file: TX_SUMMARY_VIEW,
+    from: '<p className="approve-note" data-testid="foreign-inputs-note">',
+    to: '<p className="approve-error" data-testid="foreign-inputs-note">',
+  },
+  {
+    name: "MUT59-PLUTUS-DATA: the walk descends into plutus_data values for keys again",
+    file: CBOR_DUP,
+    from: '  if (ctx === "plutus-data") return "skip";\n',
+    to: '  if (ctx === "plutus-data") return "strict" /* MUT59-PLUTUS-DATA */;\n',
+  },
+  {
+    name: "MUT59-INLINE-DATUM: the walk descends into an output's inline datum for keys again",
+    file: CBOR_DUP,
+    from: '    return uintAt(bytes, first) === 1 ? "skip" : "strict";\n',
+    to: '    return "strict" /* MUT59-INLINE-DATUM */;\n',
+  },
+  {
+    name: "MUT59-REDEEMER-DATA: the walk descends into a redeemer's data for keys again",
+    file: CBOR_DUP,
+    from: '  if (ctx === "redeemer-item") return index === 2 ? "skip" : "strict";\n',
+    to: '  if (ctx === "redeemer-item") return "strict" /* MUT59-REDEEMER-DATA */;\n',
+  },
+
 ];
 
 /**
