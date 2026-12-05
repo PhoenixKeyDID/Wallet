@@ -106,7 +106,13 @@ const CLASSIFY_RUN = "scripts/lib/classify-run.mjs";
 // gate allowed exactly that import, and Chrome refused the file.
 const PKG_GATE = "scripts/check-extension-package.mjs";
 const EXT_VITE = "extension/vite.config.ts";
+const WALLET_LIB = "src/lib/wallet.ts";
+const IMPORTED_PANEL = "src/components/wallet/ImportedWalletsPanel.tsx";
+const CHAIN_ENV = "src/lib/cardano/chainEnv.ts";
 const TESTS = [
+  // A build-time key with no base: refused, never sent to a vendor default.
+  "src/lib/cardano/__tests__/chainEnv.test.ts",
+  "extension/manifestForBuild.test.ts",
   "src/lib/cardano/__tests__/history.test.ts",
   "src/lib/cardano/__tests__/price.test.ts",
   "src/components/wallet/__tests__/moneyNotice.test.ts",
@@ -167,6 +173,9 @@ const TESTS = [
   // A tick or a typed tail made right after a review appears, and the re-arm
   // when the review switches to another destination.
   "src/components/wallet/__tests__/ConfirmGate.rearm.test.tsx",
+  // #68 point 4: attach fields refused before signing, and the sentence shown.
+  "src/lib/keystore/__tests__/importedWallet.test.ts",
+  "src/components/wallet/__tests__/ImportedWalletsPanel.test.tsx",
 ];
 
 /**
@@ -3773,6 +3782,87 @@ const MUTANTS = [
     file: CBOR_DUP,
     from: '  if (ctx === "redeemer-item") return index === 2 ? "skip" : "strict";\n',
     to: '  if (ctx === "redeemer-item") return "strict" /* MUT59-REDEEMER-DATA */;\n',
+  },
+  // #68 point 4: the attach fields checked against the server's forms before
+  // the wallet is asked to sign.
+  {
+    name: "attach-ascii: the DID form goes back to refusing only CR and LF",
+    file: WALLET_LIB,
+    from: "export const IMPORT_DID_FORM = /^[\\x21-\\x7e]+$/;",
+    to: "export const IMPORT_DID_FORM = /^[^\\r\\n]+$/ /* MUT_ATTACH_DID_FORM */;",
+    marker: "MUT_ATTACH_DID_FORM",
+  },
+  {
+    name: "attach-ascii: the address is no longer checked",
+    file: WALLET_LIB,
+    from: "  if (!IMPORT_ADDRESS_FORM.test(address)) {",
+    to: "  if (false /* MUT_ATTACH_ADDRESS_SKIP */ && !IMPORT_ADDRESS_FORM.test(address)) {",
+    marker: "MUT_ATTACH_ADDRESS_SKIP",
+  },
+  {
+    name: "attach-ascii: the address form accepts upper case",
+    file: WALLET_LIB,
+    from: "export const IMPORT_ADDRESS_FORM = /^addr(_test1|1)[a-z0-9]+$/;",
+    to: "export const IMPORT_ADDRESS_FORM = /^addr(_test1|1)[a-zA-Z0-9]+$/ /* MUT_ATTACH_ADDRESS_CASE */;",
+    marker: "MUT_ATTACH_ADDRESS_CASE",
+  },
+  {
+    name: "attach-ascii: the nonce is no longer checked",
+    file: WALLET_LIB,
+    from: "  if (!IMPORT_NONCE_FORM.test(nonce)) {",
+    to: "  if (false /* MUT_ATTACH_NONCE_SKIP */ && !IMPORT_NONCE_FORM.test(nonce)) {",
+    marker: "MUT_ATTACH_NONCE_SKIP",
+  },
+  {
+    name: "attach-ascii: a DID refusal shows the generic sentence",
+    file: IMPORTED_PANEL,
+    from: 'field === "did" ? "imported_err_did"',
+    to: 'field === "none" /* MUT_ATTACH_DID_SENTENCE */ ? "imported_err_did"',
+    marker: "MUT_ATTACH_DID_SENTENCE",
+  },
+  {
+    name: "attach-ascii: an address or nonce refusal blames the wallet",
+    file: IMPORTED_PANEL,
+    from: ': "imported_err_local" });',
+    to: ': "imported_err_address" /* MUT_ATTACH_LOCAL_SENTENCE */ });',
+    marker: "MUT_ATTACH_LOCAL_SENTENCE",
+  },
+  {
+    name: "chain-base: a build-time key with no base quietly reads the default again",
+    file: CHAIN_ENV,
+    from: "  if (!base) {\n",
+    to: "  if (!base) { return null; /* MUT_CHAIN_BASE_NULL */\n",
+    marker: "MUT_CHAIN_BASE_NULL",
+  },
+  {
+    name: "chain-base: a build-time key with no base is sent to the vendor's host again",
+    file: CHAIN_ENV,
+    from: "  if (!base) {\n",
+    to:
+      '  if (!base) { if (network === 0) return { kind: "blockfrost", base: "https://cardano-preprod.blockfrost.io/api/v0", ' +
+      "...(projectId ? { projectId } : {}) }; /* MUT_CHAIN_BASE_VENDOR */\n",
+    marker: "MUT_CHAIN_BASE_VENDOR",
+  },
+  {
+    name: "chain-base: the refusal names Vite's variable to a Next build",
+    file: CHAIN_ENV,
+    from: '? "VITE_" : "NEXT_PUBLIC_"',
+    to: '? "VITE_" : "VITE_" /* MUT_CHAIN_BASE_PREFIX */',
+    marker: "MUT_CHAIN_BASE_PREFIX",
+  },
+  {
+    name: "chain-base: the extension build no longer refuses before it bundles",
+    file: EXT_VITE,
+    from: 'extraChainOrigins({ ...loadEnv(mode, here, "VITE_"), ...process.env });',
+    to: 'void loadEnv; /* MUT_CHAIN_BASE_BUILDSTART */',
+    marker: "MUT_CHAIN_BASE_BUILDSTART",
+  },
+  {
+    name: "chain-base: a refused build leaves the previous build's receipt for the package gate",
+    file: EXT_VITE,
+    from: 'rmSync(resolve(repo, "dist-extension", ORIGINS_RECEIPT), { force: true });',
+    to: 'void rmSync; /* MUT_CHAIN_BASE_RECEIPT */',
+    marker: "MUT_CHAIN_BASE_RECEIPT",
   },
 
 ];

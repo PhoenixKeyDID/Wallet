@@ -525,6 +525,7 @@
   "imported_err_not_attached": "That wallet is no longer attached to your DID (it may have been detached elsewhere).",
   "imported_err_generic": "Something went wrong talking to the Phoenix server. Try again later.",
   "imported_err_local": "The request could not be prepared on this device, so your wallet was not asked to sign. Nothing was attached. Reload the page and try again.",
+  "imported_err_did": "Your DID contains characters the attach request cannot carry, so your wallet was not asked to sign. Nothing was attached. Reloading will not change this; contact support.",
   "imported_err_connect": "Could not connect to {{name}}.",
   "imported_err_sign": "{{name}} could not sign the message.",
   "imported_err_declined": "You declined to sign in your wallet. Nothing was attached.",

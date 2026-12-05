@@ -18,7 +18,11 @@ import { planDataSign, signDataCip8 } from "../signData";
 import { verifyCip8 } from "./vendor/lamp-drip-pot/cip8";
 import { ApiError } from "../../api";
 import {
+  IMPORT_ADDRESS_FORM,
+  IMPORT_NONCE_FORM,
   IMPORT_PROOF_LIFETIME_SEC,
+  ImportFieldError,
+  ImportProofLocalError,
   attachImportedWallet,
   checkImportAddress,
   classifyImportError,
@@ -84,22 +88,88 @@ describe("importAttachMessage — the bytes the server rebuilds", () => {
     expect(got[got.length - 1]).not.toBe(0x0a);
   });
 
-  it("encodes as UTF-8", () => {
-    const m = importAttachMessage("é", "a", "b", 1);
-    expect(hex(m)).toBe(
-      Buffer.from("PhoenixKey: attach wallet\ndid: \u00e9\naddress: a\nnonce: b\nexpires_at: 1").toString("hex"),
-    );
-  });
-
-  it("refuses a line break in the DID, the address or the nonce instead of signing it", () => {
+  it("refuses every line break a wallet prompt might render, in each field, naming the field", () => {
+    // U+0085, U+2028 and U+2029 are line breaks in some prompts and not to the
+    // server, so the person approving would read different lines than are
+    // checked. Refused here rather than signed.
     const ok = [VECTOR.did, VECTOR.address, VECTOR.nonce] as const;
+    const fields = ["did", "address", "nonce"] as const;
     for (let i = 0; i < 3; i++) {
-      for (const brk of ["\n", "\r", "\r\n"]) {
+      for (const brk of ["\n", "\r", "\r\n", "\u0085", "\u2028", "\u2029"]) {
         const f: [string, string, string] = [...ok];
         f[i] = f[i]!.slice(0, 5) + brk + f[i]!.slice(5);
-        expect(() => importAttachMessage(f[0], f[1], f[2], VECTOR.expiresAt)).toThrow(/line break/);
+        let err: unknown;
+        try {
+          importAttachMessage(f[0], f[1], f[2], VECTOR.expiresAt);
+        } catch (e) {
+          err = e;
+        }
+        expect(err, `${fields[i]} + ${JSON.stringify(brk)}`).toBeInstanceOf(ImportFieldError);
+        expect((err as ImportFieldError).field).toBe(fields[i]);
       }
     }
+  });
+
+  it("holds the DID to printable ASCII with no space", () => {
+    for (const bad of ["did:phoenix:é", "did:phoenix: alice", "did:phoenix:\talice", "did:phoenix:\u0000", "", "did:phoenix:\u007f"]) {
+      expect(() => importAttachMessage(bad, VECTOR.address, VECTOR.nonce, VECTOR.expiresAt), JSON.stringify(bad)).toThrow(
+        /userDid must be printable ASCII/,
+      );
+    }
+    // Both ends of the allowed range still pass.
+    expect(() => importAttachMessage("did:!~", VECTOR.address, VECTOR.nonce, VECTOR.expiresAt)).not.toThrow();
+  });
+
+  it("holds the address to the server's pattern ^addr(_test1|1)[a-z0-9]+$", () => {
+    const tail = VECTOR.address.slice("addr_test1".length);
+    for (const bad of [
+      "stake_test1" + tail, // another prefix
+      "addr_test1", // nothing after the prefix
+      "addr_test1" + tail.toUpperCase(), // bech32 upper case: valid bech32, not the server's form
+      "addr_test" + tail, // missing separator digit
+      "addr_test1" + tail + " ", // trailing space
+      "xaddr_test1" + tail, // anchored at the start
+    ]) {
+      expect(() => importAttachMessage(VECTOR.did, bad, VECTOR.nonce, VECTOR.expiresAt), bad).toThrow(
+        /address must be a bech32 payment address/,
+      );
+    }
+    expect(() => importAttachMessage(VECTOR.did, "addr1" + tail, VECTOR.nonce, VECTOR.expiresAt)).not.toThrow();
+  });
+
+  it("holds the nonce to the server's pattern ^[0-9a-fA-F]{32,}$", () => {
+    for (const bad of ["0".repeat(31), "g".repeat(32), "0".repeat(31) + "-", "0x" + "0".repeat(32), ""]) {
+      expect(() => importAttachMessage(VECTOR.did, VECTOR.address, bad, VECTOR.expiresAt), bad).toThrow(
+        /nonce must be at least 32 hex characters/,
+      );
+    }
+    for (const good of ["0".repeat(32), "aB".repeat(16), "f".repeat(64)]) {
+      expect(() => importAttachMessage(VECTOR.did, VECTOR.address, good, VECTOR.expiresAt), good).not.toThrow();
+    }
+  });
+
+  it("a DID outside its form is a local refusal carrying the field, and the wallet is not asked", async () => {
+    const signData = vi.fn();
+    const entry = acct.external[0]!;
+    let err: unknown;
+    try {
+      await signImportProof({ signData }, "did:phoenix:preprod:a b", rawHex(entry.address));
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(ImportProofLocalError);
+    expect((err as ImportProofLocalError).cause).toBeInstanceOf(ImportFieldError);
+    expect(((err as ImportProofLocalError).cause as ImportFieldError).field).toBe("did");
+    expect(signData).not.toHaveBeenCalled();
+  });
+
+  it("the patterns are the server's, character for character", () => {
+    // Copied from PhoenixKey-Database `WalletImportDtos.AttachRequest`; a
+    // widened copy here would let the wallet sign what the server then refuses.
+    expect(IMPORT_ADDRESS_FORM.source).toBe("^addr(_test1|1)[a-z0-9]+$");
+    expect(IMPORT_NONCE_FORM.source).toBe("^[0-9a-fA-F]{32,}$");
+    expect(IMPORT_ADDRESS_FORM.flags).toBe("");
+    expect(IMPORT_NONCE_FORM.flags).toBe("");
   });
 
   it("is text this repo's own wallet shows as text in its sign prompt", () => {
@@ -112,7 +182,7 @@ describe("importAttachMessage — the bytes the server rebuilds", () => {
 
   it("refuses an expiry that is not a positive whole number", () => {
     for (const bad of [0, -1, 1.5, Number.NaN, 2 ** 60]) {
-      expect(() => importAttachMessage("d", "a", "n", bad)).toThrow();
+      expect(() => importAttachMessage(VECTOR.did, VECTOR.address, VECTOR.nonce, bad)).toThrow(/expiresAt/);
     }
   });
 });

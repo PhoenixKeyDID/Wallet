@@ -525,6 +525,7 @@
   "imported_err_not_attached": "Ví này không còn gắn với DID của bạn (có thể đã gỡ ở nơi khác).",
   "imported_err_generic": "Có lỗi khi liên lạc với máy chủ Phoenix. Hãy thử lại sau.",
   "imported_err_local": "Không chuẩn bị được yêu cầu trên thiết bị này nên ví chưa được hỏi ký. Chưa có gì được gắn. Hãy tải lại trang và thử lại.",
+  "imported_err_did": "DID của bạn có ký tự mà yêu cầu gắn ví không mang được, nên ví chưa được hỏi ký. Chưa có gì được gắn. Tải lại trang không đổi được điều này; hãy liên hệ hỗ trợ.",
   "imported_err_connect": "Không kết nối được {{name}}.",
   "imported_err_sign": "{{name}} không ký được thông điệp.",
   "imported_err_declined": "Bạn đã từ chối ký trong ví. Chưa có gì được gắn.",

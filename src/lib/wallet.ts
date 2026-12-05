@@ -93,6 +93,8 @@ export async function getAllWallets(userDid: string): Promise<AllWalletsResponse
 //       nonce: <nonce>
 //       expires_at: <expiresAt>
 //     and no field may contain "\n" or "\r" (the server refuses it with 1387);
+//     this side also refuses U+0085/U+2028/U+2029 and anything outside the
+//     body patterns the server validates (see `importAttachMessage`);
 //   - `address` is the bech32 string exactly as sent in the body;
 //   - `nonce` is hex, at least 16 bytes, single use per DID;
 //   - `expiresAt` is Unix seconds in decimal digits, in the future and at most
@@ -112,6 +114,33 @@ export const IMPORT_PROOF_LIFETIME_SEC = 5 * 60;
 
 /** Bytes of nonce randomness. The server's floor is 16. */
 export const IMPORT_NONCE_BYTES = 16;
+
+/**
+ * The forms the server's request validation accepts for the attach body
+ * (PhoenixKey-Database `WalletImportDtos.AttachRequest`), copied as written
+ * there. Checked here before signing so a value the server would refuse is
+ * never put in front of the person to approve.
+ */
+export const IMPORT_ADDRESS_FORM = /^addr(_test1|1)[a-z0-9]+$/;
+export const IMPORT_NONCE_FORM = /^[0-9a-fA-F]{32,}$/;
+/**
+ * The DID comes from the session, not the body, so the server has no pattern
+ * for it here. Printable ASCII with no space is what every DID this platform
+ * issues looks like, and it excludes every character a wallet prompt might
+ * render as a line break (`\r`, `\n`, U+0085, U+2028, U+2029).
+ */
+export const IMPORT_DID_FORM = /^[\x21-\x7e]+$/;
+
+/** Which attach field is outside its form; the screen picks its sentence by it. */
+export class ImportFieldError extends Error {
+  constructor(
+    readonly field: "did" | "address" | "nonce",
+    message: string,
+  ) {
+    super(message);
+    this.name = "ImportFieldError";
+  }
+}
 
 /** Backend error codes this flow answers with its own message. */
 export const IMPORT_ERROR = {
@@ -158,6 +187,15 @@ function fromHex(hex: string): Uint8Array {
  * address being signed for. Lines carry no length prefix; what keeps two
  * different sets of fields from producing the same text is that no field may hold
  * a line break, so one is refused here rather than signed and sent.
+ *
+ * "Line break" is wider than `\r` and `\n`: U+2028, U+2029 and U+0085 render as
+ * one in some wallet prompts, so the person approving would read lines the
+ * server does not see. Each field is therefore held to the narrowest form that
+ * can legitimately occur — the address and nonce to the exact patterns the
+ * server's request validation applies (`IMPORT_ADDRESS_FORM`,
+ * `IMPORT_NONCE_FORM`), the DID to printable ASCII with no space. A field
+ * outside its form throws `ImportFieldError` naming the field, before any
+ * wallet is asked to sign. The message format itself is unchanged.
  */
 export function importAttachMessage(
   userDid: string,
@@ -168,12 +206,14 @@ export function importAttachMessage(
   if (!Number.isSafeInteger(expiresAt) || expiresAt <= 0) {
     throw new Error("expiresAt must be a positive whole number of seconds");
   }
-  for (const [name, value] of [
-    ["userDid", userDid],
-    ["address", address],
-    ["nonce", nonce],
-  ] as const) {
-    if (/[\r\n]/.test(value)) throw new Error(`${name} must not contain a line break`);
+  if (!IMPORT_DID_FORM.test(userDid)) {
+    throw new ImportFieldError("did", "userDid must be printable ASCII with no space or line break");
+  }
+  if (!IMPORT_ADDRESS_FORM.test(address)) {
+    throw new ImportFieldError("address", "address must be a bech32 payment address (addr1… or addr_test1…)");
+  }
+  if (!IMPORT_NONCE_FORM.test(nonce)) {
+    throw new ImportFieldError("nonce", "nonce must be at least 32 hex characters");
   }
   return utf8.encode(
     `${IMPORT_ATTACH_TITLE}\n` +

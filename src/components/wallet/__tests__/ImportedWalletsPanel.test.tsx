@@ -16,7 +16,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import en from "../../../../locales/en/wallet.json";
 import { ApiError } from "@/lib/api";
 import { CONNECT_TIMEOUT_MS, WalletConnectError } from "@/lib/cardano";
-import { IMPORT_PROOF_LIFETIME_SEC } from "@/lib/wallet";
+import { IMPORT_PROOF_LIFETIME_SEC, ImportFieldError, ImportProofLocalError } from "@/lib/wallet";
 
 const BASE_HEX = "00" + "11".repeat(28) + "22".repeat(28);
 const SCRIPT_HEX = "10" + "11".repeat(28) + "22".repeat(28);
@@ -40,6 +40,8 @@ const m = vi.hoisted(() => ({
   attach: vi.fn(),
   detach: vi.fn(),
   list: vi.fn(),
+  /** When set, stands in for signImportProof; otherwise the real one runs. */
+  sign: null as null | ((...a: unknown[]) => Promise<unknown>),
 }));
 
 vi.mock("@/lib/cardano", async (orig) => {
@@ -57,6 +59,8 @@ vi.mock("@/lib/wallet", async (orig) => {
     attachImportedWallet: m.attach,
     detachImportedWallet: m.detach,
     listImportedWallets: m.list,
+    signImportProof: (...a: unknown[]) =>
+      m.sign ? m.sign(...a) : (real.signImportProof as (...b: unknown[]) => Promise<unknown>)(...a),
   };
 });
 
@@ -355,13 +359,38 @@ describe("ImportedWalletsPanel — attach", () => {
     expect(m.attach).not.toHaveBeenCalled();
   });
 
-  it("a DID that cannot go into the signed message is refused here, without blaming or asking the wallet", async () => {
-    mount("did:phoenix:preprod:7f3a\nx");
+  it.each([
+    ["a newline", "did:phoenix:preprod:7f3a\nx"],
+    ["U+2028", "did:phoenix:preprod:7f3a\u2028x"],
+    ["U+2029", "did:phoenix:preprod:7f3a\u2029x"],
+    ["U+0085", "did:phoenix:preprod:7f3a\u0085x"],
+    ["a non-ASCII letter", "did:phoenix:preprod:7f3é"],
+  ])("a DID holding %s is refused here with the DID sentence, without asking the wallet", async (_, did) => {
+    // Not the "reload and try again" sentence: the DID comes from the account,
+    // so reloading changes nothing, and saying otherwise sends the person round
+    // a loop.
+    mount(did);
     await clickAttach();
-    expect((await screen.findByRole("alert")).textContent).toBe(tr("imported_err_local"));
+    expect((await screen.findByRole("alert")).textContent).toBe(tr("imported_err_did"));
     expect(m.api.signData).not.toHaveBeenCalled();
     expect(m.attach).not.toHaveBeenCalled();
   });
+
+  it.each(["address", "nonce"] as const)(
+    "a refused %s is ours, so it gets the local sentence and never names the wallet",
+    async (field) => {
+      // Both are made on this device; the wallet only hands over bytes.
+      m.sign = () => Promise.reject(new ImportProofLocalError(new ImportFieldError(field, "refused")));
+      try {
+        mount();
+        await clickAttach();
+        expect((await screen.findByRole("alert")).textContent).toBe(tr("imported_err_local"));
+        expect(m.attach).not.toHaveBeenCalled();
+      } finally {
+        m.sign = null;
+      }
+    },
+  );
 
   it("a variant of a key already on this DID says which address holds it", async () => {
     m.list.mockResolvedValue([row(OTHER_KEY), row(VARIANT)]);
