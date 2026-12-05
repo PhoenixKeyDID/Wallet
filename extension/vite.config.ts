@@ -23,7 +23,7 @@ import { build, defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { resolve, dirname, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { chainSourceFromEnv } from "../src/lib/cardano/chainEnv";
 import type { PhoenixNetwork } from "../src/lib/cardano/address";
 
@@ -36,10 +36,12 @@ const ORIGINS_RECEIPT = ".chain-origins.json";
 /**
  * Every chain origin this build actually compiled in.
  *
- * Asked of `chainSourceFromEnv` rather than worked out here, so the vendor host
- * for each network has one definition (`chainEnv.ts`) and this reads it. A copy
- * would be a second place to update when Blockfrost changes an address, and the
- * copy would not fail — it would grant reach to the wrong host and stay quiet.
+ * Asked of `chainSourceFromEnv` rather than worked out here, so what counts as
+ * "this build has an endpoint" has one definition (`chainEnv.ts`) and this reads
+ * it. That includes its refusal: a project id with no `VITE_CHAIN_BASE_<NET>`
+ * throws there, and the throw propagates out of this function and stops the
+ * build, naming the variable to set. No host is guessed for a key — the vendor
+ * hosts that used to be the fallback close between 2026-12-15 and 2027-01-31.
  *
  * **Only `VITE_*`.** `chainSourceFromEnv` also honours `NEXT_PUBLIC_*`, because
  * the same module is compiled by the web app's bundler. Nothing under that
@@ -289,8 +291,8 @@ export default defineConfig(({ mode }) => ({
        * a different person:
        *
        * - **Manifest ahead of the build.** The published package would carry
-       *   cross-origin reach to three `blockfrost.io` hosts that the published
-       *   build never calls — with no variable set, `chainSourceFromEnv`
+       *   cross-origin reach to chain hosts that the published build never
+       *   calls — with no variable set, `chainSourceFromEnv`
        *   returns `null` and the wallet reads Koios. A permission granted by
        *   every installer for a feature that exists only in somebody else's
        *   private build, and the first thing a store review asks about.
@@ -309,9 +311,10 @@ export default defineConfig(({ mode }) => ({
        * deliberately does not copy `.env` values into `process.env`. A plugin
        * reading `process.env` alone is therefore blind to the documented way of
        * setting these — and blind silently: measured, an `extension/.env`
-       * holding `VITE_BLOCKFROST_PROJECT_ID_PREPROD` produced a bundle carrying
-       * the key and calling `cardano-preprod.blockfrost.io`, a manifest
-       * declaring no such host, and not one line of output saying so.
+       * holding a preprod key produced a bundle carrying the key and calling
+       * the vendor's preprod host, a manifest declaring no such host, and not
+       * one line of output saying so. (A key alone is now refused outright;
+       * the same blindness would apply to `VITE_CHAIN_BASE_*`.)
        *
        * ## Why it writes down what it decided
        *
@@ -324,6 +327,24 @@ export default defineConfig(({ mode }) => ({
        * package was not built by this config, which the gate must refuse rather
        * than read as "no extra hosts".
        */
+      /**
+       * The same decision, asked before anything is bundled.
+       *
+       * Every refusal in `extraChainOrigins` — a key with no base, a port, plain
+       * HTTP — would otherwise surface only in `closeBundle`, after the bundle
+       * is already on disk under `dist-extension/`. Asking first means a refused
+       * build writes nothing of its own there.
+       *
+       * Writing nothing is not enough: Vite empties the output directory only
+       * once bundling starts, so a refused build would leave the previous
+       * build's files in place, receipt included, and the package gate would
+       * pass them as if they were this build's. The receipt goes first, so a
+       * refused build leaves a directory the gate refuses.
+       */
+      buildStart() {
+        rmSync(resolve(repo, "dist-extension", ORIGINS_RECEIPT), { force: true });
+        extraChainOrigins({ ...loadEnv(mode, here, "VITE_"), ...process.env });
+      },
       async closeBundle() {
         const out = resolve(repo, "dist-extension");
         await buildPageWorld(out);

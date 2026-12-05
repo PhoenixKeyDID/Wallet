@@ -915,10 +915,12 @@ const providerHosts = new Set(
  * from. Measured — a key added to `locales/en/wallet.json` is bundled verbatim
  * by `extension/src/i18n.ts`, reaches the output, and blessed a host that no
  * code calls, with `check:urls` silent because `locales/` is not scanned for
- * URLs. It also missed the case that matters most: a build given only
- * `VITE_BLOCKFROST_PROJECT_ID_*` reads the vendor host out of `chainEnv.ts`,
- * so no URL is inlined at all and there is nothing for a text search to find,
- * while the package really does call that host.
+ * URLs. It also missed the case that mattered most at the time: a build given
+ * only a project id read a vendor host out of `chainEnv.ts`, so no URL was
+ * inlined at all and there was nothing for a text search to find. That
+ * fallback is gone — a key with no base now stops the build — but a host
+ * resolved anywhere other than the bundle's text stays the case the receipt
+ * exists for.
  *
  * A missing receipt is refused rather than read as "no extra hosts". It means
  * this directory was not produced by the build config, and a gate that cannot
@@ -1127,9 +1129,9 @@ if (problems.length) {
  * inferring the other from its negation. A host holding *both* blessings then
  * landed in the build-only bucket and was announced as "reviewed only by whoever
  * set the build variable", which is the ordinary case: the receipt lists only
- * origins the manifest did not already declare, and every vendor host is named
- * in `chainEnv.ts`, so `VITE_BLOCKFROST_PROJECT_ID_PREPROD` alone produced that
- * sentence about a host CODEOWNERS gates on its own line. Understating is the
+ * origins the manifest did not already declare, and (back when `chainEnv.ts`
+ * named vendor hosts) a project id alone produced that sentence about a host
+ * CODEOWNERS gates on its own line. Understating is the
  * safe direction, but a warning that is wrong in the reassuring-to-ignore
  * direction teaches the reader to skip the line — and the line exists for the
  * day it is right.
