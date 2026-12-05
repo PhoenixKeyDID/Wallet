@@ -12,8 +12,8 @@
  * These cases are about the decision only. Whether the file lands on disk is
  * `check:package`'s question, and it answers it on a real build.
  */
-import { describe, it, expect } from "vitest";
-import { manifestForBuild, extraChainOrigins } from "./vite.config";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import viteConfig, { manifestForBuild, extraChainOrigins } from "./vite.config";
 
 /** The shipped manifest's shape, trimmed to the two fields under test. */
 const BASE = () => ({
@@ -204,20 +204,70 @@ describe("extraChainOrigins > a standing grant cannot be plain HTTP", () => {
   });
 });
 
-describe("extraChainOrigins > a project id alone still names a host", () => {
-  it("resolves the vendor origin with no URL in the variable", () => {
-    // The case a text search of the bundle cannot see, and the reason the gate
-    // reads a receipt instead: nothing resembling a URL is compiled in, while
-    // the package really does call that host.
-    const origins = extraChainOrigins({ VITE_BLOCKFROST_PROJECT_ID_PREPROD: "preprodDEADBEEF" });
-    expect(origins).toHaveLength(1);
-    expect(origins[0]).toMatch(/^https:\/\//);
-    expect(new URL(origins[0]).host).toContain("blockfrost");
+/**
+ * A project id alone used to resolve to the vendor's own host. That vendor
+ * closes Preview 2026-12-15, Preprod 2026-12-30, Mainnet 2027-01-31, so the
+ * fallback became a build that succeeds and a wallet that can read nothing.
+ * The build now stops and names the variable to set.
+ */
+describe("extraChainOrigins > a project id alone stops the build", () => {
+  it.each([
+    ["PREPROD", "VITE_BLOCKFROST_PROJECT_ID_PREPROD"],
+    ["MAINNET", "VITE_BLOCKFROST_PROJECT_ID_MAINNET"],
+    ["PREVIEW", "VITE_BLOCKFROST_PROJECT_ID_PREVIEW"],
+  ])("refuses a %s key with no base, naming VITE_CHAIN_BASE_%s", (net, key) => {
+    expect(() => extraChainOrigins({ [key]: "keyDEADBEEF" })).toThrow(
+      new RegExp(`VITE_CHAIN_BASE_${net} is not`),
+    );
   });
 
-  it("keeps one network's variable out of another network's origin", () => {
-    const preprod = extraChainOrigins({ VITE_BLOCKFROST_PROJECT_ID_PREPROD: "preprodDEADBEEF" });
-    const mainnet = extraChainOrigins({ VITE_BLOCKFROST_PROJECT_ID_MAINNET: "mainnetDEADBEEF" });
-    expect(preprod).not.toEqual(mainnet);
+  it("grants no host when it refuses — the refusal is not a partial answer", () => {
+    // A preprod key alone next to a valid mainnet base: the mainnet origin must
+    // not be returned with the preprod mistake swallowed.
+    expect(() =>
+      extraChainOrigins({
+        VITE_CHAIN_BASE_MAINNET: "https://chain.example/api/v0",
+        VITE_BLOCKFROST_PROJECT_ID_PREPROD: "keyDEADBEEF",
+      }),
+    ).toThrow(/VITE_CHAIN_BASE_PREPROD/);
+  });
+
+  it("grants exactly the base's origin when key and base are both set", () => {
+    expect(
+      extraChainOrigins({
+        VITE_CHAIN_BASE_PREPROD: "https://gateway.example/api/v0",
+        VITE_BLOCKFROST_PROJECT_ID_PREPROD: "keyDEADBEEF",
+      }),
+    ).toEqual(["https://gateway.example"]);
+  });
+
+  it("a web-only key left in the shell does not stop an extension build", () => {
+    // The `VITE_` filter runs first, so the web app's variable never reaches
+    // the refusal; the extension build stays the plain one.
+    expect(extraChainOrigins({ NEXT_PUBLIC_BLOCKFROST_PROJECT_ID_PREPROD: "keyDEADBEEF" })).toEqual([]);
+  });
+});
+
+describe("the extension build refuses before it bundles", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  type Hooked = { name?: string; buildStart?: () => void };
+  const plugin = () => {
+    const cfg = (viteConfig as unknown as (e: { mode: string; command: string }) => { plugins: Hooked[] })({
+      mode: "production",
+      command: "build",
+    });
+    const p = cfg.plugins.find((x) => x && x.name === "phoenix-copy-static");
+    if (!p?.buildStart) throw new Error("phoenix-copy-static has no buildStart hook");
+    return p;
+  };
+
+  it("buildStart throws on a key with no base, from the shell environment", () => {
+    vi.stubEnv("VITE_BLOCKFROST_PROJECT_ID_PREPROD", "keyDEADBEEF");
+    expect(() => plugin().buildStart!()).toThrow(/VITE_CHAIN_BASE_PREPROD is not/);
+  });
+
+  it("buildStart lets a plain build through", () => {
+    expect(() => plugin().buildStart!()).not.toThrow();
   });
 });

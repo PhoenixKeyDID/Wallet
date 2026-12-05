@@ -71,10 +71,10 @@
 /src/components/night/NightRedeem.tsx    @AladinContract @GreenSun-Tech
 /src/lib/cardano/connect.test.ts         @AladinContract @GreenSun-Tech
 /src/components/wallet/Cip30Panel.tsx    @AladinContract @GreenSun-Tech
-# The only file that names a chain endpoint. Three published vendor hosts, each
-# one a place this wallet will send every address it derives and every signed
-# transaction it submits. Swapping one for a look-alike would not change a
-# single line of logic and would redirect all of that.
+# Decides which chain endpoint a build reads from. It names no host today — a
+# key with no base is refused rather than sent to a vendor default — but any
+# host added here would be a place this wallet sends every address it derives
+# and every signed transaction it submits, so it stays listed.
 /src/lib/cardano/chainEnv.ts                   @AladinContract @GreenSun-Tech
 /src/lib/cardano/__tests__/chainEnv.test.ts    @AladinContract @GreenSun-Tech
 # Carries example URLs, including one asserted to be REFUSED. The addresses are

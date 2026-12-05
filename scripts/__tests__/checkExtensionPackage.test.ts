@@ -160,8 +160,8 @@ describe("check:package > the closing sentence says what was measured", () => {
 
   it("does not call a host build-only when a source names it too", () => {
     // The ordinary build, and the case version two got wrong: the receipt lists
-    // only origins the manifest did not already declare, and the vendor host is
-    // named in chainEnv.ts — so a host holding both blessings was announced as
+    // only origins the manifest did not already declare, and a host could be
+    // named in a backing source too — so a host holding both blessings was announced as
     // reviewed by nobody. A warning wrong in the ignorable direction teaches the
     // reader to skip the line it exists to make them read.
     const src = backingSourceIn(dir, `export const H = ["https://api.koios.rest"];\n`);
@@ -348,11 +348,11 @@ describe("check:package > the manifest cannot fall behind the build", () => {
     expect(out).toMatch(/my-node\.example/);
   });
 
-  it("refuses the project-id-only build, where no URL is inlined at all", () => {
-    // The case a text search of the bundle cannot see: given only a project id,
-    // the base comes from `chainEnv.ts`, so nothing resembling a URL is compiled
-    // in — while the package really does call that vendor host.
-    stage({ receipt: ["https://cardano-preprod.blockfrost.io"] });
+  it("refuses a receipt host the manifest omits even when the bundle names no URL", () => {
+    // The case a text search of the bundle cannot see. It arose when a project
+    // id alone resolved to a vendor host inside `chainEnv.ts`; that fallback is
+    // gone, but the gate must still trust the receipt over the bundle's text.
+    stage({ receipt: ["https://no-url-in-bundle.example"] });
     expect(runGate().code).toBe(1);
   });
 

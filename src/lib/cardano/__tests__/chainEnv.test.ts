@@ -7,7 +7,9 @@
  * works.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { chainSourceFromEnv, readBuildEnv } from "../chainEnv";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ChainBaseMissingError, chainSourceFromEnv, readBuildEnv } from "../chainEnv";
 import { getChainSource, setChainSource, resetChainSources, validateChainSource } from "../chainSource";
 import { chainReadHost } from "../provider";
 
@@ -26,37 +28,89 @@ describe("chainSourceFromEnv > each network reads its own variable", () => {
     VITE_BLOCKFROST_PROJECT_ID_MAINNET: "id-main",
     VITE_BLOCKFROST_PROJECT_ID_PREPROD: "id-preprod",
     VITE_BLOCKFROST_PROJECT_ID_PREVIEW: "id-preview",
+    VITE_CHAIN_BASE_MAINNET: "https://main.example/api/v0",
+    VITE_CHAIN_BASE_PREPROD: "https://preprod.example/api/v0",
+    VITE_CHAIN_BASE_PREVIEW: "https://preview.example/api/v0",
   };
 
-  it("mainnet takes the mainnet id and the mainnet host", () => {
-    const src = chainSourceFromEnv(1, env);
-    expect(src).toEqual({ kind: "blockfrost", base: "https://cardano-mainnet.blockfrost.io/api/v0", projectId: "id-main" });
+  it("mainnet takes the mainnet id and the mainnet base", () => {
+    expect(chainSourceFromEnv(1, env)).toEqual({ kind: "blockfrost", base: "https://main.example/api/v0", projectId: "id-main" });
   });
 
-  it("preprod takes the preprod id and the preprod host", () => {
-    expect(chainSourceFromEnv(0, env)).toMatchObject({ base: expect.stringContaining("preprod"), projectId: "id-preprod" });
+  it("preprod takes the preprod id and the preprod base", () => {
+    expect(chainSourceFromEnv(0, env)).toEqual({ kind: "blockfrost", base: "https://preprod.example/api/v0", projectId: "id-preprod" });
   });
 
-  it("preview takes the preview id and the preview host", () => {
-    expect(chainSourceFromEnv(2, env)).toMatchObject({ base: expect.stringContaining("preview"), projectId: "id-preview" });
+  it("preview takes the preview id and the preview base", () => {
+    expect(chainSourceFromEnv(2, env)).toEqual({ kind: "blockfrost", base: "https://preview.example/api/v0", projectId: "id-preview" });
   });
 
   it("a mainnet-only build leaves preprod alone rather than borrowing the key", () => {
     // The failure this blocks is silent: a preprod read answered by a mainnet
     // node returns a confident, entirely wrong balance, not an error.
-    expect(chainSourceFromEnv(0, { VITE_BLOCKFROST_PROJECT_ID_MAINNET: "id-main" })).toBeNull();
+    expect(
+      chainSourceFromEnv(0, { VITE_BLOCKFROST_PROJECT_ID_MAINNET: "id-main", VITE_CHAIN_BASE_MAINNET: "https://main.example/api/v0" }),
+    ).toBeNull();
+  });
+});
+
+/**
+ * A key with no base used to resolve to the vendor's own host. That service
+ * closes Preview 2026-12-15, Preprod 2026-12-30, Mainnet 2027-01-31; a build
+ * keeping the fallback would succeed and then read nothing. Both quiet answers
+ * — guessing a host, or returning `null` so the wallet reads Koios instead of
+ * the endpoint the operator meant — are refused.
+ */
+describe("chainSourceFromEnv > a key with no base is refused by name", () => {
+  it.each([
+    [0, "PREPROD"],
+    [1, "MAINNET"],
+    [2, "PREVIEW"],
+  ] as const)("network %i: throws naming VITE_CHAIN_BASE_%s", (network, net) => {
+    let err: unknown;
+    try {
+      chainSourceFromEnv(network, { [`VITE_BLOCKFROST_PROJECT_ID_${net}`]: "id" });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(ChainBaseMissingError);
+    expect((err as ChainBaseMissingError).baseVariable).toBe(`VITE_CHAIN_BASE_${net}`);
+    expect((err as Error).message).toMatch(new RegExp(`VITE_BLOCKFROST_PROJECT_ID_${net} is set but VITE_CHAIN_BASE_${net} is not`));
+  });
+
+  it("names Next's variable when the key came in under Next's prefix", () => {
+    expect(() => chainSourceFromEnv(0, { NEXT_PUBLIC_BLOCKFROST_PROJECT_ID_PREPROD: "id" })).toThrow(
+      /NEXT_PUBLIC_CHAIN_BASE_PREPROD is not/,
+    );
+  });
+
+  it("the message names no host", () => {
+    expect(() => chainSourceFromEnv(0, { VITE_BLOCKFROST_PROJECT_ID_PREPROD: "id" })).toThrow(/^(?!.*https?:\/\/)/s);
+  });
+
+  it("this file carries no vendor host to fall back to", () => {
+    // The refusal above could be deleted and a fallback re-added in one line;
+    // the case that would catch the second half is a read of the source.
+    const src = readFileSync(join(process.cwd(), "src", "lib", "cardano", "chainEnv.ts"), "utf8");
+    expect(src).not.toMatch(/blockfrost\.io/i);
   });
 });
 
 describe("chainSourceFromEnv > both bundlers, one meaning", () => {
   it("reads Next's prefix", () => {
-    expect(chainSourceFromEnv(0, { NEXT_PUBLIC_BLOCKFROST_PROJECT_ID_PREPROD: "id" })).toMatchObject({ projectId: "id" });
+    expect(
+      chainSourceFromEnv(0, {
+        NEXT_PUBLIC_BLOCKFROST_PROJECT_ID_PREPROD: "id",
+        NEXT_PUBLIC_CHAIN_BASE_PREPROD: "https://chain.example/api/v0",
+      }),
+    ).toMatchObject({ projectId: "id" });
   });
 
   it("prefers Vite's when a build somehow carries both", () => {
     const src = chainSourceFromEnv(0, {
       VITE_BLOCKFROST_PROJECT_ID_PREPROD: "from-vite",
       NEXT_PUBLIC_BLOCKFROST_PROJECT_ID_PREPROD: "from-next",
+      VITE_CHAIN_BASE_PREPROD: "https://chain.example/api/v0",
     });
     expect(src).toMatchObject({ projectId: "from-vite" });
   });
@@ -103,7 +157,20 @@ describe("getChainSource > the build environment is a fallback, never an overrid
 
   it("picks up a build-time endpoint when no host configured one", () => {
     vi.stubEnv("VITE_BLOCKFROST_PROJECT_ID_PREPROD", "from-build");
-    expect(getChainSource(0)).toMatchObject({ kind: "blockfrost", projectId: "from-build" });
+    vi.stubEnv("VITE_CHAIN_BASE_PREPROD", "https://gateway.example/api/v0");
+    expect(getChainSource(0)).toEqual({ kind: "blockfrost", base: "https://gateway.example/api/v0", projectId: "from-build" });
+  });
+
+  it("a build-time key with no base is reported, not quietly turned into Koios", () => {
+    // The wallet cannot stop the page over a build mistake, so it reads the
+    // default — but the console line has to name the variable that is missing,
+    // or the operator sees Koios and never learns the key was ignored.
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("VITE_BLOCKFROST_PROJECT_ID_PREPROD", "from-build");
+    expect(getChainSource(0)).toEqual({ kind: "koios" });
+    expect(spy).toHaveBeenCalledOnce();
+    expect(String(spy.mock.calls[0][0])).toMatch(/VITE_CHAIN_BASE_PREPROD is not/);
+    spy.mockRestore();
   });
 
   it("a malformed build value falls back to the default instead of taking the wallet down", () => {
