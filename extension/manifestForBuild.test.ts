@@ -13,6 +13,9 @@
  * `check:package`'s question, and it answers it on a real build.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import viteConfig, { manifestForBuild, extraChainOrigins } from "./vite.config";
 
 /** The shipped manifest's shape, trimmed to the two fields under test. */
@@ -269,5 +272,25 @@ describe("the extension build refuses before it bundles", () => {
 
   it("buildStart lets a plain build through", () => {
     expect(() => plugin().buildStart!()).not.toThrow();
+  });
+
+  it("a refused build leaves no receipt behind for the package gate to pass", () => {
+    // Vite empties the output directory only once bundling starts, so a build
+    // refused in buildStart would leave the previous build's receipt in place,
+    // and the package gate would grade the old bundle as this one. The real
+    // receipt, if a build left one, is put back afterwards.
+    const out = join(dirname(fileURLToPath(import.meta.url)), "..", "dist-extension");
+    const receipt = join(out, ".chain-origins.json");
+    const saved = existsSync(receipt) ? readFileSync(receipt) : null;
+    try {
+      mkdirSync(out, { recursive: true });
+      writeFileSync(receipt, "[]\n");
+      vi.stubEnv("VITE_BLOCKFROST_PROJECT_ID_PREPROD", "keyDEADBEEF");
+      expect(() => plugin().buildStart!()).toThrow(/VITE_CHAIN_BASE_PREPROD is not/);
+      expect(existsSync(receipt)).toBe(false);
+    } finally {
+      if (saved) writeFileSync(receipt, saved);
+      else rmSync(receipt, { force: true });
+    }
   });
 });

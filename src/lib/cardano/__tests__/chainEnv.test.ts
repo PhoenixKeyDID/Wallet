@@ -8,7 +8,8 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { ChainBaseMissingError, chainSourceFromEnv, readBuildEnv } from "../chainEnv";
 import { getChainSource, setChainSource, resetChainSources, validateChainSource } from "../chainSource";
 import { chainReadHost } from "../provider";
@@ -91,7 +92,7 @@ describe("chainSourceFromEnv > a key with no base is refused by name", () => {
   it("this file carries no vendor host to fall back to", () => {
     // The refusal above could be deleted and a fallback re-added in one line;
     // the case that would catch the second half is a read of the source.
-    const src = readFileSync(join(process.cwd(), "src", "lib", "cardano", "chainEnv.ts"), "utf8");
+    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "chainEnv.ts"), "utf8");
     expect(src).not.toMatch(/blockfrost\.io/i);
   });
 });

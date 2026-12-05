@@ -3538,6 +3538,13 @@ const MUTANTS = [
     to: 'void loadEnv; /* MUT_CHAIN_BASE_BUILDSTART */',
     marker: "MUT_CHAIN_BASE_BUILDSTART",
   },
+  {
+    name: "chain-base: a refused build leaves the previous build's receipt for the package gate",
+    file: EXT_VITE,
+    from: 'rmSync(resolve(repo, "dist-extension", ORIGINS_RECEIPT), { force: true });',
+    to: 'void rmSync; /* MUT_CHAIN_BASE_RECEIPT */',
+    marker: "MUT_CHAIN_BASE_RECEIPT",
+  },
 
 ];
 

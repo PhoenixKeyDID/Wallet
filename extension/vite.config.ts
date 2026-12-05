@@ -23,7 +23,7 @@ import { build, defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { resolve, dirname, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { chainSourceFromEnv } from "../src/lib/cardano/chainEnv";
 import type { PhoenixNetwork } from "../src/lib/cardano/address";
 
@@ -334,8 +334,15 @@ export default defineConfig(({ mode }) => ({
        * HTTP — would otherwise surface only in `closeBundle`, after the bundle
        * is already on disk under `dist-extension/`. Asking first means a refused
        * build writes nothing of its own there.
+       *
+       * Writing nothing is not enough: Vite empties the output directory only
+       * once bundling starts, so a refused build would leave the previous
+       * build's files in place, receipt included, and the package gate would
+       * pass them as if they were this build's. The receipt goes first, so a
+       * refused build leaves a directory the gate refuses.
        */
       buildStart() {
+        rmSync(resolve(repo, "dist-extension", ORIGINS_RECEIPT), { force: true });
         extraChainOrigins({ ...loadEnv(mode, here, "VITE_"), ...process.env });
       },
       async closeBundle() {
