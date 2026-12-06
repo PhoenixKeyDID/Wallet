@@ -48,6 +48,9 @@ const GOV_LIB = "src/lib/cardano/governance.ts";
 const PROVIDER = "src/lib/cardano/provider.ts";
 const BLOCKFROST = "src/lib/cardano/blockfrost.ts";
 const TX_SUMMARY = "src/lib/cardano/txSummary.ts";
+// The price a swap pays against the pool's own reserves, and the warning above
+// the impact threshold.
+const SWAP_PRICE = "src/lib/cardano/swapPrice.ts";
 // The two screens where a token name is the last thing read before signing.
 // Their helpers were pinned long before the screens were: reverting a screen
 // to the bare name left every helper test green until these were rendered.
@@ -121,6 +124,7 @@ const TESTS = [
   "src/lib/cardano/submitError.test.ts",
   "src/lib/keystore/__tests__/keystore.test.ts",
   "src/lib/cardano/__tests__/txSummary.test.ts",
+  "src/lib/cardano/__tests__/swapPrice.test.ts",
   "src/components/wallet/__tests__/ReviewOutput.test.tsx",
   "extension/src/__tests__/TxSummaryView.test.tsx",
   "src/components/wallet/__tests__/SeedPhraseStep.test.tsx",
@@ -211,6 +215,13 @@ const MUTANTS = [
     file: CONNECTED_SITES,
     from: "    setRevokeFailed(null);\n",
     to: "",
+  },
+  {
+    name: "swap price: a high impact is no longer warned about",
+    file: SWAP_PRICE,
+    from: "    high: impact > HIGH_PRICE_IMPACT_BPS,",
+    to: "    high: false, /* MUT_SWAP_PRICE_NO_WARNING */",
+    marker: "MUT_SWAP_PRICE_NO_WARNING",
   },
   {
     name: "txSummary counts a withdrawal as the wallet's whatever its reward account header says",
