@@ -170,6 +170,15 @@ export function LocalWalletPanel({
   const [switchTo, setSwitchTo] = useState<number | null>(null);
   const [switchPw, setSwitchPw] = useState("");
   /**
+   * The network the user asked to move this open wallet to, and the password
+   * that re-derives it there. A seed holds the same wallet on every network;
+   * the addresses and the reads differ, so switching is a re-derivation, and
+   * the password is the only thing that can reach the seed again.
+   */
+  const [switchNetTo, setSwitchNetTo] = useState<PhoenixNetwork | null>(null);
+  const [switchNetPw, setSwitchNetPw] = useState("");
+  const [switchNetErr, setSwitchNetErr] = useState<string | null>(null);
+  /**
    * The saved wallet whose removal is being confirmed, and whether its owner
    * has ticked that they hold its recovery phrase. Removing deletes the only
    * copy this browser has; without the phrase the funds are gone, so the
@@ -454,7 +463,18 @@ export function LocalWalletPanel({
    * the seed around to make switching seamless would trade the module's central
    * guarantee for the removal of one prompt.
    */
-  const openAccount = async (walletId: string, password: string, index: number) => {
+  const openAccount = async (
+    walletId: string,
+    password: string,
+    index: number,
+    /**
+     * The network to derive this account on. Absent: the one the wallet was
+     * saved on. Present and different: the wallet moves to that network, which
+     * is what Settings' switch does — one seed, one saved wallet, two networks
+     * without importing the phrase twice.
+     */
+    onNetwork?: PhoenixNetwork,
+  ) => {
     const w = await store.get(walletId);
     if (!w) throw new Error("local_wallet_missing");
     // Taken before the slow part, checked after it. Argon2id plus a full
@@ -463,10 +483,11 @@ export function LocalWalletPanel({
     // Installing the result afterwards would put the keys back in memory
     // *after* they deliberately put them away.
     const epoch = session.epoch();
+    const target = onNetwork ?? (w.network as PhoenixNetwork);
     const entropy = await openVault(w.vault, password);
     let acct;
     try {
-      acct = await accountFromEntropy(entropy, index, w.network as PhoenixNetwork);
+      acct = await accountFromEntropy(entropy, index, target);
     } finally {
       // `finally`, not a plain next statement: a derivation that throws would
       // otherwise leave the seed — the one secret that regenerates every key
@@ -478,7 +499,7 @@ export function LocalWalletPanel({
     // one, so switching cannot leave the previous account's keys in the heap —
     // and with the epoch it wipes *this* one instead if the wallet was locked
     // while we were deriving.
-    if (!session.unlock(w.id, acct, epoch)) return;
+    if (!session.unlock(w.id, acct, epoch)) return false;
     // The wallet whose keys are now open is the active one, whatever the picker
     // was moved to during the derivation. Otherwise the header, Settings,
     // reveal and export name the wallet picked meanwhile over this one's
@@ -503,11 +524,16 @@ export function LocalWalletPanel({
     setLovelace(BigInt("0"));
     setAssets([]);
     setAccountIndex(index);
+    setNetwork(target);
     // Remember where they were, so the next unlock does not land on an empty
-    // account 0 and read as "my money is gone".
-    if ((w.accountIndex ?? 0) !== index) await store.put({ ...w, accountIndex: index });
+    // account 0 and read as "my money is gone" — and remember the network, so
+    // a later unlock derives the same wallet on the one it was left on.
+    if ((w.accountIndex ?? 0) !== index || (w.network as PhoenixNetwork) !== target) {
+      await store.put({ ...w, accountIndex: index, network: target });
+    }
     setStep("open");
     void loadBalance(acct);
+    return true;
   };
 
   /**
@@ -570,6 +596,54 @@ export function LocalWalletPanel({
       setSwitchTo(null);
     } catch (e) {
       err(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /**
+   * Re-derive the open wallet on another network. One seed, one saved wallet:
+   * Preprod and Mainnet are the same keys with different addresses, so this
+   * asks for the password instead of asking the person to import the phrase
+   * again. Every read follows `account.network`, so the panels reload on the
+   * network they now name and nothing from the previous one stays on screen.
+   *
+   * A connected site's grant was given on one network. It is ended here rather
+   * than carried across: the site has not been asked again, and its stored
+   * origin alone cannot say which network it meant. It connects again on the
+   * network it wants.
+   */
+  const switchNetwork = async () => {
+    if (!activeId || switchNetTo === null || busy || !switchNetPw) return;
+    if (switchNetTo === account?.network) {
+      setSwitchNetTo(null);
+      return;
+    }
+    setBusy(true);
+    setSwitchNetErr(null);
+    try {
+      const switched = await openAccount(activeId, switchNetPw, accountIndex, switchNetTo);
+      if (!switched) return;
+      setSwitchNetPw("");
+      setSwitchNetTo(null);
+      if (connectedSites) {
+        let origins: string[] = [];
+        try {
+          origins = await connectedSites.list();
+        } catch {
+          /* The list may be unreadable; the switch itself still happened. */
+        }
+        for (const origin of origins) {
+          try {
+            await connectedSites.revoke(origin);
+          } catch {
+            /* A failed revoke is reported by the Settings card on its own row. */
+          }
+        }
+      }
+    } catch (e) {
+      const key = (e as { key?: string })?.key;
+      setSwitchNetErr(key ? t(key, { defaultValue: key }) : e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -1208,7 +1282,53 @@ export function LocalWalletPanel({
               <section className="pw-card">
                 <h2 className="pw-section-title">{t("network_label")}</h2>
                 <NetworkBadge network={account.network} />
-                <p className="pw-muted">{t("popup_network_fixed", { name: netName(account.network) })}</p>
+                <p className="pw-muted">{t("popup_network_switch_hint")}</p>
+                <label className="flex items-center gap-2 text-xs">
+                  <span className="text-text-hint">{t("popup_network_switch_label")}</span>
+                  <select
+                    className="rounded-brand border border-border-soft bg-bg1 px-2 py-1"
+                    aria-label={t("popup_network_switch_label")}
+                    value={switchNetTo ?? account.network}
+                    onChange={(e) => {
+                      setSwitchNetTo(Number(e.target.value) as PhoenixNetwork);
+                      setSwitchNetErr(null);
+                    }}
+                  >
+                    <option value={0}>{t("network_preprod")}</option>
+                    <option value={2}>{t("network_preview")}</option>
+                    <option value={1}>{t("network_mainnet")}</option>
+                  </select>
+                </label>
+                {(switchNetTo ?? account.network) === 1 && (
+                  <p className="text-xs text-amber-brand">{t("local_mainnet_warning")}</p>
+                )}
+                <label className="flex items-center gap-2 text-xs">
+                  <span className="text-text-hint">{t("popup_network_switch_password")}</span>
+                  <input
+                    type="password"
+                    className="rounded-brand border border-border-soft bg-bg1 px-2 py-1"
+                    aria-label={t("popup_network_switch_password")}
+                    value={switchNetPw}
+                    onChange={(e) => {
+                      setSwitchNetPw(e.target.value);
+                      setSwitchNetErr(null);
+                    }}
+                  />
+                </label>
+                <button
+                  className="pw-btn pw-btn-small"
+                  disabled={
+                    busy || !switchNetPw || (switchNetTo ?? account.network) === account.network
+                  }
+                  onClick={() => void switchNetwork()}
+                >
+                  {t("popup_network_switch_cta")}
+                </button>
+                {switchNetErr && (
+                  <p className="pw-error-text" role="alert">
+                    {switchNetErr}
+                  </p>
+                )}
               </section>
 
               {/* A card like the three above; the security controls inside it
