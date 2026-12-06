@@ -304,6 +304,14 @@ async function handle(req: Request, sender: { origin?: string; frameId?: number 
   // sat open for minutes since. A site the user disconnected in the meantime
   // gets nothing the window produced — not the signature, not the addresses.
   if (need !== "enable" && (await grants.read())[origin] !== true) {
+    // Tell the window its answer was dropped, so a screen that already showed
+    // "sent" does not go on reading as if the site had received it. A window
+    // that closed while answering is gone, and has nothing left to tell.
+    try {
+      w.postMessage({ type: "answer-dropped", id: req.id });
+    } catch {
+      /* the port is disconnected */
+    }
     return fail(refused(siteText("cip30_not_connected")));
   }
 

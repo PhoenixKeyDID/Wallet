@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { mintConfirmKey, unconfirmedForeignActions, type TxSummary } from "../../src/lib/cardano/txSummary";
+import { swapPriceFromSummary } from "../../src/lib/cardano/swapPrice";
 import { assetLabel, formatAda, policyIdShort } from "../../src/lib/cardano/provider";
 
 /**
@@ -52,6 +53,7 @@ export function TxSummaryView({
 }) {
   const { t } = useTranslation("wallet");
   const awaiting = unconfirmedForeignActions(summary, confirmed);
+  const swapPrice = swapPriceFromSummary(summary);
   return (
     <div className="approve-summary">
       <p className="approve-heading">{t("cip30_leaves_wallet")}</p>
@@ -61,7 +63,7 @@ export function TxSummaryView({
           <li key={n.unit || "ada"}>
             {n.unit === ""
               ? `${formatAda(n.amount < BigInt(0) ? -n.amount : n.amount)} ADA`
-              : `${(n.amount < BigInt(0) ? -n.amount : n.amount).toString()} ${assetLabel(n)}`}
+              : `${(n.amount < BigInt(0) ? -n.amount : n.amount).toString()} ${listedAssetLabel(n, t("cip30_asset_no_name"))}`}
             {n.amount < BigInt(0) && ` ${t("cip30_incoming")}`}
           </li>
         ))}
@@ -69,6 +71,39 @@ export function TxSummaryView({
       <p className="approve-note">
         {t("cip30_fee")}: {formatAda(summary.fee)} ADA
       </p>
+      {/* The price this swap pays, measured against the pool's own reserves.
+          A pool this wallet cannot recognise says "not checked" rather than
+          leaving the line out, which would read as a pass. */}
+      {swapPrice.kind === "checked" && (
+        <>
+          <p className="approve-note" data-testid="swap-price">
+            {t("cip30_swap_price", {
+              price: swapPrice.effective.toFixed(6),
+              asset: assetLabel({ policyId: swapPrice.policyId, assetNameHex: swapPrice.assetNameHex }),
+            })}
+          </p>
+          <p className="approve-note" data-testid="swap-pool-price">
+            {t("cip30_swap_pool_price", {
+              price: swapPrice.pre.toFixed(6),
+              asset: assetLabel({ policyId: swapPrice.policyId, assetNameHex: swapPrice.assetNameHex }),
+            })}
+          </p>
+          {swapPrice.high ? (
+            <p className="approve-error" role="alert" data-testid="swap-impact-high">
+              {t("cip30_swap_high", { bps: swapPrice.impactBps.toFixed(0) })}
+            </p>
+          ) : (
+            <p className="approve-note" data-testid="swap-impact">
+              {t("cip30_swap_impact", { bps: swapPrice.impactBps.toFixed(0) })}
+            </p>
+          )}
+        </>
+      )}
+      {swapPrice.kind === "unchecked" && (
+        <p className="approve-note" data-testid="swap-price-unchecked">
+          {t("cip30_swap_unchecked")}
+        </p>
+      )}
       {summary.withdrawalLovelace > BigInt(0) && (
         <p className="approve-note">
           {t("cip30_withdrawal")}: {formatAda(summary.withdrawalLovelace)} ADA
@@ -127,7 +162,7 @@ export function TxSummaryView({
                     line people skim past, and the number is the decision. */}
                 <b>{formatAda(r.lovelace)} ADA</b>
                 {r.assets.map((a) => (
-                  <b key={a.unit}>{` + ${a.amount.toString()} ${assetLabel(a)}`}</b>
+                  <b key={a.unit}>{` + ${a.amount.toString()} ${listedAssetLabel(a, t("cip30_asset_no_name"))}`}</b>
                 ))}
                 <span className="mono approve-addr">{r.address}</span>
                 {r.datum && <span className="approve-note">{t("cip30_output_datum")}</span>}
@@ -147,7 +182,7 @@ export function TxSummaryView({
               <li key={i} className="approve-payout">
                 <b>{formatAda(r.lovelace)} ADA</b>
                 {r.assets.map((a) => (
-                  <b key={a.unit}>{` + ${a.amount.toString()} ${assetLabel(a)}`}</b>
+                  <b key={a.unit}>{` + ${a.amount.toString()} ${listedAssetLabel(a, t("cip30_asset_no_name"))}`}</b>
                 ))}
                 <span className="mono approve-addr">{r.address}</span>
                 <span className="approve-note">{t("cip30_output_datum")}</span>

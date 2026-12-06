@@ -141,7 +141,7 @@ describe("a window the browser opened without an id", () => {
 // answer it by asking `enable` again instead of showing the person anything.
 describe("a window closed mid-request answers the method's own decline", () => {
   /** Attach an approval window for `origin` that answers nothing, and how to close it. */
-  function attachWindow(origin: string): { close: () => void; requests: unknown[] } {
+  function attachWindow(origin: string): { close: () => void; requests: unknown[]; answer: (m: unknown) => void } {
     const requests: unknown[] = [];
     let disconnect: () => void = () => {};
     let toWindow: (m: unknown) => void = () => {};
@@ -155,7 +155,7 @@ describe("a window closed mid-request answers the method's own decline", () => {
     onConnect(port);
     // The window's hello goes down the port, as the browser would deliver it.
     toWindow({ type: "hello", origin });
-    return { close: () => disconnect(), requests };
+    return { close: () => disconnect(), requests, answer: (m: unknown) => toWindow(m) };
   }
 
   /** One site request through the worker, resolved with what the page is told. */
@@ -192,6 +192,33 @@ describe("a window closed mid-request answers the method's own decline", () => {
       });
     });
   }
+
+  it("a site disconnected while its request is open is refused, and the window is told its answer was dropped", async () => {
+    const origin = SITES.window;
+    const win = attachWindow(origin);
+    const answer = siteRequest(origin, "getUtxos");
+    await new Promise((r) => setTimeout(r, 20));
+    const forwarded = win.requests.find((m) => (m as { type?: string }).type === "request") as {
+      id: string;
+    };
+    expect(forwarded).toBeDefined();
+
+    const chrome = (globalThis as unknown as { chrome: { storage: { session: { get: unknown } } } }).chrome;
+    const granted = chrome.storage.session.get;
+    chrome.storage.session.get = async () => ({});
+    try {
+      win.answer({ type: "result", id: forwarded.id, result: { ok: true, value: [] } });
+      expect(await answer).toMatchObject({
+        ok: false,
+        error: { code: -3, info: enWallet.cip30_not_connected },
+      });
+      // The window-facing request id is the registry's, not the page's; the
+      // notice carries the page's id, which the window does not need.
+      expect(win.requests).toContainEqual(expect.objectContaining({ type: "answer-dropped" }));
+    } finally {
+      chrome.storage.session.get = granted;
+    }
+  });
 
   it("a site that never connected is refused with the translated sentence", async () => {
     // The grants store answers nothing for this origin, so the worker refuses

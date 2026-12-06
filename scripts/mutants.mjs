@@ -48,12 +48,16 @@ const GOV_LIB = "src/lib/cardano/governance.ts";
 const PROVIDER = "src/lib/cardano/provider.ts";
 const BLOCKFROST = "src/lib/cardano/blockfrost.ts";
 const TX_SUMMARY = "src/lib/cardano/txSummary.ts";
+// The price a swap pays against the pool's own reserves, and the warning above
+// the impact threshold.
+const SWAP_PRICE = "src/lib/cardano/swapPrice.ts";
 // The two screens where a token name is the last thing read before signing.
 // Their helpers were pinned long before the screens were: reverting a screen
 // to the bare name left every helper test green until these were rendered.
 const REVIEW_OUTPUT = "src/components/wallet/ReviewOutput.tsx";
 const CONFIRM_GATE = "src/components/wallet/ConfirmGate.tsx";
 const TX_SUMMARY_VIEW = "extension/src/TxSummaryView.tsx";
+const CONNECTED_SITES = "src/components/wallet/ConnectedSitesCard.tsx";
 const STORE = "src/components/wallet/uncertainStore.ts";
 // Round six: the store-readiness work. A phrase on the clipboard, the web
 // page's sentences inside the extension, and the stylesheet gate.
@@ -120,6 +124,7 @@ const TESTS = [
   "src/lib/cardano/submitError.test.ts",
   "src/lib/keystore/__tests__/keystore.test.ts",
   "src/lib/cardano/__tests__/txSummary.test.ts",
+  "src/lib/cardano/__tests__/swapPrice.test.ts",
   "src/components/wallet/__tests__/ReviewOutput.test.tsx",
   "extension/src/__tests__/TxSummaryView.test.tsx",
   "src/components/wallet/__tests__/SeedPhraseStep.test.tsx",
@@ -185,6 +190,54 @@ const TESTS = [
  * measuring nothing, which is the failure mode it was written to prevent.
  */
 const MUTANTS = [
+  {
+    name: "the leaves-your-wallet list drops the no-name label again",
+    file: TX_SUMMARY_VIEW,
+    from: '              : `${(n.amount < BigInt(0) ? -n.amount : n.amount).toString()} ${listedAssetLabel(n, t("cip30_asset_no_name"))}`}',
+    to: '              : `${(n.amount < BigInt(0) ? -n.amount : n.amount).toString()} ${assetLabel(n)}`} /* MUT_TXSUMMARY_VIEW_NET_NO_NAME */',
+    marker: "MUT_TXSUMMARY_VIEW_NET_NO_NAME",
+  },
+  {
+    name: "txSummary stops refusing a mint policy key that is not bytes",
+    file: TX_SUMMARY,
+    from: '    if (!(policyRaw instanceof Uint8Array)) bad("this transaction mints under a malformed policy id");',
+    to: '    if (false) bad("this transaction mints under a malformed policy id"); /* MUT_TXSUMMARY_MINT_POLICY_KEY */',
+    marker: "MUT_TXSUMMARY_MINT_POLICY_KEY",
+  },
+  {
+    name: "txSummary stops refusing a mint policy whose value is not a map",
+    file: TX_SUMMARY,
+    from: '    if (!(namesRaw instanceof Map)) bad("this transaction mints in a shape this wallet cannot read");',
+    to: '    if (false) bad("this transaction mints in a shape this wallet cannot read"); /* MUT_TXSUMMARY_MINT_VALUE */',
+    marker: "MUT_TXSUMMARY_MINT_VALUE",
+  },
+  {
+    name: "a later successful disconnect no longer clears the earlier failure's message",
+    file: CONNECTED_SITES,
+    from: "    setRevokeFailed(null);\n",
+    to: "",
+  },
+  {
+    name: "network switch: the wallet is not re-derived on the chosen network",
+    file: PANEL,
+    from: "      acct = await accountFromEntropy(entropy, index, target);",
+    to: "      acct = await accountFromEntropy(entropy, index, w.network as PhoenixNetwork); /* MUT_NETWORK_SWITCH_NO_REDERIVE */",
+    marker: "MUT_NETWORK_SWITCH_NO_REDERIVE",
+  },
+  {
+    name: "network switch: a connected site keeps its grant across the switch",
+    file: PANEL,
+    from: "            await connectedSites.revoke(origin);",
+    to: "            void origin; /* MUT_NETWORK_SWITCH_KEEPS_GRANT */",
+    marker: "MUT_NETWORK_SWITCH_KEEPS_GRANT",
+  },
+  {
+    name: "swap price: a high impact is no longer warned about",
+    file: SWAP_PRICE,
+    from: "    high: impact > HIGH_PRICE_IMPACT_BPS,",
+    to: "    high: false, /* MUT_SWAP_PRICE_NO_WARNING */",
+    marker: "MUT_SWAP_PRICE_NO_WARNING",
+  },
   {
     name: "txSummary counts a withdrawal as the wallet's whatever its reward account header says",
     file: TX_SUMMARY,

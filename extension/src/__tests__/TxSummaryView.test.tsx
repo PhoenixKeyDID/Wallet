@@ -483,6 +483,22 @@ describe("TxSummaryView — created tokens are named one by one, by unit, and lo
     expect(shown({ foreignMintList: [mint(POLICY_A, GOLD, BigInt(3))] })).not.toContain(en.cip30_asset_no_name);
   });
 
+  it("the same label reaches the leaves-your-wallet list and both pays-to lists", () => {
+    const empty = (policyId: string, amount: bigint) => ({ unit: policyId, policyId, assetNameHex: "", amount });
+    const text = shown({
+      net: [empty(POLICY_A, BigInt(5))],
+      toOthers: [
+        { address: PAYEE, lovelace: BigInt(1), assets: [empty(POLICY_B, BigInt(2))], mine: false, datum: false },
+      ],
+      toSelfWithDatum: [
+        { address: PAYEE, lovelace: BigInt(1), assets: [empty(POLICY_B, BigInt(3))], mine: true, datum: true },
+      ],
+    });
+    expect(text).toContain(`5 ${en.cip30_asset_no_name} · ${policyIdShort(POLICY_A)}`);
+    expect(text).toContain(`+ 2 ${en.cip30_asset_no_name} · ${policyIdShort(POLICY_B)}`);
+    expect(text).toContain(`+ 3 ${en.cip30_asset_no_name} · ${policyIdShort(POLICY_B)}`);
+  });
+
   it("no created token: no list, no box", () => {
     const text = shown({ burns: [token(REAL, BigInt(1))] });
     expect(text).not.toContain(en.cip30_mints_heading);
