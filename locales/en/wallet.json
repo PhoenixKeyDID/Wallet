@@ -441,6 +441,7 @@
   "cip30_window_locked": "The wallet window locked before this request could be answered. Unlock it and try again.",
   "cip30_window_closed": "The wallet window was closed before this request was answered. Repeat the request on the page.",
   "cip30_not_connected": "This site has not been connected to the wallet.",
+  "cip30_answer_dropped": "The site was disconnected before your answer reached it, so it was not delivered. Connect the site again if you meant to answer.",
   "cip30_window_open_failed": "The wallet window could not be opened.",
   "cip30_origin_mismatch": "This request names a different site than the wallet window was opened for.",
   "cip30_one_at_a_time": "Another request is already on screen. Answer or reject it first, then repeat this one on the page.",

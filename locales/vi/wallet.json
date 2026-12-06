@@ -441,6 +441,7 @@
   "cip30_window_locked": "Cửa sổ ví đã khoá trước khi trả lời yêu cầu này. Hãy mở khoá rồi thử lại.",
   "cip30_window_closed": "Cửa sổ ví đã bị đóng trước khi yêu cầu này được trả lời. Hãy lặp lại yêu cầu trên trang.",
   "cip30_not_connected": "Site này chưa được kết nối với ví.",
+  "cip30_answer_dropped": "Trang đã bị ngắt kết nối trước khi câu trả lời của bạn tới được nó, nên câu trả lời không được gửi. Hãy kết nối lại trang nếu bạn muốn trả lời.",
   "cip30_window_open_failed": "Không mở được cửa sổ ví.",
   "cip30_origin_mismatch": "Yêu cầu này gọi tên một site khác với site cửa sổ ví được mở cho.",
   "cip30_one_at_a_time": "Một yêu cầu khác đang hiển thị. Trả lời hoặc từ chối nó trước, rồi lặp lại yêu cầu này trên trang.",

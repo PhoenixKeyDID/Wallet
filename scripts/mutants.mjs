@@ -54,6 +54,7 @@ const TX_SUMMARY = "src/lib/cardano/txSummary.ts";
 const REVIEW_OUTPUT = "src/components/wallet/ReviewOutput.tsx";
 const CONFIRM_GATE = "src/components/wallet/ConfirmGate.tsx";
 const TX_SUMMARY_VIEW = "extension/src/TxSummaryView.tsx";
+const CONNECTED_SITES = "src/components/wallet/ConnectedSitesCard.tsx";
 const STORE = "src/components/wallet/uncertainStore.ts";
 // Round six: the store-readiness work. A phrase on the clipboard, the web
 // page's sentences inside the extension, and the stylesheet gate.
@@ -184,6 +185,33 @@ const TESTS = [
  * measuring nothing, which is the failure mode it was written to prevent.
  */
 const MUTANTS = [
+  {
+    name: "the leaves-your-wallet list drops the no-name label again",
+    file: TX_SUMMARY_VIEW,
+    from: '              : `${(n.amount < BigInt(0) ? -n.amount : n.amount).toString()} ${listedAssetLabel(n, t("cip30_asset_no_name"))}`}',
+    to: '              : `${(n.amount < BigInt(0) ? -n.amount : n.amount).toString()} ${assetLabel(n)}`} /* MUT_TXSUMMARY_VIEW_NET_NO_NAME */',
+    marker: "MUT_TXSUMMARY_VIEW_NET_NO_NAME",
+  },
+  {
+    name: "txSummary stops refusing a mint policy key that is not bytes",
+    file: TX_SUMMARY,
+    from: '    if (!(policyRaw instanceof Uint8Array)) bad("this transaction mints under a malformed policy id");',
+    to: '    if (false) bad("this transaction mints under a malformed policy id"); /* MUT_TXSUMMARY_MINT_POLICY_KEY */',
+    marker: "MUT_TXSUMMARY_MINT_POLICY_KEY",
+  },
+  {
+    name: "txSummary stops refusing a mint policy whose value is not a map",
+    file: TX_SUMMARY,
+    from: '    if (!(namesRaw instanceof Map)) bad("this transaction mints in a shape this wallet cannot read");',
+    to: '    if (false) bad("this transaction mints in a shape this wallet cannot read"); /* MUT_TXSUMMARY_MINT_VALUE */',
+    marker: "MUT_TXSUMMARY_MINT_VALUE",
+  },
+  {
+    name: "a later successful disconnect no longer clears the earlier failure's message",
+    file: CONNECTED_SITES,
+    from: "    setRevokeFailed(null);\n",
+    to: "",
+  },
   {
     name: "txSummary counts a withdrawal as the wallet's whatever its reward account header says",
     file: TX_SUMMARY,

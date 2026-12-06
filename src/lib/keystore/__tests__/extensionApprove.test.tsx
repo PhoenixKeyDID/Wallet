@@ -1147,3 +1147,17 @@ describe("#59: the idle lock over a request on screen, and translated refusals",
     });
   });
 });
+
+describe("a window is told when its answer was dropped", () => {
+  it("says the site was disconnected, so the answer was not delivered", async () => {
+    mocks.fetchUtxos.mockResolvedValue(ourInputs());
+    const { port, view } = await unlocked();
+    act(() => port.deliver({ type: "request", id: "drop1", origin: ORIGIN, method: "signTx", params: [SIGNED_TX] }));
+    await view.findByText(en.cip30_leaves_wallet);
+    // The worker re-checks the grant after the window answers; this is that
+    // re-check failing, reported back down the same port.
+    act(() => port.deliver({ type: "answer-dropped", id: "drop1" }));
+    const notice = await view.findByText(en.cip30_answer_dropped);
+    expect(notice.getAttribute("role")).toBe("alert");
+  });
+});

@@ -283,6 +283,12 @@ export function Approve() {
    * "Connected" with no word of why their request is gone.
    */
   const [lockCancelled, setLockCancelled] = useState<string | null>(null);
+  /**
+   * True when the worker says the site was disconnected between the window's
+   * answer and the worker's own grant re-check, so that answer reached nobody.
+   * A window that showed "sent" would otherwise keep reading as if it had.
+   */
+  const [answerDropped, setAnswerDropped] = useState(false);
   const [phase, setPhase] = useState<Phase>({ at: "unlock" });
   /** `phase` as of the latest render, for answers that land after an await. */
   const phaseRef = useRef<Phase>(phase);
@@ -426,8 +432,17 @@ export function Approve() {
     if (!account || !chromeRuntime) return;
     const p = chromeRuntime.connect({ name: WALLET_PORT });
     p.onMessage.addListener((raw) => {
+      const m = raw as { type?: string; id?: unknown };
+      // The worker re-checks the grant after this window answers. A site
+      // disconnected meanwhile gets nothing; say so here rather than let the
+      // screen go on reading as if the answer had been delivered.
+      if (m?.type === "answer-dropped") {
+        setAnswerDropped(true);
+        return;
+      }
       const req = raw as Incoming;
       if (req?.type !== "request") return;
+      setAnswerDropped(false);
       const acct = accountRef.current;
       if (acct !== account) {
         p.postMessage({ type: "result", id: req.id, result: { ok: false, error: refused(tRef.current("cip30_window_locked")) } });
@@ -868,6 +883,12 @@ export function Approve() {
         <OriginLine />
         <p className="mono approve-account">{primaryAddress(account)}</p>
         <UnknownSend />
+
+        {answerDropped && (
+          <p className="approve-error" role="alert" data-testid="answer-dropped">
+            {t("cip30_answer_dropped")}
+          </p>
+        )}
 
         {req.method === "submitTx" && <p className="approve-note">{t("cip30_submit_intro")}</p>}
 
