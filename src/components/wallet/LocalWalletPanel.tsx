@@ -37,6 +37,7 @@ import {
   allAddresses,
   sealVault,
   openVault,
+  changeVaultPassword,
   vaultToJson,
   MIN_PASSWORD_LENGTH,
   localPort,
@@ -78,6 +79,27 @@ type Step = "list" | "words" | "confirm" | "password" | "restore" | "unlock" | "
 
 /** Which words we ask back. Three is enough to catch "I didn't write it down". */
 const CONFIRM_COUNT = 3;
+
+/**
+ * The positions of the words to ask back, in order. Random, so writing down
+ * only the first few does not pass. Shared by the backup check after creating
+ * a wallet and by the check before deleting one.
+ */
+function pickConfirmPositions(wordCount: number): number[] {
+  const picks = new Set<number>();
+  while (picks.size < CONFIRM_COUNT) {
+    picks.add(crypto.getRandomValues(new Uint32Array(1))[0]! % wordCount);
+  }
+  return [...picks].sort((a, b) => a - b);
+}
+
+/** Every asked-back word typed as it stands in the phrase (case and outer spaces forgiven). */
+function typedWordsMatch(words: string[], positions: number[], typed: string[]): boolean {
+  return (
+    positions.length > 0 &&
+    positions.every((wordIdx, i) => words[wordIdx] === typed[i]?.trim().toLowerCase())
+  );
+}
 
 const inputCls =
   "w-full rounded-brand-sm border border-border-soft bg-bg0 px-3 py-2 text-sm focus:border-border-amber outline-none";
@@ -170,13 +192,31 @@ export function LocalWalletPanel({
   const [switchTo, setSwitchTo] = useState<number | null>(null);
   const [switchPw, setSwitchPw] = useState("");
   /**
-   * The saved wallet whose removal is being confirmed, and whether its owner
-   * has ticked that they hold its recovery phrase. Removing deletes the only
-   * copy this browser has; without the phrase the funds are gone, so the
-   * button that does it stays off until the box is ticked.
+   * The saved wallet whose removal is being confirmed.
+   *
+   * Removing deletes the only copy this browser has; without the recovery
+   * phrase the funds are gone. A "I have written it down" box measured nothing,
+   * so the removal asks for proof of a different kind, in two steps: the
+   * wallet's own password (it must open that vault), then three words of its
+   * phrase at random positions. `removeAt` is empty while the password has not
+   * been accepted yet. The phrase itself is never kept: it is decrypted again
+   * at the moment of comparing, and dropped in the same function.
    */
   const [removing, setRemoving] = useState<string | null>(null);
-  const [removeAck, setRemoveAck] = useState(false);
+  const [removePw, setRemovePw] = useState("");
+  const [removeAt, setRemoveAt] = useState<number[]>([]);
+  const [removeVals, setRemoveVals] = useState<string[]>([]);
+  /** An i18n key: why the last step of the removal was refused. */
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  /** Settings › Security: change the open wallet's password. */
+  const [oldPw, setOldPw] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [newPw2, setNewPw2] = useState("");
+  /** An i18n key: why the change was refused. */
+  const [pwChangeError, setPwChangeError] = useState<string | null>(null);
+  const [pwChanged, setPwChanged] = useState(false);
+  /** The restore was entered from "Forgot password?" on the unlock screen. */
+  const [forgot, setForgot] = useState(false);
   const [revealed, setRevealed] = useState<string | null>(null);
   // Set when the wallet locks while a recovery phrase is on screen. It hides
   // the words without destroying them: see the `locked` subscriber below.
@@ -292,9 +332,19 @@ export function LocalWalletPanel({
       setPw2("");
       // A half-made decision to delete a wallet belongs to the session that
       // made it: after a lock and an unlock, Settings must not open on a
-      // remove row already asking to confirm, with its box already ticked.
+      // remove row already asking to confirm, with that wallet's password
+      // still sitting in its field.
       setRemoving(null);
-      setRemoveAck(false);
+      setRemovePw("");
+      setRemoveAt([]);
+      setRemoveVals([]);
+      setRemoveError(null);
+      // The change-password form holds two passwords of the open wallet.
+      setOldPw("");
+      setNewPw("");
+      setNewPw2("");
+      setPwChangeError(null);
+      setPwChanged(false);
       // The next wallet opened starts on its own home screen, not on the
       // previous one's settings.
       setPopupView("home");
@@ -345,21 +395,13 @@ export function LocalWalletPanel({
   };
 
   const startConfirm = () => {
-    const words = phrase.split(" ");
-    const picks = new Set<number>();
-    // Random positions, so writing down only the first few does not pass.
-    while (picks.size < CONFIRM_COUNT) {
-      picks.add(crypto.getRandomValues(new Uint32Array(1))[0]! % words.length);
-    }
-    const idx = [...picks].sort((a, b) => a - b);
+    const idx = pickConfirmPositions(phrase.split(" ").length);
     setConfirmIdx(idx);
     setConfirmVals(idx.map(() => ""));
     setStep("confirm");
   };
 
-  const confirmOk =
-    confirmIdx.length > 0 &&
-    confirmIdx.every((wordIdx, i) => phrase.split(" ")[wordIdx] === confirmVals[i]?.trim().toLowerCase());
+  const confirmOk = typedWordsMatch(phrase.split(" "), confirmIdx, confirmVals);
 
   // ── save (create or restore) ──────────────────────────────────────────────
 
@@ -435,6 +477,7 @@ export function LocalWalletPanel({
     setPw("");
     setPw2("");
     setLabel("");
+    setForgot(false);
   };
 
   // ── unlock ────────────────────────────────────────────────────────────────
@@ -539,21 +582,115 @@ export function LocalWalletPanel({
     }
   };
 
+  /** Close the removal form and forget everything typed into it. */
+  const resetRemoval = (id: string | null = null) => {
+    setRemoving(id);
+    setRemovePw("");
+    setRemoveAt([]);
+    setRemoveVals([]);
+    setRemoveError(null);
+  };
+
   /**
-   * Delete a saved wallet from this browser. Never the open one: its keys are
+   * A keystore refusal is shown on the form that caused it, as its own
+   * sentence; anything else (no key to translate) goes to the toast, as
+   * everywhere else in this panel.
+   */
+  const refusalKey = (e: unknown): string | null => {
+    const key = (e as { key?: string })?.key;
+    if (key) return key;
+    err(e);
+    return null;
+  };
+
+  /**
+   * Removal, step one: the password must open the vault of the wallet being
+   * removed. Only the word count is read from the seed — the phrase is not
+   * rebuilt here — and the seed is wiped before anything else happens.
+   */
+  const checkRemovalPassword = async () => {
+    const id = removing;
+    if (!id || busy || id === activeId || !removePw) return;
+    setBusy(true);
+    setRemoveError(null);
+    try {
+      const w = await store.get(id);
+      if (!w) throw new Error("local_wallet_missing");
+      const entropy = await openVault(w.vault, removePw);
+      // 4 bytes of entropy per 3 words: 16 → 12, 32 → 24.
+      const wordCount = (entropy.length * 3) / 4;
+      entropy.fill(0);
+      const at = pickConfirmPositions(wordCount);
+      setRemoveAt(at);
+      setRemoveVals(at.map(() => ""));
+    } catch (e) {
+      setRemoveError(refusalKey(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /**
+   * Removal, step two: delete a saved wallet from this browser, only when the
+   * words typed are the words of its phrase. Never the open one: its keys are
    * in memory and its name is in the header, so it is switched away from (and
    * locked) first.
+   *
+   * The phrase is decrypted again here rather than kept from step one, so it
+   * exists only inside this function — for the one comparison — and the seed
+   * is wiped in `finally` whatever the comparison says.
    */
   const removeWallet = async (id: string) => {
-    if (busy || id === activeId || !removeAck) return;
+    if (busy || id !== removing || id === activeId || !removePw || removeAt.length === 0) return;
     setBusy(true);
+    setRemoveError(null);
     try {
+      const w = await store.get(id);
+      if (!w) throw new Error("local_wallet_missing");
+      const entropy = await openVault(w.vault, removePw);
+      let match = false;
+      try {
+        match = typedWordsMatch(entropyToMnemonicPhrase(entropy).split(" "), removeAt, removeVals);
+      } finally {
+        entropy.fill(0);
+      }
+      if (!match) {
+        setRemoveVals(removeAt.map(() => ""));
+        setRemoveError("popup_wallet_remove_words_wrong");
+        return;
+      }
       await store.remove(id);
-      setRemoving(null);
-      setRemoveAck(false);
+      resetRemoval();
       await refresh();
     } catch (e) {
-      err(e);
+      setRemoveError(refusalKey(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /**
+   * Settings › Security: re-encrypt the open wallet's vault under a new
+   * password. The current password must open it (`changeVaultPassword` opens
+   * the vault first and throws `vault_bad_password` otherwise), so a wrong one
+   * changes nothing — the store is written only with the new vault.
+   */
+  const changePassword = async () => {
+    if (!activeId || busy || !oldPw || newPw.length < MIN_PASSWORD_LENGTH || newPw !== newPw2) return;
+    setBusy(true);
+    setPwChangeError(null);
+    setPwChanged(false);
+    try {
+      const w = await store.get(activeId);
+      if (!w) throw new Error("local_wallet_missing");
+      const vault = await changeVaultPassword(w.vault, oldPw, newPw);
+      await store.put({ ...w, vault });
+      setOldPw("");
+      setNewPw("");
+      setNewPw2("");
+      setPwChanged(true);
+    } catch (e) {
+      setPwChangeError(refusalKey(e));
     } finally {
       setBusy(false);
     }
@@ -740,19 +877,7 @@ export function LocalWalletPanel({
               onChange={(e) => setPw2(e.target.value)}
             />
           </label>
-          {pw.length > 0 && pw.length < MIN_PASSWORD_LENGTH && (
-            <p className="text-xs text-amber-brand">
-              {t("vault_password_too_short", { defaultValue: "vault_password_too_short" })}
-            </p>
-          )}
-          {/* The save button is disabled while the two fields differ; say why, but only once
-              the second field can no longer grow into the first (not while it is half typed),
-              and not while the first is still empty — there is nothing yet to differ from. */}
-          {pw.length > 0 && pw2.length > 0 && !pw.startsWith(pw2) && (
-            <p className="text-xs text-amber-brand" data-testid="password-mismatch-hint">
-              {t("local_password_mismatch")}
-            </p>
-          )}
+          <PasswordHints first={pw} second={pw2} />
           <div className="flex gap-2">
             <button
               className={primaryCls}
@@ -767,6 +892,37 @@ export function LocalWalletPanel({
           </div>
           <p className="text-xs text-text-hint">{t("local_kdf_note")}</p>
         </div>
+  );
+
+  /**
+   * "Forgot password?" on the unlock screen. A password cannot be recovered —
+   * it is the only key to the vault — so the way back is the recovery phrase:
+   * the restore flow that already exists, which saves the wallet again under a
+   * new password. The note on the restore screen says exactly that.
+   */
+  const forgotLink = (
+          <button
+            type="button"
+            className="text-xs text-text-hint underline hover:text-text-dim"
+            disabled={busy}
+            onClick={() => {
+              resetDraft();
+              setForgot(true);
+              setStep("restore");
+            }}
+          >
+            {t("local_forgot_password")}
+          </button>
+  );
+
+  const forgotNote = (
+          <>
+            {forgot && (
+              <p className="text-xs text-text-dim" role="note">
+                {t("local_forgot_password_note")}
+              </p>
+            )}
+          </>
   );
 
   const emptyAccountNote = (
@@ -914,6 +1070,71 @@ export function LocalWalletPanel({
               </button>
             </div>
             <p className="text-xs text-text-hint">{t("local_export_note")}</p>
+
+            <div className="space-y-2 border-t border-border-soft pt-3">
+              <h4 className="text-xs font-medium">{t("local_change_password_title")}</h4>
+              <p className="text-xs text-text-hint">
+                {t("local_change_password_intro", { n: MIN_PASSWORD_LENGTH })}
+              </p>
+              <label className="block">
+                <span className="text-xs text-text-hint">{t("local_change_password_current")}</span>
+                <input
+                  className={inputCls}
+                  type="password"
+                  value={oldPw}
+                  autoComplete="current-password"
+                  onChange={(e) => {
+                    setOldPw(e.target.value);
+                    setPwChangeError(null);
+                    setPwChanged(false);
+                  }}
+                />
+              </label>
+              <label className="block">
+                <span className="text-xs text-text-hint">{t("local_change_password_new")}</span>
+                <input
+                  className={inputCls}
+                  type="password"
+                  value={newPw}
+                  autoComplete="new-password"
+                  onChange={(e) => {
+                    setNewPw(e.target.value);
+                    setPwChanged(false);
+                  }}
+                />
+              </label>
+              <label className="block">
+                <span className="text-xs text-text-hint">{t("local_change_password_again")}</span>
+                <input
+                  className={inputCls}
+                  type="password"
+                  value={newPw2}
+                  autoComplete="new-password"
+                  onChange={(e) => {
+                    setNewPw2(e.target.value);
+                    setPwChanged(false);
+                  }}
+                />
+              </label>
+              <PasswordHints first={newPw} second={newPw2} />
+              {pwChangeError && (
+                <p className="text-xs text-amber-brand" role="alert">
+                  {t(pwChangeError, { defaultValue: pwChangeError })}
+                </p>
+              )}
+              {pwChanged && (
+                <p className="text-xs text-text-dim" role="status">
+                  {t("local_change_password_done")}
+                </p>
+              )}
+              <button
+                className={btnCls}
+                disabled={busy || !oldPw || newPw.length < MIN_PASSWORD_LENGTH || newPw !== newPw2}
+                onClick={() => void changePassword()}
+              >
+                {busy ? t("local_saving") : t("local_change_password_cta")}
+              </button>
+            </div>
 
             <div className="space-y-2 border-t border-border-soft pt-3">
               <p className="text-xs text-amber-brand">{t("local_reveal_warning")}</p>
@@ -1132,31 +1353,78 @@ export function LocalWalletPanel({
                     removing === w.id && w.id !== activeId ? (
                       <li key={w.id} className="pw-list-row pw-remove-confirm">
                         <p className="pw-remove-warn">{t("popup_wallet_remove_warning", { name: w.label })}</p>
-                        <label className="pw-check">
-                          <input
-                            type="checkbox"
-                            checked={removeAck}
-                            onChange={(e) => setRemoveAck(e.target.checked)}
-                          />
-                          <span>{t("popup_wallet_remove_ack")}</span>
-                        </label>
+                        {removeAt.length === 0 ? (
+                          // Step one: this wallet's own password. Without it there is
+                          // no removal by this path — a forgotten password is what
+                          // "Forgot password?" on the unlock screen is for.
+                          <label className="pw-field">
+                            <span className="pw-field-label">
+                              {t("popup_wallet_remove_password", { name: w.label })}
+                            </span>
+                            <input
+                              className="pw-input"
+                              type="password"
+                              value={removePw}
+                              autoComplete="current-password"
+                              onChange={(e) => {
+                                setRemovePw(e.target.value);
+                                setRemoveError(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") void checkRemovalPassword();
+                              }}
+                            />
+                          </label>
+                        ) : (
+                          // Step two: three words of its phrase, the same check as after
+                          // creating a wallet — proof the phrase is still at hand.
+                          <div className="pw-stack">
+                            <p className="pw-remove-warn">{t("popup_wallet_remove_words_intro")}</p>
+                            {removeAt.map((wordIdx, i) => (
+                              <label key={wordIdx} className="pw-field">
+                                <span className="pw-field-label">{t("local_confirm_word", { n: wordIdx + 1 })}</span>
+                                <input
+                                  className="pw-input mono"
+                                  value={removeVals[i] ?? ""}
+                                  autoComplete="off"
+                                  spellCheck={false}
+                                  onChange={(e) => {
+                                    const next = [...removeVals];
+                                    next[i] = e.target.value;
+                                    setRemoveVals(next);
+                                    setRemoveError(null);
+                                  }}
+                                />
+                              </label>
+                            ))}
+                          </div>
+                        )}
+                        {removeError && (
+                          <p className="pw-warn" role="alert">
+                            {t(removeError, { defaultValue: removeError })}
+                          </p>
+                        )}
                         <div className="pw-remove-actions">
-                          <button
-                            className="pw-btn pw-btn-small"
-                            onClick={() => {
-                              setRemoving(null);
-                              setRemoveAck(false);
-                            }}
-                          >
+                          <button className="pw-btn pw-btn-small" onClick={() => resetRemoval()}>
                             {t("cancel")}
                           </button>
-                          <button
-                            className="pw-btn pw-btn-small pw-btn-danger"
-                            disabled={!removeAck || busy}
-                            onClick={() => void removeWallet(w.id)}
-                          >
-                            {t("popup_wallet_remove_confirm")}
-                          </button>
+                          {removeAt.length === 0 ? (
+                            <button
+                              className="pw-btn pw-btn-small"
+                              disabled={!removePw || busy}
+                              onClick={() => void checkRemovalPassword()}
+                            >
+                              {t("popup_wallet_remove_next")}
+                            </button>
+                          ) : (
+                            <button
+                              className="pw-btn pw-btn-small pw-btn-danger"
+                              disabled={busy || removeVals.some((v) => !v.trim())}
+                              onClick={() => void removeWallet(w.id)}
+                            >
+                              {t("popup_wallet_remove_confirm")}
+                            </button>
+                          )}
                         </div>
                       </li>
                     ) : (
@@ -1188,10 +1456,7 @@ export function LocalWalletPanel({
                             <button
                               className="pw-btn pw-btn-small"
                               aria-label={t("popup_wallet_remove_named", { name: w.label })}
-                              onClick={() => {
-                                setRemoving(w.id);
-                                setRemoveAck(false);
-                              }}
+                              onClick={() => resetRemoval(w.id)}
                             >
                               {t("popup_wallet_remove")}
                             </button>
@@ -1253,6 +1518,7 @@ export function LocalWalletPanel({
             />
           )}
           {step === "confirm" && confirmCard}
+          {step === "restore" && forgotNote}
           {step === "restore" && (
             <RestoreForm
               value={restoreText}
@@ -1345,6 +1611,7 @@ export function LocalWalletPanel({
           >
             {busy ? t("local_unlocking") : t("local_unlock_cta")}
           </button>
+          {forgotLink}
           {riskNotice}
           {/* Not a warning, so not dressed as one: a quiet disclosure. */}
           <details className="pw-disclosure">
@@ -1477,6 +1744,7 @@ export function LocalWalletPanel({
 
       {step === "confirm" && confirmCard}
 
+      {step === "restore" && forgotNote}
       {step === "restore" && (
         <RestoreForm
           value={restoreText}
@@ -1514,6 +1782,7 @@ export function LocalWalletPanel({
               {t("local_cancel")}
             </button>
           </div>
+          {forgotLink}
         </div>
       )}
 
@@ -1573,6 +1842,32 @@ export function LocalWalletPanel({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * What is wrong with a new password while it is being typed: too short, and
+ * the two fields differ. One copy, used by the password step of create/restore
+ * and by Change password in Settings.
+ */
+function PasswordHints({ first, second }: { first: string; second: string }) {
+  const { t } = useTranslation("wallet");
+  return (
+    <>
+      {first.length > 0 && first.length < MIN_PASSWORD_LENGTH && (
+        <p className="text-xs text-amber-brand">
+          {t("vault_password_too_short", { defaultValue: "vault_password_too_short" })}
+        </p>
+      )}
+      {/* The save button is disabled while the two fields differ; say why, but only once
+          the second field can no longer grow into the first (not while it is half typed),
+          and not while the first is still empty — there is nothing yet to differ from. */}
+      {first.length > 0 && second.length > 0 && !first.startsWith(second) && (
+        <p className="text-xs text-amber-brand" data-testid="password-mismatch-hint">
+          {t("local_password_mismatch")}
+        </p>
+      )}
+    </>
   );
 }
 
