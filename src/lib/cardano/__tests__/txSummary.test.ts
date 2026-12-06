@@ -755,3 +755,27 @@ describe("summariseTx — a wallet-owned reference-script UTxO is not a stranger
     expect(() => summariseTx(spendsBoth, addresses, held, 0, heldWithScript)).toThrow(/publishes a script/);
   });
 });
+
+describe("summariseTx — a body for another network", () => {
+  const cborFor = (networkId: number) =>
+    Encoder.encode([
+      new Map<number, unknown>([
+        [0, [[Buffer.from(TXID, "hex"), 0]]],
+        [1, [[tyUtils.getAddressFromString(PAYEE).getBytes(), 1_000_000]]],
+        [2, 200_000],
+        [15, networkId],
+      ]),
+      new Map(),
+      true,
+      null,
+    ]).toString("hex");
+
+  it("refuses a mainnet body on a testnet wallet, naming both networks", () => {
+    expect(() => summariseTx(cborFor(1), [], new Map(), 0)).toThrow(UndescribableTxError);
+    expect(() => summariseTx(cborFor(1), [], new Map(), 0)).toThrow(/mainnet.*testnet/);
+  });
+
+  it("refuses a testnet body on a mainnet wallet, naming both networks", () => {
+    expect(() => summariseTx(cborFor(0), [], new Map(), 1)).toThrow(/testnet.*mainnet/);
+  });
+});

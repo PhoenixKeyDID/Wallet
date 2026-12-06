@@ -185,6 +185,20 @@ const TESTS = [
  */
 const MUTANTS = [
   {
+    name: "network switch: the wallet is not re-derived on the chosen network",
+    file: PANEL,
+    from: "      acct = await accountFromEntropy(entropy, index, target);",
+    to: "      acct = await accountFromEntropy(entropy, index, w.network as PhoenixNetwork); /* MUT_NETWORK_SWITCH_NO_REDERIVE */",
+    marker: "MUT_NETWORK_SWITCH_NO_REDERIVE",
+  },
+  {
+    name: "network switch: a connected site keeps its grant across the switch",
+    file: PANEL,
+    from: "            await connectedSites.revoke(origin);",
+    to: "            void origin; /* MUT_NETWORK_SWITCH_KEEPS_GRANT */",
+    marker: "MUT_NETWORK_SWITCH_KEEPS_GRANT",
+  },
+  {
     name: "txSummary counts a withdrawal as the wallet's whatever its reward account header says",
     file: TX_SUMMARY,
     from: "  return raw.length === 29 && raw[0] >> 4 === 0xe && (raw[0] & 0x0f) === networkId;",

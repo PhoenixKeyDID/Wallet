@@ -791,7 +791,11 @@ export function summariseTx(
   // ── network, first ────────────────────────────────────────────────────────
   const declaredNetwork = b.get(15);
   if (declaredNetwork !== undefined && Number(declaredNetwork) !== networkId) {
-    bad(`this transaction is for another network (network id ${String(declaredNetwork)}, this wallet is on ${networkId})`);
+    // Name both sides in words: "network id 1" tells a person nothing about
+    // which wallet is which, and the message is what they read before deciding
+    // the site made a mistake rather than the wallet.
+    const name = (id: unknown): string => (Number(id) === 1 ? "mainnet" : "testnet");
+    bad(`this transaction is for ${name(declaredNetwork)}, but this wallet is on ${name(networkId)}`);
   }
 
   // `is_valid = false` is the transaction saying its own script fails. If a
