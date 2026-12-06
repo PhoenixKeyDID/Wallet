@@ -169,6 +169,25 @@ describe("a created token blocks the signature until that unit is confirmed", ()
     }
   });
 
+  it("a policy key that is not bytes and a per-policy value that is not a map are each refused", async () => {
+    const a = await acct();
+    // The outer field is a map; the refusal is one level down, and each inner
+    // shape has its own sentence rather than the outer one's.
+    const policyKeyNotBytes = new Map<unknown, unknown>([
+      [5, new Map([[Buffer.from(GOLD, "hex"), 1]])],
+    ]);
+    const valueNotMap = new Map<unknown, unknown>([[Buffer.from(POLICY_A, "hex"), 1]]);
+
+    await expect(summary(tx({ rawMint: policyKeyNotBytes }))).rejects.toThrow(/malformed policy id/);
+    await expect(summary(tx({ rawMint: valueNotMap }))).rejects.toThrow(/mints in a shape/);
+    expect(() => signForeignTx(tx({ rawMint: policyKeyNotBytes }), a, viewOf(a), true)).toThrow(
+      /^sign_foreign_undescribable: /,
+    );
+    expect(() => signForeignTx(tx({ rawMint: valueNotMap }), a, viewOf(a), true)).toThrow(
+      /^sign_foreign_undescribable: /,
+    );
+  });
+
   it("a burn alone needs no confirmation", async () => {
     const a = await acct();
     expect(() => signForeignTx(tx({ mint: [[POLICY_A, [[GOLD, -1]]]] }), a, viewOf(a), true)).not.toThrow();

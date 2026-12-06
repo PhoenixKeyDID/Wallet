@@ -12,7 +12,7 @@
  * overrides stay untyped so this file does not widen check:keystore-boundary.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { render, cleanup, fireEvent, screen, waitFor, within, act } from "@testing-library/react";
 import i18next from "i18next";
 import type { ReactElement } from "react";
 import { I18nextProvider, initReactI18next } from "react-i18next";
@@ -468,9 +468,29 @@ describe("popup: connected sites", () => {
     onChange!();
     expect(await screen.findByText("b.example")).toBeTruthy();
     // The first read lands last, with the list from before b.example connected.
+    // `act` after the release flushes its update deterministically; a timer
+    // would pass under a mutant whose card is merely slower than 20 ms.
     releaseFirst!(["https://a.example"]);
-    await new Promise((r) => setTimeout(r, 20));
+    await act(async () => {});
     expect(screen.getByText("b.example")).toBeTruthy();
+  });
+
+  it("a disconnect that failed says so until a later one succeeds", async () => {
+    const host = hostSites(["https://dex.example"]);
+    let first = true;
+    host.sites.revoke = async () => {
+      if (first) {
+        first = false;
+        throw new Error("worker did not answer");
+      }
+    };
+    await openSettings(host.sites);
+    const disconnect = () => screen.getByRole("button", { name: disconnectName("dex.example") });
+    fireEvent.click(disconnect());
+    expect(await screen.findByText(en.popup_sites_revoke_failed)).toBeTruthy();
+    // The second attempt succeeds, so the row must stop claiming it failed.
+    fireEvent.click(disconnect());
+    await waitFor(() => expect(screen.queryByText(en.popup_sites_revoke_failed)).toBeNull());
   });
 
   it("with nothing granted, says so", async () => {

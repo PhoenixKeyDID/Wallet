@@ -63,7 +63,7 @@ export function TxSummaryView({
           <li key={n.unit || "ada"}>
             {n.unit === ""
               ? `${formatAda(n.amount < BigInt(0) ? -n.amount : n.amount)} ADA`
-              : `${(n.amount < BigInt(0) ? -n.amount : n.amount).toString()} ${assetLabel(n)}`}
+              : `${(n.amount < BigInt(0) ? -n.amount : n.amount).toString()} ${listedAssetLabel(n, t("cip30_asset_no_name"))}`}
             {n.amount < BigInt(0) && ` ${t("cip30_incoming")}`}
           </li>
         ))}
@@ -162,7 +162,7 @@ export function TxSummaryView({
                     line people skim past, and the number is the decision. */}
                 <b>{formatAda(r.lovelace)} ADA</b>
                 {r.assets.map((a) => (
-                  <b key={a.unit}>{` + ${a.amount.toString()} ${assetLabel(a)}`}</b>
+                  <b key={a.unit}>{` + ${a.amount.toString()} ${listedAssetLabel(a, t("cip30_asset_no_name"))}`}</b>
                 ))}
                 <span className="mono approve-addr">{r.address}</span>
                 {r.datum && <span className="approve-note">{t("cip30_output_datum")}</span>}
@@ -182,7 +182,7 @@ export function TxSummaryView({
               <li key={i} className="approve-payout">
                 <b>{formatAda(r.lovelace)} ADA</b>
                 {r.assets.map((a) => (
-                  <b key={a.unit}>{` + ${a.amount.toString()} ${assetLabel(a)}`}</b>
+                  <b key={a.unit}>{` + ${a.amount.toString()} ${listedAssetLabel(a, t("cip30_asset_no_name"))}`}</b>
                 ))}
                 <span className="mono approve-addr">{r.address}</span>
                 <span className="approve-note">{t("cip30_output_datum")}</span>
