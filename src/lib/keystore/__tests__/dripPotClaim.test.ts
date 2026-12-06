@@ -188,7 +188,7 @@ describe("drip-pot claim with one thing added: both layers refuse", () => {
       name: "network_id naming mainnet on a testnet wallet",
       opts: { extra: (b) => b.set(15, 1) },
       signer: /sign_foreign_wrong_network/,
-      screen: /another network/,
+      screen: /for mainnet, but this wallet is on testnet/,
     },
     {
       name: "collateral the wallet does not hold",

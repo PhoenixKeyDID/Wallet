@@ -32,6 +32,10 @@ const ctx = vi.hoisted(() => ({
   listGate: null as Promise<void> | null,
   /** Ids the store was asked to delete. */
   removed: [] as string[],
+  /** The network every account derivation asked for, in order. */
+  derivedNetworks: [] as number[],
+  /** The network every balance read asked for, in order. */
+  balanceNetworks: [] as number[],
   ADDRESS: "addr_test1qpopupframeaddress0000000000000000000000000000000000000000000",
 }));
 
@@ -63,13 +67,16 @@ vi.mock("@/lib/keystore", async (orig) => {
       if (ctx.openGate) await ctx.openGate;
       return new Uint8Array(16);
     },
-    accountFromEntropy: async (_e: Uint8Array, index: number, network: number) => ({
-      index,
-      network,
-      external: [{ address: ctx.ADDRESS }],
-      internal: [],
-      wipe: () => {},
-    }),
+    accountFromEntropy: async (_e: Uint8Array, index: number, network: number) => {
+      ctx.derivedNetworks.push(network);
+      return {
+        index,
+        network,
+        external: [{ address: ctx.ADDRESS }],
+        internal: [],
+        wipe: () => {},
+      };
+    },
     primaryAddress: () => ctx.ADDRESS,
     allAddresses: () => [ctx.ADDRESS],
     localPort: () => ({ kind: "local" }),
@@ -82,7 +89,8 @@ vi.mock("@/lib/cardano", async (orig) => {
   const real = (await orig()) as Record<string, unknown>;
   return {
     ...real,
-    fetchAddressBalance: async () => {
+    fetchAddressBalance: async (network: number) => {
+      ctx.balanceNetworks.push(network);
       if (ctx.balanceFails) throw new Error("indexer unreachable");
       return { lovelace: ctx.lovelace, assets: [] };
     },
@@ -103,6 +111,8 @@ afterEach(() => {
   ctx.openGate = null;
   ctx.listGate = null;
   ctx.removed = [];
+  ctx.derivedNetworks = [];
+  ctx.balanceNetworks = [];
 });
 
 const wallet = (id: string, label: string) => ({
@@ -618,6 +628,59 @@ describe("popup: the network badge before a wallet is open", () => {
     expect(badge()).toContain(en.popup_net_preprod);
     fireEvent.change(screen.getByLabelText(en.popup_choose_wallet), { target: { value: "m1" } });
     await waitFor(() => expect(badge()).toContain(en.network_mainnet));
+  });
+});
+
+describe("popup: switching network in Settings", () => {
+  async function openSettings(sites?: ConnectedSites) {
+    ctx.wallets = [wallet("w1", "Daily")];
+    await unlockFirst(sites);
+    fireEvent.click(screen.getAllByRole("button", { name: en.popup_nav_settings })[0]!);
+    await screen.findByText(en.popup_network_switch_hint);
+  }
+
+  const badge = () => document.querySelector(".pw-head .pw-net")?.textContent ?? "";
+
+  async function switchTo(value: string) {
+    const select = screen.getByLabelText(en.popup_network_switch_label) as HTMLSelectElement;
+    expect(select.value).toBe("0");
+    fireEvent.change(select, { target: { value } });
+    fireEvent.change(screen.getByLabelText(en.popup_network_switch_password), {
+      target: { value: "correct horse battery staple" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: en.popup_network_switch_cta }));
+  }
+
+  it("re-derives the open wallet on the chosen network and reads there, and the header follows", async () => {
+    await openSettings();
+    await switchTo("1");
+    await waitFor(() => expect(ctx.derivedNetworks).toContain(1));
+    await waitFor(() => expect(badge()).toContain(en.network_mainnet));
+    // The balance is read on the network the wallet now says it is on, not the
+    // one it was opened on.
+    await waitFor(() => expect(ctx.balanceNetworks.at(-1)).toBe(1));
+  });
+
+  it("ends every connected site's grant, so it has to ask again", async () => {
+    const revoked: string[] = [];
+    const sites: ConnectedSites = {
+      list: async () => ["https://dex.example", "https://pool.example"],
+      revoke: async (origin) => void revoked.push(origin),
+    };
+    await openSettings(sites);
+    await switchTo("1");
+    await waitFor(() => expect(revoked).toEqual(["https://dex.example", "https://pool.example"]));
+  });
+
+  it("offers no switch to the network the wallet is already on", async () => {
+    await openSettings();
+    const select = screen.getByLabelText(en.popup_network_switch_label) as HTMLSelectElement;
+    fireEvent.change(screen.getByLabelText(en.popup_network_switch_password), {
+      target: { value: "correct horse battery staple" },
+    });
+    expect(select.value).toBe("0");
+    const button = screen.getByRole("button", { name: en.popup_network_switch_cta }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
   });
 });
 
