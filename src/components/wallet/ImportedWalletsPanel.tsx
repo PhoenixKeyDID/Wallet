@@ -270,7 +270,7 @@ function ImportedWalletsForDid({ did }: Props) {
           // hands over bytes), so a refusal of either is ours and gets the
           // local sentence.
           const field = err.cause instanceof ImportFieldError ? err.cause.field : null;
-          setNotice({ kind: "error", key: field === "did" ? "imported_err_did" : "imported_err_local" });
+          setNotice({ kind: "error", key: field === "did" ? "imported_err_did" : field === "site" ? "imported_err_site" : "imported_err_local" });
           return;
         }
         const code = dataSignCode(err);

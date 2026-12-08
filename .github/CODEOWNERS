@@ -101,6 +101,9 @@
 # documentation names that resolve nowhere; listed so an edit that turns one
 # into a real host needs an owner's eye.
 /src/components/wallet/__tests__/LocalWalletPanel.popup.test.tsx  @AladinContract @GreenSun-Tech
+# The attach screen signs the page's origin on its `site:` line; the test stubs
+# that origin as the production page, which is what the server checks against.
+/src/components/wallet/__tests__/ImportedWalletsPanel.test.tsx  @AladinContract @GreenSun-Tech
 
 # The two files a stranger reads first, and the ones a search engine indexes.
 # `docs/Phoenix Wallet-Feat.md` names the Midnight redemption portal and two
