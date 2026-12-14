@@ -10,7 +10,7 @@
  *   the server reads (protected `address` header, `blake2b224(COSE_Key.x)`,
  *   payload equality, Ed25519 over Sig_structure).
  */
-import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import { Buffer } from "buffer";
 import { bech32 } from "bech32";
 import { accountFromEntropy, type Account } from "../index";
@@ -37,11 +37,12 @@ import {
 
 /**
  * The server's published vector for the attach message (PhoenixKey-Database
- * f5f26fa5, `WalletImportServiceTest.attachMessageVector`): five plain-text
- * lines joined by "\n", no trailing newline. Written out line by line here, not
+ * a6667308, `WalletImportServiceTest.attachMessageVector`, after #910 added
+ * `site:`): six plain-text lines joined by "\n", no trailing newline. Written out line by line here, not
  * built by the code under test.
  */
 const VECTOR = {
+  site: "https://app.example",
   did: "did:phoenix:alice",
   address: "addr_test1qpy3zykaqy24cp76kjzlwx6h9cx2uav79nfck8qwja2599ea26s5nj7ethl6pylth7rye6uxzy7lapc5dqfpfrs9ynnsqqalcej6",
   nonce: "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
@@ -49,6 +50,7 @@ const VECTOR = {
 };
 const VECTOR_TEXT =
   "PhoenixKey: attach wallet\n" +
+  "site: https://app.example\n" +
   "did: did:phoenix:alice\n" +
   "address: addr_test1qpy3zykaqy24cp76kjzlwx6h9cx2uav79nfck8qwja2599ea26s5nj7ethl6pylth7rye6uxzy7lapc5dqfpfrs9ynnsqqalcej6\n" +
   "nonce: 0f1e2d3c4b5a69788796a5b4c3d2e1f0\n" +
@@ -62,6 +64,12 @@ const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 let acct: Account;
 beforeAll(async () => {
   acct = await accountFromEntropy(ENTROPY, 0, 0);
+});
+
+/** The page the web wallet runs on; signImportProof reads `location.origin`. */
+const PAGE = "https://phoenixkey.me";
+beforeEach(() => {
+  vi.stubGlobal("location", { origin: PAGE });
 });
 
 afterEach(() => {
@@ -82,7 +90,7 @@ function keystoreWallet(account: Account): DataSigner {
 
 describe("importAttachMessage — the bytes the server rebuilds", () => {
   it("matches the server's published vector byte for byte", () => {
-    const got = importAttachMessage(VECTOR.did, VECTOR.address, VECTOR.nonce, VECTOR.expiresAt);
+    const got = importAttachMessage(VECTOR.did, VECTOR.address, VECTOR.nonce, VECTOR.expiresAt, VECTOR.site);
     expect(Buffer.from(got).toString("utf8")).toBe(VECTOR_TEXT);
     expect(hex(got)).toBe(Buffer.from(VECTOR_TEXT, "utf8").toString("hex"));
     expect(got[got.length - 1]).not.toBe(0x0a);
@@ -100,7 +108,7 @@ describe("importAttachMessage — the bytes the server rebuilds", () => {
         f[i] = f[i]!.slice(0, 5) + brk + f[i]!.slice(5);
         let err: unknown;
         try {
-          importAttachMessage(f[0], f[1], f[2], VECTOR.expiresAt);
+          importAttachMessage(f[0], f[1], f[2], VECTOR.expiresAt, VECTOR.site);
         } catch (e) {
           err = e;
         }
@@ -112,12 +120,12 @@ describe("importAttachMessage — the bytes the server rebuilds", () => {
 
   it("holds the DID to printable ASCII with no space", () => {
     for (const bad of ["did:phoenix:é", "did:phoenix: alice", "did:phoenix:\talice", "did:phoenix:\u0000", "", "did:phoenix:\u007f"]) {
-      expect(() => importAttachMessage(bad, VECTOR.address, VECTOR.nonce, VECTOR.expiresAt), JSON.stringify(bad)).toThrow(
+      expect(() => importAttachMessage(bad, VECTOR.address, VECTOR.nonce, VECTOR.expiresAt, VECTOR.site), JSON.stringify(bad)).toThrow(
         /userDid must be printable ASCII/,
       );
     }
     // Both ends of the allowed range still pass.
-    expect(() => importAttachMessage("did:!~", VECTOR.address, VECTOR.nonce, VECTOR.expiresAt)).not.toThrow();
+    expect(() => importAttachMessage("did:!~", VECTOR.address, VECTOR.nonce, VECTOR.expiresAt, VECTOR.site)).not.toThrow();
   });
 
   it("holds the address to the server's pattern ^addr(_test1|1)[a-z0-9]+$", () => {
@@ -130,21 +138,21 @@ describe("importAttachMessage — the bytes the server rebuilds", () => {
       "addr_test1" + tail + " ", // trailing space
       "xaddr_test1" + tail, // anchored at the start
     ]) {
-      expect(() => importAttachMessage(VECTOR.did, bad, VECTOR.nonce, VECTOR.expiresAt), bad).toThrow(
+      expect(() => importAttachMessage(VECTOR.did, bad, VECTOR.nonce, VECTOR.expiresAt, VECTOR.site), bad).toThrow(
         /address must be a bech32 payment address/,
       );
     }
-    expect(() => importAttachMessage(VECTOR.did, "addr1" + tail, VECTOR.nonce, VECTOR.expiresAt)).not.toThrow();
+    expect(() => importAttachMessage(VECTOR.did, "addr1" + tail, VECTOR.nonce, VECTOR.expiresAt, VECTOR.site)).not.toThrow();
   });
 
   it("holds the nonce to the server's pattern ^[0-9a-fA-F]{32,}$", () => {
     for (const bad of ["0".repeat(31), "g".repeat(32), "0".repeat(31) + "-", "0x" + "0".repeat(32), ""]) {
-      expect(() => importAttachMessage(VECTOR.did, VECTOR.address, bad, VECTOR.expiresAt), bad).toThrow(
+      expect(() => importAttachMessage(VECTOR.did, VECTOR.address, bad, VECTOR.expiresAt, VECTOR.site), bad).toThrow(
         /nonce must be at least 32 hex characters/,
       );
     }
     for (const good of ["0".repeat(32), "aB".repeat(16), "f".repeat(64)]) {
-      expect(() => importAttachMessage(VECTOR.did, VECTOR.address, good, VECTOR.expiresAt), good).not.toThrow();
+      expect(() => importAttachMessage(VECTOR.did, VECTOR.address, good, VECTOR.expiresAt, VECTOR.site), good).not.toThrow();
     }
   });
 
@@ -163,6 +171,36 @@ describe("importAttachMessage — the bytes the server rebuilds", () => {
     expect(signData).not.toHaveBeenCalled();
   });
 
+  it("signs the origin of the page it runs on", async () => {
+    vi.stubGlobal("location", { origin: "https://staging.phoenixkey.me" });
+    const entry = acct.external[0]!;
+    const signData = vi.fn(keystoreWallet(acct).signData);
+    const proof = await signImportProof({ signData }, "did:x", rawHex(entry.address), () => 1_763_300_000);
+    const signed = Buffer.from(signData.mock.calls[0]![1] as string, "hex").toString("utf8");
+    expect(signed.split("\n")[1]).toBe("site: https://staging.phoenixkey.me");
+    expect(signed).toBe(
+      Buffer.from(
+        importAttachMessage("did:x", entry.address, proof.nonce, proof.expires_at, "https://staging.phoenixkey.me"),
+      ).toString("utf8"),
+    );
+  });
+
+  it("outside a web page the wallet is not asked to sign, and the refusal names the site", async () => {
+    for (const loc of [undefined, { origin: "chrome-extension://abcdefghijklmnop" }]) {
+      vi.stubGlobal("location", loc);
+      const signData = vi.fn();
+      let err: unknown;
+      try {
+        await signImportProof({ signData }, "did:x", rawHex(acct.external[0]!.address));
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(ImportProofLocalError);
+      expect(((err as ImportProofLocalError).cause as ImportFieldError).field).toBe("site");
+      expect(signData).not.toHaveBeenCalled();
+    }
+  });
+
   it("the patterns are the server's, character for character", () => {
     // Copied from PhoenixKey-Database `WalletImportDtos.AttachRequest`; a
     // widened copy here would let the wallet sign what the server then refuses.
@@ -174,15 +212,46 @@ describe("importAttachMessage — the bytes the server rebuilds", () => {
 
   it("is text this repo's own wallet shows as text in its sign prompt", () => {
     const entry = acct.external[0]!;
-    const msg = importAttachMessage(VECTOR.did, entry.address, VECTOR.nonce, VECTOR.expiresAt);
+    const msg = importAttachMessage(VECTOR.did, entry.address, VECTOR.nonce, VECTOR.expiresAt, VECTOR.site);
     const p = planDataSign(acct, rawHex(entry.address), hex(msg));
     expect(p.ok).toBe(true);
     if (p.ok) expect(p.plan.payloadText).toBe(Buffer.from(msg).toString("utf8"));
   });
 
+  it("puts the site on the second line and signs the origin in the server's form", () => {
+    const text = (site: string) =>
+      Buffer.from(importAttachMessage(VECTOR.did, VECTOR.address, VECTOR.nonce, VECTOR.expiresAt, site)).toString("utf8");
+    expect(text(VECTOR.site).split("\n")[1]).toBe("site: https://app.example");
+    // Upper case, a default port and a trailing slash would each be a 1387 for a
+    // legitimate user; the signed line is the normalised origin.
+    expect(text("HTTPS://App.Example:443/")).toBe(VECTOR_TEXT);
+    expect(text("https://app.example:8443").split("\n")[1]).toBe("site: https://app.example:8443");
+    expect(text("http://localhost:3000").split("\n")[1]).toBe("site: http://localhost:3000");
+    expect(text("http://127.0.0.1:80").split("\n")[1]).toBe("site: http://127.0.0.1");
+  });
+
+  it("refuses an origin the server would refuse, naming the site field", () => {
+    for (const bad of [
+      "", // no page
+      "http://phoenixkey.me", // http on a host that is not loopback
+      "chrome-extension://abcdefghijklmnop", // the extension's own pages
+      "file:///tmp/x.html",
+      "null",
+    ]) {
+      let err: unknown;
+      try {
+        importAttachMessage(VECTOR.did, VECTOR.address, VECTOR.nonce, VECTOR.expiresAt, bad);
+      } catch (e) {
+        err = e;
+      }
+      expect(err, bad).toBeInstanceOf(ImportFieldError);
+      expect((err as ImportFieldError).field, bad).toBe("site");
+    }
+  });
+
   it("refuses an expiry that is not a positive whole number", () => {
     for (const bad of [0, -1, 1.5, Number.NaN, 2 ** 60]) {
-      expect(() => importAttachMessage(VECTOR.did, VECTOR.address, VECTOR.nonce, bad)).toThrow(/expiresAt/);
+      expect(() => importAttachMessage(VECTOR.did, VECTOR.address, VECTOR.nonce, bad, VECTOR.site)).toThrow(/expiresAt/);
     }
   });
 });
@@ -260,7 +329,7 @@ describe("signImportProof — a proof the server's checks accept", () => {
     const pub = verifyCip8(proof.cose_sign1, proof.cose_key, {
       rewardAddressHex: addressHex, // the header must carry the attached address's bytes
       stakeKeyHash: entry.keyHashHex, // blake2b224(COSE_Key.x) = payment credential
-      payload: importAttachMessage(did, entry.address, proof.nonce, proof.expires_at),
+      payload: importAttachMessage(did, entry.address, proof.nonce, proof.expires_at, PAGE),
     });
     expect(pub).toMatch(/^[0-9a-f]{64}$/);
   });
@@ -273,7 +342,7 @@ describe("signImportProof — a proof the server's checks accept", () => {
       verifyCip8(proof.cose_sign1, proof.cose_key, {
         rewardAddressHex: addressHex,
         stakeKeyHash: entry.keyHashHex,
-        payload: importAttachMessage("did:phoenix:preprod:bbbb", entry.address, proof.nonce, proof.expires_at),
+        payload: importAttachMessage("did:phoenix:preprod:bbbb", entry.address, proof.nonce, proof.expires_at, PAGE),
       }),
     ).toThrow();
   });

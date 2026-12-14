@@ -85,9 +85,10 @@ export async function getAllWallets(userDid: string): Promise<AllWalletsResponse
 //
 // The wallet extension signs; this module never sees its key. What the server
 // checks, and therefore what this code must produce byte for byte:
-//   - payload = UTF-8 of five plain-text lines joined by "\n", no trailing
-//     newline (PhoenixKey-Database#763):
+//   - payload = UTF-8 of six plain-text lines joined by "\n", no trailing
+//     newline (PhoenixKey-Database#763, `site:` added by #910):
 //       PhoenixKey: attach wallet
+//       site: <origin of the page asking>
 //       did: <did>
 //       address: <address>
 //       nonce: <nonce>
@@ -131,10 +132,51 @@ export const IMPORT_NONCE_FORM = /^[0-9a-fA-F]{32,}$/;
  */
 export const IMPORT_DID_FORM = /^[\x21-\x7e]+$/;
 
+/** Hosts the server lets use plain `http:`; every other host must be `https:`. */
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
+
+/**
+ * The `site:` line: the origin of the page asking for the signature, in the form
+ * the server rebuilds from the request's `Origin` header — `scheme://host[:port]`,
+ * lower case, default port dropped, no path and no trailing slash. The URL
+ * parser's `origin` is exactly that form, so a page origin is passed through it
+ * rather than trusted as typed. A signature names the page it was given to, so a
+ * look-alike page that relays it to the server gets 1387, not an attached wallet.
+ *
+ * Refused here, before any wallet is asked to sign, is every origin the server
+ * would refuse anyway: no origin at all (code running outside a page), a scheme
+ * other than `https:` — `http:` only on a loopback host — and anything outside
+ * printable ASCII. An extension page's origin is one of those; attaching works
+ * from the web page only.
+ */
+export function importSite(origin: string | undefined): string {
+  let url: URL;
+  try {
+    url = new URL(origin ?? "");
+  } catch {
+    throw new ImportFieldError("site", "the page has no origin the server can check");
+  }
+  const loopbackHttp = url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname);
+  if ((url.protocol !== "https:" && !loopbackHttp) || !url.host) {
+    throw new ImportFieldError("site", `attach is refused from ${url.protocol}//${url.host}: https only`);
+  }
+  const site = url.origin;
+  if (!IMPORT_DID_FORM.test(site)) {
+    throw new ImportFieldError("site", "the page origin is not printable ASCII");
+  }
+  return site;
+}
+
+/** The origin of the page this code runs in, or undefined outside a page. */
+function pageOrigin(): string | undefined {
+  const loc = (globalThis as { location?: { origin?: unknown } }).location;
+  return typeof loc?.origin === "string" ? loc.origin : undefined;
+}
+
 /** Which attach field is outside its form; the screen picks its sentence by it. */
 export class ImportFieldError extends Error {
   constructor(
-    readonly field: "did" | "address" | "nonce",
+    readonly field: "site" | "did" | "address" | "nonce",
     message: string,
   ) {
     super(message);
@@ -195,17 +237,23 @@ function fromHex(hex: string): Uint8Array {
  * server's request validation applies (`IMPORT_ADDRESS_FORM`,
  * `IMPORT_NONCE_FORM`), the DID to printable ASCII with no space. A field
  * outside its form throws `ImportFieldError` naming the field, before any
- * wallet is asked to sign. The message format itself is unchanged.
+ * wallet is asked to sign.
+ *
+ * `site` is normalised by `importSite` before it is written, so an origin with
+ * upper case, a default port or a trailing slash signs the form the server
+ * rebuilds instead of drawing a 1387 for a legitimate user.
  */
 export function importAttachMessage(
   userDid: string,
   address: string,
   nonce: string,
   expiresAt: number,
+  site: string,
 ): Uint8Array {
   if (!Number.isSafeInteger(expiresAt) || expiresAt <= 0) {
     throw new Error("expiresAt must be a positive whole number of seconds");
   }
+  const origin = importSite(site);
   if (!IMPORT_DID_FORM.test(userDid)) {
     throw new ImportFieldError("did", "userDid must be printable ASCII with no space or line break");
   }
@@ -217,6 +265,7 @@ export function importAttachMessage(
   }
   return utf8.encode(
     `${IMPORT_ATTACH_TITLE}\n` +
+      `site: ${origin}\n` +
       `did: ${userDid}\n` +
       `address: ${address}\n` +
       `nonce: ${nonce}\n` +
@@ -344,6 +393,7 @@ export async function signImportProof(
   userDid: string,
   addressHex: string,
   now: () => number = () => Math.floor(Date.now() / 1000),
+  site: string | undefined = pageOrigin(),
 ): Promise<AttachProof> {
   let checked: { ok: true; bech32: string };
   let nonce: string;
@@ -355,7 +405,7 @@ export async function signImportProof(
     checked = c;
     nonce = newImportNonce();
     expiresAt = now() + IMPORT_PROOF_LIFETIME_SEC;
-    payload = toHex(importAttachMessage(userDid, checked.bech32, nonce, expiresAt));
+    payload = toHex(importAttachMessage(userDid, checked.bech32, nonce, expiresAt, importSite(site)));
   } catch (err) {
     throw new ImportProofLocalError(err);
   }

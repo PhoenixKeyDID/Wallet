@@ -3850,6 +3850,49 @@ const MUTANTS = [
     from: '  if (ctx === "redeemer-item") return index === 2 ? "skip" : "strict";\n',
     to: '  if (ctx === "redeemer-item") return "strict" /* MUT59-REDEEMER-DATA */;\n',
   },
+  // #68 point 5: the `site:` line the server rebuilds from the request's Origin.
+  {
+    name: "attach-site: the site line is left out of the message",
+    file: WALLET_LIB,
+    from: "      `site: ${origin}\\n` +\n",
+    to: "      /* MUT_ATTACH_SITE_LINE */\n",
+    marker: "MUT_ATTACH_SITE_LINE",
+  },
+  {
+    name: "attach-site: the origin is signed as given, not normalised",
+    file: WALLET_LIB,
+    from: "  const site = url.origin;\n",
+    to: "  const site = (origin ?? \"\") /* MUT_ATTACH_SITE_RAW */;\n",
+    marker: "MUT_ATTACH_SITE_RAW",
+  },
+  {
+    name: "attach-site: plain http is accepted on any host",
+    file: WALLET_LIB,
+    from: "  const loopbackHttp = url.protocol === \"http:\" && LOOPBACK_HOSTS.has(url.hostname);\n",
+    to: "  const loopbackHttp = url.protocol === \"http:\" /* MUT_ATTACH_SITE_HTTP */;\n",
+    marker: "MUT_ATTACH_SITE_HTTP",
+  },
+  {
+    name: "attach-site: any scheme with a host is accepted",
+    file: WALLET_LIB,
+    from: "  if ((url.protocol !== \"https:\" && !loopbackHttp) || !url.host) {\n",
+    to: "  if (false /* MUT_ATTACH_SITE_SCHEME */ && ((url.protocol !== \"https:\" && !loopbackHttp) || !url.host)) {\n",
+    marker: "MUT_ATTACH_SITE_SCHEME",
+  },
+  {
+    name: "attach-site: signImportProof stops reading the page's origin",
+    file: WALLET_LIB,
+    from: "  site: string | undefined = pageOrigin(),\n",
+    to: "  site: string | undefined = \"https://phoenixkey.me\" /* MUT_ATTACH_SITE_PAGE */,\n",
+    marker: "MUT_ATTACH_SITE_PAGE",
+  },
+  {
+    name: "attach-site: a site refusal gets the generic local sentence",
+    file: "src/components/wallet/ImportedWalletsPanel.tsx",
+    from: ': field === "site" ? "imported_err_site" : "imported_err_local" });',
+    to: ': field === "site" ? "imported_err_local" /* MUT_ATTACH_SITE_SENTENCE */ : "imported_err_local" });',
+    marker: "MUT_ATTACH_SITE_SENTENCE",
+  },
   // #68 point 4: the attach fields checked against the server's forms before
   // the wallet is asked to sign.
   {
