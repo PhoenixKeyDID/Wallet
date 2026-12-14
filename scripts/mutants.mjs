@@ -725,6 +725,22 @@ const MUTANTS = [
     to: "      // still sitting in its field.\n      /* MUT_REMOVE_LOCK */",
     marker: "MUT_REMOVE_LOCK",
   },
+  // The approval window's unlock wipes the opened seed bytes on every exit.
+  // Pinned by extensionApprove.test.tsx ("unlock leaves no seed bytes behind").
+  {
+    name: "approve-wipe: the opened seed bytes are wiped only when the account builds",
+    file: APPROVE,
+    from: "      setAccount(acct);\n      setPw(\"\");\n    } catch (e) {\n      const key = (e as { key?: string })?.key;\n      setErr(key ? t(key, { defaultValue: key }) : e instanceof Error ? e.message : String(e));\n    } finally {\n      entropy?.fill(0);\n",
+    to: "      entropy.fill(0); /* MUT_APPROVE_WIPE_ON_SUCCESS_ONLY */\n      setAccount(acct);\n      setPw(\"\");\n    } catch (e) {\n      const key = (e as { key?: string })?.key;\n      setErr(key ? t(key, { defaultValue: key }) : e instanceof Error ? e.message : String(e));\n    } finally {\n",
+    marker: "MUT_APPROVE_WIPE_ON_SUCCESS_ONLY",
+  },
+  {
+    name: "approve-wipe: unlock never wipes the opened seed bytes",
+    file: APPROVE,
+    from: "    } finally {\n      entropy?.fill(0);\n      setBusy(false);",
+    to: "    } finally {\n      void entropy; /* MUT_APPROVE_NO_WIPE */\n      setBusy(false);",
+    marker: "MUT_APPROVE_NO_WIPE",
+  },
   {
     name: "cip30-release: a connect the user cancelled raises its late failure over the connect after it",
     file: "src/components/wallet/Cip30Panel.tsx",

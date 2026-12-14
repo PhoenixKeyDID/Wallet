@@ -37,6 +37,10 @@ const mocks = vi.hoisted(() => ({
   submitTx: vi.fn(),
   /** Every account `accountFromEntropy` built, in order, with `wipe` spied on. */
   accounts: [] as Array<Awaited<ReturnType<typeof import("@/lib/keystore").accountFromEntropy>>>,
+  /** The entropy each `accountFromEntropy` call was handed, kept to look at after unlock. */
+  entropies: [] as Uint8Array[],
+  /** Set to make the next `accountFromEntropy` call throw after the vault has opened. */
+  failNextAccount: false,
 }));
 
 // Pass-through: the window builds its account exactly as before. The test only
@@ -46,6 +50,11 @@ vi.mock("@/lib/keystore", async (orig) => {
   return {
     ...real,
     accountFromEntropy: async (...args: Parameters<typeof real.accountFromEntropy>) => {
+      mocks.entropies.push(args[0]);
+      if (mocks.failNextAccount) {
+        mocks.failNextAccount = false;
+        throw new Error("account could not be built");
+      }
       const a = await real.accountFromEntropy(...args);
       a.wipe = vi.fn(a.wipe);
       mocks.accounts.push(a);
@@ -1159,5 +1168,43 @@ describe("a window is told when its answer was dropped", () => {
     act(() => port.deliver({ type: "answer-dropped", id: "drop1" }));
     const notice = await view.findByText(en.cip30_answer_dropped);
     expect(notice.getAttribute("role")).toBe("alert");
+  });
+});
+
+describe("unlock leaves no seed bytes behind", () => {
+  async function typeAndUnlock() {
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <Approve />
+      </I18nextProvider>,
+    );
+    const view = within(container);
+    const pw = await view.findByPlaceholderText(en.local_password);
+    fireEvent.change(pw, { target: { value: PASSWORD } });
+    fireEvent.click(view.getByText(en.local_unlock_cta));
+    return view;
+  }
+
+  it("wipes the opened entropy once the account is built", async () => {
+    mocks.entropies.length = 0;
+    const before = ports.length;
+    await typeAndUnlock();
+    await waitFor(() => expect(ports.length).toBe(before + 1), { timeout: 20_000 });
+    expect(mocks.entropies).toHaveLength(1);
+    expect(mocks.entropies[0]!.every((b) => b === 0)).toBe(true);
+  });
+
+  it("wipes the opened entropy when the account fails to build after the vault opened", async () => {
+    mocks.entropies.length = 0;
+    mocks.failNextAccount = true;
+    const before = ports.length;
+    const view = await typeAndUnlock();
+    await view.findByText("account could not be built", undefined, { timeout: 20_000 });
+    expect(mocks.entropies).toHaveLength(1);
+    // The vault did open: these were the real seed bytes, not an empty buffer.
+    expect(mocks.entropies[0]!.length).toBe(ENTROPY.length);
+    expect(mocks.entropies[0]!.every((b) => b === 0)).toBe(true);
+    // And the window did not connect to the worker with no account.
+    expect(ports.length).toBe(before);
   });
 });
