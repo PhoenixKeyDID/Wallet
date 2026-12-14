@@ -52,6 +52,7 @@
       "src/lib/cardano/blockfrost.ts",
       "src/lib/cardano/chainSource.ts",
       "src/lib/cardano/submitError.ts",
+      "src/lib/cardano/mainnetGate.ts",
       "src/components/CopyBtn.tsx",
       "src/components/night/NightRedeem.tsx",
       "src/components/wallet/LocalWalletPanel.tsx",

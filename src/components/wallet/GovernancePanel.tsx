@@ -67,6 +67,8 @@ import {
   infoAction,
   treasuryWithdrawalAction,
 } from "@/lib/cardano/governance";
+import { mainnetSpendingBlocked } from "@/lib/cardano/mainnetGate";
+import { MainnetBlocked } from "./MainnetBlocked";
 import {
   VOTE_DELEGATION_TTL_SLOTS,
   clockTime,
@@ -320,6 +322,10 @@ export function GovernancePanel({
     value: `${formatAda(BigInt(built.fee))} ADA`,
     mono: true,
   });
+
+  // Mainnet governance is off unless the host turned it on (mainnetGate.ts).
+  // After every hook, before the review that asks for a signature.
+  if (mainnetSpendingBlocked(network)) return <MainnetBlocked />;
 
   // ── Review panel (shared) ────────────────────────────────────────────────────
   if (pending) {

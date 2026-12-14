@@ -34,6 +34,8 @@ import {
   type StakeAccountState,
 } from "@/lib/cardano/staking";
 import { DREP_ALWAYS_ABSTAIN, buildVoteDelegation } from "@/lib/cardano/governance";
+import { mainnetSpendingBlocked } from "@/lib/cardano/mainnetGate";
+import { MainnetBlocked } from "./MainnetBlocked";
 import {
   DELEGATION_WATCH_LIMIT_MS,
   VOTE_DELEGATION_TTL_SLOTS,
@@ -838,6 +840,10 @@ export function StakingPanel({
   const inputCls =
     "w-full rounded-brand-sm border border-border-soft bg-bg0 px-3 py-2 text-sm focus:border-border-amber outline-none";
   const shortPoolId = (id: string) => (id.length > 20 ? `${id.slice(0, 10)}…${id.slice(-6)}` : id);
+
+  // Mainnet delegation, withdrawal and Abstain are off unless the host turned
+  // them on (mainnetGate.ts). After every hook, before any review that signs.
+  if (mainnetSpendingBlocked(network)) return <MainnetBlocked />;
 
   // ── Delegation review / confirm ────────────────────────────────────────────
   if (poolReview) {

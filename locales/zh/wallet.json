@@ -587,5 +587,6 @@
   "popup_settings_security": "安全",
   "popup_net_preprod": "Preprod",
   "popup_net_preview": "Preview",
-  "popup_wallet_menu": "钱包和账户"
+  "popup_wallet_menu": "钱包和账户",
+  "mainnet_spending_blocked": "此钱包尚未在 Cardano 主网上开启转账、质押和治理功能。没有签署任何内容，也没有发送任何内容。您仍可在此查看余额、收款和浏览历史记录，或在测试网（Preprod 或 Preview）上使用这些功能。"
 }

@@ -587,5 +587,6 @@
   "popup_settings_security": "Security",
   "popup_net_preprod": "Preprod",
   "popup_net_preview": "Preview",
-  "popup_wallet_menu": "Wallet and account"
+  "popup_wallet_menu": "Wallet and account",
+  "mainnet_spending_blocked": "Sending, staking and governance are not turned on for Cardano mainnet in this wallet yet. Nothing was signed and nothing was sent. You can still see your balance, receive and read your history here, or use these features on a test network (Preprod or Preview)."
 }

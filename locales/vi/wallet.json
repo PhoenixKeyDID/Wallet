@@ -587,5 +587,6 @@
   "popup_settings_security": "Bảo mật",
   "popup_net_preprod": "Preprod",
   "popup_net_preview": "Preview",
-  "popup_wallet_menu": "Ví và tài khoản"
+  "popup_wallet_menu": "Ví và tài khoản",
+  "mainnet_spending_blocked": "Ví này chưa bật gửi tiền, staking và quản trị trên mạng chính Cardano (mainnet). Chưa có gì được ký hay được gửi. Bạn vẫn xem số dư, nhận tiền và xem lịch sử ở đây, hoặc dùng các tính năng này trên mạng thử (Preprod hoặc Preview)."
 }

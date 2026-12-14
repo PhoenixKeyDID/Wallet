@@ -34,6 +34,8 @@ import {
   type RecipientRow,
   type SendOutput,
 } from "@/lib/cardano/send";
+import { mainnetSpendingBlocked } from "@/lib/cardano/mainnetGate";
+import { MainnetBlocked } from "./MainnetBlocked";
 
 /**
  * Multi-recipient, multi-asset Send tab (Lace-style): one or more assets to one
@@ -222,6 +224,10 @@ export function SendPanel({
 
   const inputCls =
     "w-full rounded-brand-sm border border-border-soft bg-bg0 px-3 py-2 text-sm mono focus:border-border-amber outline-none";
+  // Mainnet sends are off unless the host turned them on (mainnetGate.ts).
+  // After every hook, before the form and the review that asks for a signature.
+  if (mainnetSpendingBlocked(network)) return <MainnetBlocked />;
+
   const netLabel = network === 1 ? t("net_mainnet") : network === 2 ? t("net_preview") : t("net_preprod");
   const anyTokenOutput = (reviewOutputs ?? []).some((o) => o.tokens.length > 0);
 
