@@ -102,6 +102,14 @@
 # into a real host needs an owner's eye.
 /src/components/wallet/__tests__/LocalWalletPanel.popup.test.tsx  @AladinContract @GreenSun-Tech
 
+# Carries the production web page's origin, not a reserved documentation name:
+# the attach screen signs the page's origin on its `site:` line, and the test
+# stubs that origin as the page the server checks against. Listed because
+# `check:urls` requires every file with an absolute URL to be here, and because
+# pointing that origin at another host changes what the tests say the wallet
+# will sign.
+/src/components/wallet/__tests__/ImportedWalletsPanel.test.tsx  @AladinContract @GreenSun-Tech
+
 # The two files a stranger reads first, and the ones a search engine indexes.
 # `docs/Phoenix Wallet-Feat.md` names the Midnight redemption portal and two
 # dApp hosts; README carries the install instructions. A homoglyph swap here

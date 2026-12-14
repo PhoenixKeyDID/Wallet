@@ -68,6 +68,8 @@ import { ImportedWalletsPanel } from "../ImportedWalletsPanel";
 
 let i18n: I18n;
 beforeEach(async () => {
+  // The web wallet's page; the real signImportProof signs its origin.
+  vi.stubGlobal("location", { origin: "https://phoenixkey.me" });
   i18n = i18next.createInstance();
   await i18n.use(initReactI18next).init({
     lng: "en",
@@ -372,6 +374,26 @@ describe("ImportedWalletsPanel — attach", () => {
     mount(did);
     await clickAttach();
     expect((await screen.findByRole("alert")).textContent).toBe(tr("imported_err_did"));
+    expect(m.api.signData).not.toHaveBeenCalled();
+    expect(m.attach).not.toHaveBeenCalled();
+  });
+
+  it("opened outside the web page, the wallet is not asked and the sentence says where attaching works", async () => {
+    vi.stubGlobal("location", { origin: "chrome-extension://abcdefghijklmnop" });
+    mount();
+    await clickAttach();
+    expect((await screen.findByRole("alert")).textContent).toBe(tr("imported_err_site"));
+    expect(m.api.signData).not.toHaveBeenCalled();
+    expect(m.attach).not.toHaveBeenCalled();
+  });
+
+  it("on the web page's host written with a trailing dot, the wallet is not asked and the site sentence shows", async () => {
+    // `https://phoenixkey.me.` opens the same page, but the server refuses that
+    // host; a signature over it could only come back as 1387.
+    vi.stubGlobal("location", { origin: "https://phoenixkey.me." });
+    mount();
+    await clickAttach();
+    expect((await screen.findByRole("alert")).textContent).toBe(tr("imported_err_site"));
     expect(m.api.signData).not.toHaveBeenCalled();
     expect(m.attach).not.toHaveBeenCalled();
   });
