@@ -400,6 +400,20 @@ const MUTANTS = [
   // Removing a saved wallet: its password, then three words of its phrase.
   // Pinned by LocalWalletPanel.safety.test.tsx.
   {
+    name: "wallet-safety: restoring the phrase of a saved wallet adds a second entry",
+    file: PANEL,
+    from: "      const existing = restoring\n",
+    to: "      const existing = false /* MUT_RESTORE_DUPLICATES */ && restoring\n",
+    marker: "MUT_RESTORE_DUPLICATES",
+  },
+  {
+    name: "wallet-safety: Cancel works while the removal password is being checked",
+    file: PANEL,
+    from: '<button className="pw-btn pw-btn-small" disabled={busy} onClick={() => resetRemoval()}>',
+    to: '<button className="pw-btn pw-btn-small" disabled={false /* MUT_REMOVE_CANCEL_WHILE_BUSY */} onClick={() => resetRemoval()}>',
+    marker: "MUT_REMOVE_CANCEL_WHILE_BUSY",
+  },
+  {
     name: "wallet-safety: removal takes any password as this wallet's",
     file: PANEL,
     from: "      const entropy = await openVault(w.vault, removePw);\n      // 4 bytes",
@@ -702,7 +716,7 @@ const MUTANTS = [
   {
     name: "wallet-safety: a lock leaves a half-made removal, its password typed, for the next unlock",
     file: PANEL,
-    from: "      // still sitting in its field.\n      setRemoving(null);\n      setRemovePw(\"\");",
+    from: "      // still sitting in its field.\n      removingNow.current = null;\n      setRemoving(null);\n      setRemovePw(\"\");",
     to: "      // still sitting in its field.\n      /* MUT_REMOVE_LOCK */",
     marker: "MUT_REMOVE_LOCK",
   },

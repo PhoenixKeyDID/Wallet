@@ -19,7 +19,7 @@
  * The overrides stay untyped so this file does not widen check:keystore-boundary.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { render, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import i18next from "i18next";
 import type { ReactElement } from "react";
 import { I18nextProvider, initReactI18next } from "react-i18next";
@@ -44,6 +44,8 @@ const ctx = vi.hoisted(() => ({
   puts: [] as FakeWallet[],
   /** Every seed buffer handed out by `openVault`, to check it was wiped. */
   handedOut: [] as Uint8Array[],
+  /** When set, `openVault` waits for it: a vault that is still opening. */
+  gate: null as null | Promise<void>,
   /** The real phrase encoder, kept from the real module (untyped on purpose). */
   phraseOf: null as null | ((e: Uint8Array) => string),
   ADDRESS: "addr_test1qsafetytestaddress000000000000000000000000000000000000000000",
@@ -73,6 +75,7 @@ vi.mock("@/lib/keystore", async (orig) => {
   const VaultError = real.VaultError as new (key: string) => Error;
   ctx.phraseOf = real.entropyToMnemonicPhrase as (e: Uint8Array) => string;
   const open = async (v: FakeVault, pw: string) => {
+    if (ctx.gate) await ctx.gate;
     if (pw !== v.pw) throw new VaultError("vault_bad_password");
     const out = Uint8Array.from(Buffer.from(v.entropyHex, "hex"));
     ctx.handedOut.push(out);
@@ -81,6 +84,8 @@ vi.mock("@/lib/keystore", async (orig) => {
   return {
     ...real,
     openVault: open,
+    // Sealed as the stand-in vault, so a restored wallet opens with the same `open`.
+    sealVault: async (e: Uint8Array, pw: string) => ({ pw, entropyHex: Buffer.from(e).toString("hex") }),
     changeVaultPassword: async (v: FakeVault, oldPw: string, newPw: string) => {
       const entropy = await open(v, oldPw);
       entropy.fill(0);
@@ -135,6 +140,7 @@ afterEach(() => {
   ctx.removed = [];
   ctx.puts = [];
   ctx.handedOut = [];
+  ctx.gate = null;
 });
 
 async function renderWithI18n(node: ReactElement) {
@@ -419,5 +425,97 @@ describe("unlock screen: forgot password", () => {
     fireEvent.click(await screen.findByRole("button", { name: en.local_forgot_password }));
     expect(await screen.findByText(en.local_restore_title)).toBeTruthy();
     expect(screen.getByText(en.local_forgot_password_note)).toBeTruthy();
+  });
+});
+
+describe("popup: the removal form holds still while the password is being checked", () => {
+  it("Cancel, and Switch and Remove on the other rows, are disabled until step one returns", async () => {
+    ctx.wallets = [
+      wallet("w1", "Daily", DAILY_PW, DAILY_SEED),
+      wallet("w2", "Savings", SAVINGS_PW, SAVINGS_SEED),
+      wallet("w3", "Spare", DAILY_PW, SAVINGS_SEED),
+    ];
+    await renderWithI18n(<LocalWalletPanel layout="popup" />);
+    await unlockWith(DAILY_PW);
+    await screen.findByRole("button", { name: en.local_lock_cta });
+    fireEvent.click(screen.getAllByRole("button", { name: en.popup_nav_settings })[0]!);
+    await screen.findByText(en.popup_settings_wallets);
+
+    let release!: () => void;
+    ctx.gate = new Promise<void>((r) => {
+      release = r;
+    });
+    await passRemovalPassword();
+    const cancel = screen.getByRole("button", { name: en.cancel }) as HTMLButtonElement;
+    await waitFor(() => expect(cancel.disabled).toBe(true));
+    const spareRow = screen.getByText("Spare").closest("li") as HTMLElement;
+    const spareRemove = within(spareRow).getByRole("button", { name: removeName("Spare") }) as HTMLButtonElement;
+    const spareSwitch = within(spareRow).getByRole("button", { name: en.popup_wallet_switch }) as HTMLButtonElement;
+    expect(spareRemove.disabled).toBe(true);
+    expect(spareSwitch.disabled).toBe(true);
+
+    // Clicked anyway, while Savings' vault is still opening.
+    fireEvent.click(spareRemove);
+    fireEvent.click(cancel);
+    release();
+
+    // The words are asked on the row whose password was checked, and only there.
+    await waitFor(() => expect(wordFields().length).toBe(3));
+    expect(screen.getByText(en.popup_wallet_remove_warning.replace("{{name}}", "Savings"))).toBeTruthy();
+    expect(screen.queryByText(en.popup_wallet_remove_warning.replace("{{name}}", "Spare"))).toBeNull();
+  });
+});
+
+describe("forgot password: restoring the phrase of a saved wallet", () => {
+  const RESTORED_PW = "restored-password-3";
+
+  it("moves that entry to the new password — no second entry, same id, name and date", async () => {
+    ctx.wallets = [wallet("w1", "Daily", DAILY_PW, DAILY_SEED)];
+    await renderWithI18n(<LocalWalletPanel layout="popup" />);
+    fireEvent.click(await screen.findByRole("button", { name: en.local_forgot_password }));
+    const phrase = ctx.phraseOf!(Uint8Array.from(Buffer.from(DAILY_SEED, "hex")));
+    fireEvent.change(await screen.findByPlaceholderText(en.local_restore_placeholder), { target: { value: phrase } });
+    fireEvent.click(screen.getByRole("button", { name: en.local_words_next }));
+    fireEvent.change(await screen.findByLabelText(en.local_password), { target: { value: RESTORED_PW } });
+    fireEvent.change(screen.getByLabelText(en.local_password_again), { target: { value: RESTORED_PW } });
+    fireEvent.click(screen.getByRole("button", { name: en.local_save_cta }));
+    await screen.findByRole("button", { name: en.local_lock_cta });
+
+    expect(ctx.puts.map((w) => w.id)).toEqual(["w1"]);
+    expect(ctx.wallets).toHaveLength(1);
+    expect(ctx.wallets[0]).toMatchObject({
+      id: "w1",
+      label: "Daily",
+      createdAt: "2026-12-06T00:00:00.000Z",
+      vault: { pw: RESTORED_PW, entropyHex: DAILY_SEED },
+    });
+
+    // The forgotten password no longer opens it; the new one does.
+    fireEvent.click(screen.getByRole("button", { name: en.local_lock_cta }));
+    await unlockWith(DAILY_PW);
+    await waitFor(() =>
+      expect((screen.getByRole("button", { name: en.local_unlock_cta }) as HTMLButtonElement).textContent).toBe(
+        en.local_unlock_cta,
+      ),
+    );
+    expect(screen.queryByRole("button", { name: en.local_lock_cta })).toBeNull();
+    await unlockWith(RESTORED_PW);
+    expect(await screen.findByRole("button", { name: en.local_lock_cta })).toBeTruthy();
+  });
+
+  it("a name typed during the restore renames the entry it replaces", async () => {
+    ctx.wallets = [wallet("w1", "Daily", DAILY_PW, DAILY_SEED)];
+    await renderWithI18n(<LocalWalletPanel layout="popup" />);
+    fireEvent.click(await screen.findByRole("button", { name: en.local_forgot_password }));
+    const phrase = ctx.phraseOf!(Uint8Array.from(Buffer.from(DAILY_SEED, "hex")));
+    fireEvent.change(await screen.findByPlaceholderText(en.local_restore_placeholder), { target: { value: phrase } });
+    fireEvent.click(screen.getByRole("button", { name: en.local_words_next }));
+    fireEvent.change(await screen.findByLabelText(en.local_wallet_label), { target: { value: "Daily (recovered)" } });
+    fireEvent.change(screen.getByLabelText(en.local_password), { target: { value: RESTORED_PW } });
+    fireEvent.change(screen.getByLabelText(en.local_password_again), { target: { value: RESTORED_PW } });
+    fireEvent.click(screen.getByRole("button", { name: en.local_save_cta }));
+    await screen.findByRole("button", { name: en.local_lock_cta });
+    expect(ctx.wallets).toHaveLength(1);
+    expect(ctx.wallets[0]).toMatchObject({ id: "w1", label: "Daily (recovered)" });
   });
 });

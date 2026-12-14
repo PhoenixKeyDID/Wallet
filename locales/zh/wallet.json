@@ -328,7 +328,7 @@
   "local_change_password_cta": "修改密码",
   "local_change_password_done": "密码已修改。今后请使用新密码。",
   "local_forgot_password": "忘记密码？用助记词恢复",
-  "local_forgot_password_note": "密码无法找回。输入助记词后，钱包会从助记词恢复，资金不变，然后你设置新密码。用已忘记的密码锁定的那份副本仍保留在钱包列表中。",
+  "local_forgot_password_note": "密码无法找回。输入助记词后，钱包会从助记词恢复，资金不变，然后你设置新密码。如果这个钱包已在列表中，它会保留原名称并改用新密码；已忘记的密码将无法再打开它。",
   "local_save_cta": "保存钱包",
   "local_saving": "正在加密…",
   "local_kdf_note": "使用 Argon2id（19 MiB，2 轮）与 AES-256-GCM 加密。所有参数都以明文存放在密文旁，因此你可以用自己的脚本解密备份——参见 scripts/decrypt-vault.mjs。",

@@ -328,7 +328,7 @@
   "local_change_password_cta": "Change password",
   "local_change_password_done": "Password changed. Use the new one from now on.",
   "local_forgot_password": "Forgot password? Restore with your recovery phrase",
-  "local_forgot_password_note": "A password cannot be recovered. Enter your recovery phrase and the wallet is restored from it, with the same funds, and you set a new password. The copy locked with the forgotten password stays in your list of wallets.",
+  "local_forgot_password_note": "A password cannot be recovered. Enter your recovery phrase: the wallet is restored from it — the same wallet, with the same funds — and you set a new password. If this wallet is already in your list, that entry keeps its name and moves to the new password; the forgotten one stops opening it.",
   "local_save_cta": "Save wallet",
   "local_saving": "Encrypting…",
   "local_kdf_note": "Encrypted with Argon2id (19 MiB, 2 passes) and AES-256-GCM. Every parameter is stored in the clear next to the ciphertext, so you can decrypt your backup with your own script — see scripts/decrypt-vault.mjs.",

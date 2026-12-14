@@ -217,6 +217,8 @@ export function LocalWalletPanel({
   const [removeVals, setRemoveVals] = useState<string[]>([]);
   /** An i18n key: why the last step of the removal was refused. */
   const [removeError, setRemoveError] = useState<string | null>(null);
+  /** `removing` as of now, for an async step to check it was not cancelled meanwhile. */
+  const removingNow = useRef<string | null>(null);
   /** Settings › Security: change the open wallet's password. */
   const [oldPw, setOldPw] = useState("");
   const [newPw, setNewPw] = useState("");
@@ -343,6 +345,7 @@ export function LocalWalletPanel({
       // made it: after a lock and an unlock, Settings must not open on a
       // remove row already asking to confirm, with that wallet's password
       // still sitting in its field.
+      removingNow.current = null;
       setRemoving(null);
       setRemovePw("");
       setRemoveAt([]);
@@ -437,15 +440,29 @@ export function LocalWalletPanel({
         entropy.fill(0);
       }
 
-      const w: StoredWallet = {
-        id: newWalletId(),
-        label: label.trim() || t("local_default_label"),
-        vault,
-        firstAddress: primaryAddress(acct),
-        network,
-        createdAt: new Date().toISOString(),
-        accountIndex: 0,
-      };
+      const firstAddress = primaryAddress(acct);
+      // Restoring a phrase that is already in the list replaces that entry's
+      // vault instead of adding a second one. This is how a forgotten password
+      // is recovered: the entry keeps its id (and with it its connected sites),
+      // its name unless a new one was typed, and its date — only the password
+      // changes, and the forgotten one stops opening it. A duplicate would
+      // leave the old vault behind with no way to remove it, since removal asks
+      // for the very password that was forgotten.
+      const restoring = step === "password" && !!restoreText;
+      const existing = restoring
+        ? (await store.list()).find((s) => s.firstAddress === firstAddress && s.network === network)
+        : undefined;
+      const w: StoredWallet = existing
+        ? { ...existing, label: label.trim() || existing.label, vault, accountIndex: 0 }
+        : {
+            id: newWalletId(),
+            label: label.trim() || t("local_default_label"),
+            vault,
+            firstAddress,
+            network,
+            createdAt: new Date().toISOString(),
+            accountIndex: 0,
+          };
       await store.put(w);
       await refresh();
 
@@ -610,6 +627,7 @@ export function LocalWalletPanel({
 
   /** Close the removal form and forget everything typed into it. */
   const resetRemoval = (id: string | null = null) => {
+    removingNow.current = id;
     setRemoving(id);
     setRemovePw("");
     setRemoveAt([]);
@@ -646,6 +664,10 @@ export function LocalWalletPanel({
       // 4 bytes of entropy per 3 words: 16 → 12, 32 → 24.
       const wordCount = (entropy.length * 3) / 4;
       entropy.fill(0);
+      // The form may have moved on while the vault was opening — cancelled, or
+      // switched to another row. That row's password was never checked, so
+      // this result must not unlock its second step.
+      if (removingNow.current !== id) return;
       const at = pickConfirmPositions(wordCount);
       setRemoveAt(at);
       setRemoveVals(at.map(() => ""));
@@ -1429,8 +1451,10 @@ export function LocalWalletPanel({
                         <p className="pw-remove-warn">{t("popup_wallet_remove_warning", { name: w.label })}</p>
                         {removeAt.length === 0 ? (
                           // Step one: this wallet's own password. Without it there is
-                          // no removal by this path — a forgotten password is what
-                          // "Forgot password?" on the unlock screen is for.
+                          // no removal by this path. A forgotten password is what
+                          // "Forgot password?" on the unlock screen is for: restoring
+                          // the phrase replaces this entry's vault (see `save`), and
+                          // the new password then removes it here.
                           <label className="pw-field">
                             <span className="pw-field-label">
                               {t("popup_wallet_remove_password", { name: w.label })}
@@ -1479,7 +1503,7 @@ export function LocalWalletPanel({
                           </p>
                         )}
                         <div className="pw-remove-actions">
-                          <button className="pw-btn pw-btn-small" onClick={() => resetRemoval()}>
+                          <button className="pw-btn pw-btn-small" disabled={busy} onClick={() => resetRemoval()}>
                             {t("cancel")}
                           </button>
                           {removeAt.length === 0 ? (
@@ -1517,6 +1541,7 @@ export function LocalWalletPanel({
                           <>
                             <button
                               className="pw-btn pw-btn-small"
+                              disabled={busy}
                               onClick={() => {
                                 // Lock first: one wallet's keys leave memory before
                                 // the next one's password is even asked for.
@@ -1530,6 +1555,7 @@ export function LocalWalletPanel({
                             <button
                               className="pw-btn pw-btn-small"
                               aria-label={t("popup_wallet_remove_named", { name: w.label })}
+                              disabled={busy}
                               onClick={() => resetRemoval(w.id)}
                             >
                               {t("popup_wallet_remove")}

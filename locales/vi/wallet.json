@@ -328,7 +328,7 @@
   "local_change_password_cta": "Đổi mật khẩu",
   "local_change_password_done": "Đã đổi mật khẩu. Từ giờ hãy dùng mật khẩu mới.",
   "local_forgot_password": "Quên mật khẩu? Khôi phục bằng cụm từ",
-  "local_forgot_password_note": "Mật khẩu không lấy lại được. Hãy nhập cụm từ khôi phục: ví sẽ được khôi phục lại từ cụm từ đó, vẫn là ví cũ với số tiền cũ, rồi bạn đặt mật khẩu mới. Bản ví khoá bằng mật khẩu đã quên vẫn còn trong danh sách ví.",
+  "local_forgot_password_note": "Mật khẩu không lấy lại được. Hãy nhập cụm từ khôi phục: ví sẽ được khôi phục lại từ cụm từ đó, vẫn là ví cũ với số tiền cũ, rồi bạn đặt mật khẩu mới. Nếu ví này đã có trong danh sách, ví đó giữ nguyên tên và chuyển sang mật khẩu mới; mật khẩu đã quên sẽ không mở được nó nữa.",
   "local_save_cta": "Lưu ví",
   "local_saving": "Đang mã hoá…",
   "local_kdf_note": "Mã hoá bằng Argon2id (19 MiB, 2 vòng) và AES-256-GCM. Mọi tham số được ghi để trần ngay cạnh bản mã, nên bạn giải mã bản sao lưu bằng script của chính mình được — xem scripts/decrypt-vault.mjs.",
