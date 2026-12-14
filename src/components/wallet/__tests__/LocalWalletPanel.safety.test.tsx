@@ -163,7 +163,13 @@ async function openSettings() {
   await screen.findByRole("button", { name: en.local_lock_cta });
   fireEvent.click(screen.getAllByRole("button", { name: en.popup_nav_settings })[0]!);
   await screen.findByText(en.popup_settings_wallets);
+  // Unlocking Daily opened a vault too; count only what removal opens.
+  opensBeforeRemoval = ctx.handedOut.length;
 }
+
+let opensBeforeRemoval = 0;
+/** Seed buffers handed out since Settings was reached. */
+const removalOpens = () => ctx.handedOut.slice(opensBeforeRemoval);
 
 const removeName = (name: string) => en.popup_wallet_remove_named.replace("{{name}}", name);
 const removePwLabel = (name: string) => en.popup_wallet_remove_password.replace("{{name}}", name);
@@ -214,7 +220,7 @@ describe("popup: removing a saved wallet asks for its password, then three of it
     expect(next.disabled).toBe(true);
     fireEvent.click(next);
     expect(screen.queryAllByLabelText(wordLabel)).toEqual([]);
-    expect(ctx.handedOut).toEqual([]);
+    expect(removalOpens()).toEqual([]);
   });
 
   it("a wrong password is refused: no word fields, nothing removed", async () => {
@@ -240,7 +246,7 @@ describe("popup: removing a saved wallet asks for its password, then three of it
     const positions = wordFields().map((f) => f.n);
     expect(new Set(positions).size).toBe(3);
     for (const n of positions) expect(n >= 1 && n <= 12).toBe(true);
-    expect(ctx.handedOut.length).toBe(1);
+    expect(removalOpens().length).toBe(1);
     expect(allWiped()).toBe(true);
     expect(confirmButton()!.disabled).toBe(true);
   });
@@ -257,7 +263,7 @@ describe("popup: removing a saved wallet asks for its password, then three of it
     expect(ctx.wallets.map((w) => w.id)).toEqual(["w1", "w2"]);
     for (const { input } of wordFields()) expect(input.value).toBe("");
     // Opened twice: once to check the password, once to compare the words.
-    expect(ctx.handedOut.length).toBe(2);
+    expect(removalOpens().length).toBe(2);
     expect(allWiped()).toBe(true);
   });
 
