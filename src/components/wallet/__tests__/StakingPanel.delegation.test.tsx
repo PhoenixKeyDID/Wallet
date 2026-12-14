@@ -11,7 +11,7 @@
  * a second, paid delegation.
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { render, cleanup, fireEvent, screen, waitFor, act } from "@testing-library/react";
+import { render, cleanup, fireEvent, screen, waitFor, configure, act } from "@testing-library/react";
 import i18next, { type i18n as I18n } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import type { ReactNode } from "react";
@@ -35,6 +35,16 @@ const m = vi.hoisted(() => ({
   buildDelegation: vi.fn(),
   toastSuccess: vi.fn(),
 }));
+
+// Every async wait in this file (`findBy*`, `waitFor`) gets 5 s instead of the
+// 1 s default. What these waits cover is a chain of mocked awaits (reward
+// address -> account read -> search -> review) plus a full React render of the
+// panel; with several vitest workers competing for CPU that chain can run past
+// 1 s, and the failure reads "Confirm never enabled" when the button was
+// merely not there yet. The wait still ends on the same condition and the same
+// assertion; only the point at which it gives up moves. A real regression
+// still fails, 4 s later.
+configure({ asyncUtilTimeout: 5000 });
 
 vi.mock("@/lib/cardano/staking", async (orig) => {
   const real = (await orig()) as Record<string, unknown>;
