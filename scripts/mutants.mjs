@@ -3996,15 +3996,15 @@ const MUTANTS = [
   {
     name: "mainnet-gate: Staking asks for a signature on mainnet with the switch off",
     file: STAKING,
-    from: "  if (mainnetSpendingBlocked(network)) return <MainnetBlocked />;",
-    to: "  if (false && mainnetSpendingBlocked(network)) return <MainnetBlocked />; /* MUT_MAINNET_GATE_STAKING */",
+    from: "  if (mainnetSpendingBlocked(props.network)) return <MainnetBlocked />;",
+    to: "  if (false && mainnetSpendingBlocked(props.network)) return <MainnetBlocked />; /* MUT_MAINNET_GATE_STAKING */",
     marker: "MUT_MAINNET_GATE_STAKING",
   },
   {
     name: "mainnet-gate: Governance asks for a signature on mainnet with the switch off",
     file: GOV,
-    from: "  if (mainnetSpendingBlocked(network)) return <MainnetBlocked />;",
-    to: "  if (false && mainnetSpendingBlocked(network)) return <MainnetBlocked />; /* MUT_MAINNET_GATE_GOV */",
+    from: "  if (mainnetSpendingBlocked(props.network)) return <MainnetBlocked />;",
+    to: "  if (false && mainnetSpendingBlocked(props.network)) return <MainnetBlocked />; /* MUT_MAINNET_GATE_GOV */",
     marker: "MUT_MAINNET_GATE_GOV",
   },
   {
@@ -4041,6 +4041,27 @@ const MUTANTS = [
     from: "  return network === 1 && !mainnetSpending;",
     to: "  return network !== 0 && !mainnetSpending; /* MUT_MAINNET_GATE_PREVIEW */",
     marker: "MUT_MAINNET_GATE_PREVIEW",
+  },
+  {
+    name: "mainnet-gate: Send still mounts its panel, and so asks the wallet, behind the blocked sentence",
+    file: SEND,
+    from: "  if (mainnetSpendingBlocked(network)) return <MainnetBlocked />;",
+    to: "  if (mainnetSpendingBlocked(network)) return <><MainnetBlocked /><div hidden><SendPanelInner port={port} network={network} changeAddress={changeAddress} uncertainHash={uncertainHash} onUncertain={onUncertain} /></div></>; /* MUT_MAINNET_GATE_MOUNTS_SEND */",
+    marker: "MUT_MAINNET_GATE_MOUNTS_SEND",
+  },
+  {
+    name: "mainnet-gate: Staking still mounts its panel, and so asks the wallet, behind the blocked sentence",
+    file: STAKING,
+    from: "  if (mainnetSpendingBlocked(props.network)) return <MainnetBlocked />;",
+    to: "  if (mainnetSpendingBlocked(props.network)) return <><MainnetBlocked /><div hidden><StakingPanelInner {...props} /></div></>; /* MUT_MAINNET_GATE_MOUNTS_STAKING */",
+    marker: "MUT_MAINNET_GATE_MOUNTS_STAKING",
+  },
+  {
+    name: "mainnet-gate: Governance still mounts its panel, and so asks the wallet, behind the blocked sentence",
+    file: GOV,
+    from: "  if (mainnetSpendingBlocked(props.network)) return <MainnetBlocked />;",
+    to: "  if (mainnetSpendingBlocked(props.network)) return <><MainnetBlocked /><div hidden><GovernancePanelInner {...props} /></div></>; /* MUT_MAINNET_GATE_MOUNTS_GOV */",
+    marker: "MUT_MAINNET_GATE_MOUNTS_GOV",
   },
 
 ];

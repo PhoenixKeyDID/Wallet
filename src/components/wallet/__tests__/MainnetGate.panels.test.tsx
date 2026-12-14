@@ -195,6 +195,20 @@ for (const name of Object.keys(screens)) {
       expect(m.buildWithdrawal).not.toHaveBeenCalled();
       expect(m.buildVoteDelegation).not.toHaveBeenCalled();
     });
+
+    it("asks the wallet and the indexer nothing at all", async () => {
+      const port = makePort() as ReturnType<typeof makePort> & Record<string, ReturnType<typeof vi.fn>>;
+      render(wrap(screens[name]!(port, 1)));
+      await screen.findByTestId("mainnet-blocked");
+      await settle();
+      expect(port.getInputs).not.toHaveBeenCalled();
+      expect(port.getRewardAddressHex).not.toHaveBeenCalled();
+      expect(port.getDrepKeyHashHex).not.toHaveBeenCalled();
+      expect(port.signData).not.toHaveBeenCalled();
+      expect(m.getStakeAccountState).not.toHaveBeenCalled();
+      expect(m.getVoteDelegationState).not.toHaveBeenCalled();
+      expect(m.searchPools).not.toHaveBeenCalled();
+    });
   });
 
   describe(`${name} on mainnet, switch on`, () => {
