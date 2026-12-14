@@ -237,6 +237,11 @@ describe("importAttachMessage — the bytes the server rebuilds", () => {
       "chrome-extension://abcdefghijklmnop", // the extension's own pages
       "file:///tmp/x.html",
       "null",
+      // A host ending in a dot reaches the same page, but the server compares
+      // the host as written and refuses it; refusing here asks no wallet to sign.
+      "https://phoenixkey.me.",
+      "HTTPS://PhoenixKey.Me.:443/",
+      "https://phoenixkey.me.:8443",
     ]) {
       let err: unknown;
       try {

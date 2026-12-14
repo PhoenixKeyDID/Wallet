@@ -143,11 +143,16 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
  * rather than trusted as typed. A signature names the page it was given to, so a
  * look-alike page that relays it to the server gets 1387, not an attached wallet.
  *
- * Refused here, before any wallet is asked to sign, is every origin the server
- * would refuse anyway: no origin at all (code running outside a page), a scheme
- * other than `https:` — `http:` only on a loopback host — and anything outside
- * printable ASCII. An extension page's origin is one of those; attaching works
- * from the web page only.
+ * Refused here, before any wallet is asked to sign, is every origin whose SHAPE
+ * the server refuses: no origin at all (code running outside a page), a scheme
+ * other than `https:` — `http:` only on a loopback host — a host ending in a dot
+ * (the web page's host written with a final dot reaches the same page, but it
+ * is not the host the server compares against), and anything outside printable ASCII. An extension
+ * page's origin is one of those; attaching works from the web page only.
+ *
+ * Which origins are the platform's own is NOT checked here. That list lives on
+ * the server and only the server checks it: an origin of the right shape on
+ * another host passes this function, is signed, and is refused there.
  */
 export function importSite(origin: string | undefined): string {
   let url: URL;
@@ -159,6 +164,9 @@ export function importSite(origin: string | undefined): string {
   const loopbackHttp = url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname);
   if ((url.protocol !== "https:" && !loopbackHttp) || !url.host) {
     throw new ImportFieldError("site", `attach is refused from ${url.protocol}//${url.host}: https only`);
+  }
+  if (url.hostname.endsWith(".")) {
+    throw new ImportFieldError("site", `attach is refused from ${url.host}: a host ending in a dot is not one the server accepts`);
   }
   const site = url.origin;
   if (!IMPORT_DID_FORM.test(site)) {
