@@ -34,6 +34,8 @@ import {
   type StakeAccountState,
 } from "@/lib/cardano/staking";
 import { DREP_ALWAYS_ABSTAIN, buildVoteDelegation } from "@/lib/cardano/governance";
+import { mainnetSpendingBlocked } from "@/lib/cardano/mainnetGate";
+import { MainnetBlocked } from "./MainnetBlocked";
 import {
   DELEGATION_WATCH_LIMIT_MS,
   VOTE_DELEGATION_TTL_SLOTS,
@@ -122,7 +124,7 @@ type AbstainReview = { built: BuiltTx };
  * Beta: same unaudited caveat as `SendForm`. Uses the stake key the
  * connected wallet reports via `getRewardAddresses()[0]` — never an invented key.
  */
-export function StakingPanel({
+function StakingPanelInner({
   port,
   network,
   changeAddress,
@@ -839,6 +841,7 @@ export function StakingPanel({
     "w-full rounded-brand-sm border border-border-soft bg-bg0 px-3 py-2 text-sm focus:border-border-amber outline-none";
   const shortPoolId = (id: string) => (id.length > 20 ? `${id.slice(0, 10)}…${id.slice(-6)}` : id);
 
+
   // ── Delegation review / confirm ────────────────────────────────────────────
   if (poolReview) {
     const { pool, needsRegistration, built } = poolReview;
@@ -1327,4 +1330,16 @@ function WithdrawDoor({
       {!hasRewards && <p className="text-xs text-text-hint">{t("withdraw_no_rewards")}</p>}
     </div>
   );
+}
+
+/**
+ * Delegation, reward withdrawal and Abstain on mainnet is off unless the host turned it on (mainnetGate.ts).
+ *
+ * The gate sits outside the panel rather than inside it, so a blocked screen
+ * mounts none of the panel's hooks: the reward-address and stake-account reads, and their error toast never run, and the
+ * wallet is asked for nothing at all.
+ */
+export function StakingPanel(props: Parameters<typeof StakingPanelInner>[0]) {
+  if (mainnetSpendingBlocked(props.network)) return <MainnetBlocked />;
+  return <StakingPanelInner {...props} />;
 }

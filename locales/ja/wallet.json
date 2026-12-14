@@ -599,5 +599,6 @@
   "popup_settings_security": "セキュリティ",
   "popup_net_preprod": "Preprod",
   "popup_net_preview": "Preview",
-  "popup_wallet_menu": "ウォレットとアカウント"
+  "popup_wallet_menu": "ウォレットとアカウント",
+  "mainnet_spending_blocked": "このウォレットでは、Cardano メインネットでの送金・ステーキング・ガバナンスはまだ有効になっていません。何も署名されておらず、何も送信されていません。残高の確認、受け取り、履歴の閲覧はここで引き続き行えます。これらの機能はテストネット（Preprod または Preview）で利用できます。"
 }

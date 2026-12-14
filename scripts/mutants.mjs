@@ -113,6 +113,8 @@ const EXT_VITE = "extension/vite.config.ts";
 const WALLET_LIB = "src/lib/wallet.ts";
 const IMPORTED_PANEL = "src/components/wallet/ImportedWalletsPanel.tsx";
 const CHAIN_ENV = "src/lib/cardano/chainEnv.ts";
+// The host switch that keeps send, staking and governance off on mainnet.
+const MAINNET_GATE = "src/lib/cardano/mainnetGate.ts";
 const TESTS = [
   // A build-time key with no base: refused, never sent to a vendor default.
   "src/lib/cardano/__tests__/chainEnv.test.ts",
@@ -182,6 +184,9 @@ const TESTS = [
   // #68 point 4: attach fields refused before signing, and the sentence shown.
   "src/lib/keystore/__tests__/importedWallet.test.ts",
   "src/components/wallet/__tests__/ImportedWalletsPanel.test.tsx",
+  // The mainnet switch: its literal-true rule, and the three screens it blocks.
+  "src/lib/cardano/__tests__/mainnetGate.test.ts",
+  "src/components/wallet/__tests__/MainnetGate.panels.test.tsx",
 ];
 
 /**
@@ -4095,6 +4100,83 @@ const MUTANTS = [
     from: 'rmSync(resolve(repo, "dist-extension", ORIGINS_RECEIPT), { force: true });',
     to: 'void rmSync; /* MUT_CHAIN_BASE_RECEIPT */',
     marker: "MUT_CHAIN_BASE_RECEIPT",
+  },
+  {
+    name: "mainnet-gate: Send asks for a signature on mainnet with the switch off",
+    file: SEND,
+    from: "  if (mainnetSpendingBlocked(network)) return <MainnetBlocked />;",
+    to: "  if (false && mainnetSpendingBlocked(network)) return <MainnetBlocked />; /* MUT_MAINNET_GATE_SEND */",
+    marker: "MUT_MAINNET_GATE_SEND",
+  },
+  {
+    name: "mainnet-gate: Staking asks for a signature on mainnet with the switch off",
+    file: STAKING,
+    from: "  if (mainnetSpendingBlocked(props.network)) return <MainnetBlocked />;",
+    to: "  if (false && mainnetSpendingBlocked(props.network)) return <MainnetBlocked />; /* MUT_MAINNET_GATE_STAKING */",
+    marker: "MUT_MAINNET_GATE_STAKING",
+  },
+  {
+    name: "mainnet-gate: Governance asks for a signature on mainnet with the switch off",
+    file: GOV,
+    from: "  if (mainnetSpendingBlocked(props.network)) return <MainnetBlocked />;",
+    to: "  if (false && mainnetSpendingBlocked(props.network)) return <MainnetBlocked />; /* MUT_MAINNET_GATE_GOV */",
+    marker: "MUT_MAINNET_GATE_GOV",
+  },
+  {
+    name: "mainnet-gate: nothing is ever blocked",
+    file: MAINNET_GATE,
+    from: "  return network === 1 && !mainnetSpending;",
+    to: "  return network === 1 && !mainnetSpending && false; /* MUT_MAINNET_GATE_NEVER */",
+    marker: "MUT_MAINNET_GATE_NEVER",
+  },
+  {
+    name: "mainnet-gate: the host switch is ignored, mainnet always blocked",
+    file: MAINNET_GATE,
+    from: "  return network === 1 && !mainnetSpending;",
+    to: "  return network === 1 && (true || !mainnetSpending); /* MUT_MAINNET_GATE_IGNORES_SWITCH */",
+    marker: "MUT_MAINNET_GATE_IGNORES_SWITCH",
+  },
+  {
+    name: "mainnet-gate: a truthy string from plain JavaScript turns spending on",
+    file: MAINNET_GATE,
+    from: "  mainnetSpending = enabled === true;",
+    to: "  mainnetSpending = Boolean(enabled); /* MUT_MAINNET_GATE_TRUTHY */",
+    marker: "MUT_MAINNET_GATE_TRUTHY",
+  },
+  {
+    name: "mainnet-gate: the block lands on Preprod instead of mainnet",
+    file: MAINNET_GATE,
+    from: "  return network === 1 && !mainnetSpending;",
+    to: "  return network === 0 && !mainnetSpending; /* MUT_MAINNET_GATE_WRONG_NETWORK */",
+    marker: "MUT_MAINNET_GATE_WRONG_NETWORK",
+  },
+  {
+    name: "mainnet-gate: Preview is blocked along with mainnet",
+    file: MAINNET_GATE,
+    from: "  return network === 1 && !mainnetSpending;",
+    to: "  return network !== 0 && !mainnetSpending; /* MUT_MAINNET_GATE_PREVIEW */",
+    marker: "MUT_MAINNET_GATE_PREVIEW",
+  },
+  {
+    name: "mainnet-gate: Send still mounts its panel, and so asks the wallet, behind the blocked sentence",
+    file: SEND,
+    from: "  if (mainnetSpendingBlocked(network)) return <MainnetBlocked />;",
+    to: "  if (mainnetSpendingBlocked(network)) return <><MainnetBlocked /><div hidden><SendPanelInner port={port} network={network} changeAddress={changeAddress} uncertainHash={uncertainHash} onUncertain={onUncertain} /></div></>; /* MUT_MAINNET_GATE_MOUNTS_SEND */",
+    marker: "MUT_MAINNET_GATE_MOUNTS_SEND",
+  },
+  {
+    name: "mainnet-gate: Staking still mounts its panel, and so asks the wallet, behind the blocked sentence",
+    file: STAKING,
+    from: "  if (mainnetSpendingBlocked(props.network)) return <MainnetBlocked />;",
+    to: "  if (mainnetSpendingBlocked(props.network)) return <><MainnetBlocked /><div hidden><StakingPanelInner {...props} /></div></>; /* MUT_MAINNET_GATE_MOUNTS_STAKING */",
+    marker: "MUT_MAINNET_GATE_MOUNTS_STAKING",
+  },
+  {
+    name: "mainnet-gate: Governance still mounts its panel, and so asks the wallet, behind the blocked sentence",
+    file: GOV,
+    from: "  if (mainnetSpendingBlocked(props.network)) return <MainnetBlocked />;",
+    to: "  if (mainnetSpendingBlocked(props.network)) return <><MainnetBlocked /><div hidden><GovernancePanelInner {...props} /></div></>; /* MUT_MAINNET_GATE_MOUNTS_GOV */",
+    marker: "MUT_MAINNET_GATE_MOUNTS_GOV",
   },
 
 ];

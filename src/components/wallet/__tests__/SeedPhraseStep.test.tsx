@@ -122,8 +122,16 @@ describe("recovery phrase screen", () => {
     "src/components/wallet/ReceivePanel.tsx#ReceivePanel: r.address",
     "src/components/wallet/ReceivePanel.tsx#ReceivePanel: walletAddress",
     "src/components/wallet/ReviewOutput.tsx#ReviewOutput: address",
-    "src/components/wallet/SendPanel.tsx#SendPanel: o",
-    "src/components/wallet/SendPanel.tsx#SendPanel: txHash",
+    "src/components/wallet/SendPanel.tsx#SendPanelInner: o",
+    "src/components/wallet/SendPanel.tsx#SendPanelInner: txHash",
+    // The mainnet gate in front of the send panel hands it its own props by
+    // name: the port it asks through, the network, the change address and the
+    // hash of a submit whose outcome is not known. None is a key or a phrase.
+    "src/components/wallet/SendPanel.tsx#SendPanel: port",
+    "src/components/wallet/SendPanel.tsx#SendPanel: network",
+    "src/components/wallet/SendPanel.tsx#SendPanel: network reads what code outside the component keeps",
+    "src/components/wallet/SendPanel.tsx#SendPanel: changeAddress",
+    "src/components/wallet/SendPanel.tsx#SendPanel: uncertainHash",
     "src/components/wallet/UncertainSubmitNotice.tsx#UncertainSubmitNotice: txHash",
     "src/components/wallet/WalletHub.tsx#WalletHub: did",
     "src/components/wallet/WalletTabs.tsx#WalletTabs: uncertainHash",
@@ -181,8 +189,8 @@ describe("recovery phrase screen", () => {
     "src/components/wallet/ReceivePanel.tsx#ReceivePanel: r.address reads what code outside the component keeps",
     "src/components/wallet/ReceivePanel.tsx#ReceivePanel: walletAddress reads what code outside the component keeps",
     "src/components/wallet/ReviewOutput.tsx#ReviewOutput: address reads what code outside the component keeps",
-    "src/components/wallet/SendPanel.tsx#SendPanel: o reads what code outside the component keeps",
-    "src/components/wallet/SendPanel.tsx#SendPanel: txHash reads what code outside the component keeps",
+    "src/components/wallet/SendPanel.tsx#SendPanelInner: o reads what code outside the component keeps",
+    "src/components/wallet/SendPanel.tsx#SendPanelInner: txHash reads what code outside the component keeps",
     "src/components/wallet/WalletTabs.tsx#WalletTabs: network reads what code outside the component keeps",
     "src/components/wallet/WalletTabs.tsx#WalletTabs: uncertainHash reads what code outside the component keeps",
     "src/components/wallet/WatchOnlyPanel.tsx#WatchOnlyPanel: a.address reads what code outside the component keeps",
@@ -219,6 +227,12 @@ describe("recovery phrase screen", () => {
     "src/components/wallet/SendPanel.tsx#SendPanel: port",
     // Whether a submit runs at all, and so whether its hash is set, turns on it.
     "src/components/wallet/SendPanel.tsx#SendPanel: uncertainHash",
+    // The same four, one step in: the mainnet gate (SendPanel) hands them to
+    // the panel itself by name.
+    "src/components/wallet/SendPanel.tsx#SendPanelInner: changeAddress",
+    "src/components/wallet/SendPanel.tsx#SendPanelInner: network",
+    "src/components/wallet/SendPanel.tsx#SendPanelInner: port",
+    "src/components/wallet/SendPanel.tsx#SendPanelInner: uncertainHash",
     "src/components/wallet/UncertainSubmitNotice.tsx#UncertainSubmitNotice: txHash",
     "src/components/wallet/WalletHub.tsx#WalletHub: did",
     // The stored hash it copies is looked up by these; more than strictly

@@ -144,6 +144,20 @@ as source. The list is `hostMustInstall` in the contract file.
 The components use the host's Tailwind design tokens (`bg-bg1`, `text-text-dim`,
 `teal-brand`, …); provide those in the host stylesheet.
 
+**Spending on mainnet is off until the host turns it on.** Send, staking and
+governance are unaudited ([issue #6](https://github.com/PhoenixKeyDID/Wallet/issues/6)), so on mainnet those three screens show one
+sentence and ask the wallet for nothing. A host that has decided mainnet use is
+acceptable calls this once at start-up, before mounting the wallet:
+
+```ts
+import { setMainnetSpending } from "@/lib/cardano";
+setMainnetSpending(true);   // only a literal `true` turns it on
+```
+
+Nothing else turns it on — no build variable, no stored setting, no prop. A
+string such as `"true"` read from an environment variable leaves it off.
+Preprod and Preview are never blocked.
+
 **Where the chain is read from.** By default, Koios — which a **browser cannot
 use**: measured 2026-09-08, all three Koios hosts answer the preflight with
 `access-control-allow-origin: *` and then omit that header from the response
@@ -255,7 +269,7 @@ session at all — they never touch the Phoenix backend.
 
 ```bash
 bun install
-bun run test          # 2053 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
+bun run test          # 2088 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
 bun run typecheck
 bun run check:locales # 4 languages × 2 namespaces must stay in step
 bun run check:i18n-keys # every key the code asks for has a string — locale parity cannot see a key missing from all four
@@ -370,10 +384,18 @@ salt and ciphertext.
   pass with disposable funds before it is enabled for mainnet sends. (Send +
   delegation verified on preprod; see the security notes.) Confirming a send or
   delegation requires retyping the destination's last 4 characters, not just a
-  checkbox — an anti-poisoning gate (`ConfirmGate`).
+  checkbox — an anti-poisoning gate (`ConfirmGate`). **On mainnet the Send
+  screen is blocked by default**: it shows one sentence instead of the form and
+  asks the wallet for nothing, until the host calls `setMainnetSpending(true)`
+  (open conditions: [issue #6](https://github.com/PhoenixKeyDID/Wallet/issues/6)).
 - **In progress** — Staking & governance signing — built and signable over CIP-30, same
   unaudited, preprod-first caveat as Send. dRep registration/voting additionally
-  needs its fee re-confirmed on preprod before mainnet use.
+  needs its fee re-confirmed on preprod before mainnet use. **Blocked on mainnet
+  by default, the same way as Send** — delegation, reward withdrawal, Abstain and
+  every governance action — until the host calls `setMainnetSpending(true)`.
+  Balances, receiving and history are not affected. The switch does not cover
+  the extension's CIP-30 `signTx` for a connected site, which has its own
+  approval screen.
 - **Shipped** — Transaction history — every transaction that touched the wallet, with the
   amount told from **your** side rather than the chain's. Change coming back to
   you is not counted as money paid out, a staking withdrawal is counted as the
