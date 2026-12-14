@@ -34,6 +34,8 @@ import {
   type RecipientRow,
   type SendOutput,
 } from "@/lib/cardano/send";
+import { mainnetSpendingBlocked } from "@/lib/cardano/mainnetGate";
+import { MainnetBlocked } from "./MainnetBlocked";
 
 /**
  * Multi-recipient, multi-asset Send tab (Lace-style): one or more assets to one
@@ -53,17 +55,13 @@ function blankRecipient(id: number): Recipient {
   return { id, address: "", ada: "", tokens: [] };
 }
 
-export function SendPanel({
-  port,
-  network,
-  changeAddress,
-  uncertainHash,
-  onUncertain,
-}: {
+type SendPanelProps = {
   port: WalletPort;
   network: PhoenixNetwork;
   changeAddress: string;
-} & UncertainLock) {
+} & UncertainLock;
+
+function SendPanelInner({ port, network, changeAddress, uncertainHash, onUncertain }: SendPanelProps) {
   const { t } = useTranslation("wallet");
   const nextId = useRef(1);
   const [recipients, setRecipients] = useState<Recipient[]>([blankRecipient(0)]);
@@ -222,6 +220,7 @@ export function SendPanel({
 
   const inputCls =
     "w-full rounded-brand-sm border border-border-soft bg-bg0 px-3 py-2 text-sm mono focus:border-border-amber outline-none";
+
   const netLabel = network === 1 ? t("net_mainnet") : network === 2 ? t("net_preview") : t("net_preprod");
   const anyTokenOutput = (reviewOutputs ?? []).some((o) => o.tokens.length > 0);
 
@@ -441,5 +440,26 @@ export function SendPanel({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Sending on mainnet is off unless the host turned it on (mainnetGate.ts).
+ *
+ * The gate sits outside the panel rather than inside it, so a blocked screen
+ * mounts none of the panel's hooks: the input query never run, and the
+ * wallet is asked for nothing at all.
+ */
+export function SendPanel({ port, network, changeAddress, uncertainHash, onUncertain }: SendPanelProps) {
+  if (mainnetSpendingBlocked(network)) return <MainnetBlocked />;
+  // Props by name, not spread: the copy-button audit follows each one inside.
+  return (
+    <SendPanelInner
+      port={port}
+      network={network}
+      changeAddress={changeAddress}
+      uncertainHash={uncertainHash}
+      onUncertain={onUncertain}
+    />
   );
 }

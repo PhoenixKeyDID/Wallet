@@ -44,6 +44,7 @@
 /src/lib/cardano/tx.ts          @AladinContract @GreenSun-Tech
 /src/lib/cardano/governance.ts  @AladinContract @GreenSun-Tech
 /src/lib/cardano/staking.ts     @AladinContract @GreenSun-Tech
+/src/lib/cardano/mainnetGate.ts @AladinContract @GreenSun-Tech
 /src/lib/cardano/address.ts     @AladinContract @GreenSun-Tech
 /src/lib/cardano/xpub.ts        @AladinContract @GreenSun-Tech
 /src/lib/cardano/receive.ts     @AladinContract @GreenSun-Tech

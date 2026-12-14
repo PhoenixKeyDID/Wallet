@@ -17,6 +17,9 @@ export * from "./provider";
 // to be able to change from outside: the platform runs its own chain access, and
 // a wallet that can only reach a hard-coded public indexer cannot use it.
 export * from "./chainSource";
+// Whether send, staking and governance may ask for a signature on mainnet. Off
+// unless the host turns it on; exported for the same reason as the chain source.
+export * from "./mainnetGate";
 export * from "./qr";
 export * from "./watchAddress";
 export * from "./history";

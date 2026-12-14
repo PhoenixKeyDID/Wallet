@@ -67,6 +67,8 @@ import {
   infoAction,
   treasuryWithdrawalAction,
 } from "@/lib/cardano/governance";
+import { mainnetSpendingBlocked } from "@/lib/cardano/mainnetGate";
+import { MainnetBlocked } from "./MainnetBlocked";
 import {
   VOTE_DELEGATION_TTL_SLOTS,
   clockTime,
@@ -140,7 +142,7 @@ type Pending = {
   targetLabel?: string;
 };
 
-export function GovernancePanel({
+function GovernancePanelInner({
   port,
   network,
   changeAddress,
@@ -320,6 +322,7 @@ export function GovernancePanel({
     value: `${formatAda(BigInt(built.fee))} ADA`,
     mono: true,
   });
+
 
   // ── Review panel (shared) ────────────────────────────────────────────────────
   if (pending) {
@@ -1189,4 +1192,16 @@ function adaToLovelace(v: string, t: (k: string) => string): BigNumber {
   if (!/^\d+(\.\d{1,6})?$/.test(v.trim())) throw new Error(t("invalid_amount"));
   const [whole, frac = ""] = v.trim().split(".");
   return new BigNumber(whole).times(1000000).plus(frac.padEnd(6, "0") || "0");
+}
+
+/**
+ * Governance on mainnet is off unless the host turned it on (mainnetGate.ts).
+ *
+ * The gate sits outside the panel rather than inside it, so a blocked screen
+ * mounts none of the panel's hooks: the reward-address read and the CIP-95 DRep key probe never run, and the
+ * wallet is asked for nothing at all.
+ */
+export function GovernancePanel(props: Parameters<typeof GovernancePanelInner>[0]) {
+  if (mainnetSpendingBlocked(props.network)) return <MainnetBlocked />;
+  return <GovernancePanelInner {...props} />;
 }
