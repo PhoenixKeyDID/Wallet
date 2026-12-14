@@ -387,6 +387,17 @@ describe("ImportedWalletsPanel — attach", () => {
     expect(m.attach).not.toHaveBeenCalled();
   });
 
+  it("on the web page's host written with a trailing dot, the wallet is not asked and the site sentence shows", async () => {
+    // `https://phoenixkey.me.` opens the same page, but the server refuses that
+    // host; a signature over it could only come back as 1387.
+    vi.stubGlobal("location", { origin: "https://phoenixkey.me." });
+    mount();
+    await clickAttach();
+    expect((await screen.findByRole("alert")).textContent).toBe(tr("imported_err_site"));
+    expect(m.api.signData).not.toHaveBeenCalled();
+    expect(m.attach).not.toHaveBeenCalled();
+  });
+
   it.each(["address", "nonce"] as const)(
     "a refused %s is ours, so it gets the local sentence and never names the wallet",
     async (field) => {

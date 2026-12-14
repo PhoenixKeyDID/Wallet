@@ -3880,6 +3880,13 @@ const MUTANTS = [
     marker: "MUT_ATTACH_SITE_SCHEME",
   },
   {
+    name: "attach-site: a host ending in a dot is signed",
+    file: WALLET_LIB,
+    from: "  if (url.hostname.endsWith(\".\")) {\n",
+    to: "  if (false /* MUT_ATTACH_SITE_TRAILING_DOT */ && url.hostname.endsWith(\".\")) {\n",
+    marker: "MUT_ATTACH_SITE_TRAILING_DOT",
+  },
+  {
     name: "attach-site: signImportProof stops reading the page's origin",
     file: WALLET_LIB,
     from: "  site: string | undefined = pageOrigin(),\n",
