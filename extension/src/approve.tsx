@@ -598,21 +598,24 @@ export function Approve() {
     if (!pickedId) return;
     setBusy(true);
     setErr(null);
+    // Held outside the try so `finally` wipes it on every exit — including an
+    // account that fails to build after the vault has opened.
+    let entropy: Uint8Array | undefined;
     try {
       const w = await store.get(pickedId);
       if (!w) throw new Error(t("local_wallet_missing"));
-      const entropy = await openVault(w.vault, pw);
+      entropy = await openVault(w.vault, pw);
       // The account the person last used, as the wallet's own panel does —
       // not account 0 for every dApp, which shows a site the wrong addresses
       // and an empty balance while the funds sit in account 1.
       const acct = await accountFromEntropy(entropy, w.accountIndex ?? 0, w.network as 0 | 1 | 2);
-      entropy.fill(0);
       setAccount(acct);
       setPw("");
     } catch (e) {
       const key = (e as { key?: string })?.key;
       setErr(key ? t(key, { defaultValue: key }) : e instanceof Error ? e.message : String(e));
     } finally {
+      entropy?.fill(0);
       setBusy(false);
     }
   };
