@@ -1377,3 +1377,22 @@ describe("the mainnet sentence belongs to the account that was refused", () => {
     }
   });
 });
+
+describe("a read does not wipe the mainnet sentence before it can be read", () => {
+  it("stays on screen while the site keeps polling with reads", async () => {
+    const w = mocks.wallets[0] as StoredWallet;
+    w.network = 1;
+    try {
+      const { port, view } = await unlocked();
+      const res = await ask(port, "s1", "signTx", [SIGNED_TX]);
+      expect(res.result!.ok).toBe(false);
+      await view.findByTestId("mainnet-blocked");
+      // Any read reaches the window; whether it is answered is not the point here.
+      await ask(port, "b1", "getNetworkId", []);
+      await act(async () => {});
+      expect(view.queryByTestId("mainnet-blocked")).not.toBeNull();
+    } finally {
+      w.network = 0;
+    }
+  });
+});

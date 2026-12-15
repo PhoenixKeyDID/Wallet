@@ -453,7 +453,6 @@ export function Approve() {
       const req = raw as Incoming;
       if (req?.type !== "request") return;
       setAnswerDropped(false);
-      setMainnetRefused(false);
       const acct = accountRef.current;
       if (acct !== account) {
         p.postMessage({ type: "result", id: req.id, result: { ok: false, error: refused(tRef.current("cip30_window_locked")) } });
@@ -484,6 +483,12 @@ export function Approve() {
         });
         setMainnetRefused(true);
         return;
+      }
+      // A signing request that got past the gate replaces the old sentence.
+      // Reads do not: a site polls getBalance, and clearing on every request
+      // would wipe the sentence before the person could read it.
+      if (req.method === "signTx" || req.method === "submitTx" || req.method === "signData") {
+        setMainnetRefused(false);
       }
       if (req.method === "signData") {
         // Which key would sign is settled here, from the address alone, before

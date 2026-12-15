@@ -4199,6 +4199,13 @@ const MUTANTS = [
     to: "    /* MUT_MAINNET_GATE_APPROVE_STICKY */\n    const p = chromeRuntime.connect({ name: WALLET_PORT });",
     marker: "MUT_MAINNET_GATE_APPROVE_STICKY",
   },
+  {
+    name: "mainnet-gate: the dApp window wipes the mainnet sentence on a read",
+    file: APPROVE,
+    from: '      if (req.method === "signTx" || req.method === "submitTx" || req.method === "signData") {\n        setMainnetRefused(false);',
+    to: '      if (true) { /* MUT_MAINNET_GATE_APPROVE_READ_WIPES */\n        setMainnetRefused(false);',
+    marker: "MUT_MAINNET_GATE_APPROVE_READ_WIPES",
+  },
 
 ];
 
