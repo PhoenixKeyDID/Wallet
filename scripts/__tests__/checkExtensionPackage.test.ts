@@ -656,6 +656,33 @@ describe("check:package > a malformed manifest is reported, never a stack trace"
     expect(out).not.toMatch(/ERR_INVALID_ARG_TYPE/);
   });
 
+  it("refuses a toolbar icon that is not in the package", () => {
+    // `action.default_icon` need not repeat `icons`; Chrome refuses to load an
+    // extension whose toolbar icon it cannot open, so the gate reads it too.
+    const m = BASE_MANIFEST();
+    m.action = { ...m.action, default_icon: { "16": "nope16.png", "32": "icon32.png" } };
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toMatch(/manifest names "nope16\.png", which is not in the package/);
+  });
+
+  it("reads a toolbar icon given as a single path, and refuses one of the wrong type", () => {
+    const one = BASE_MANIFEST();
+    one.action = { ...one.action, default_icon: "nope.png" };
+    stage({ manifest: one });
+    const missing = runGate();
+    expect(missing.code).toBe(1);
+    expect(missing.out).toMatch(/manifest names "nope\.png", which is not in the package/);
+
+    const wrong = BASE_MANIFEST();
+    wrong.action = { ...wrong.action, default_icon: 5 };
+    stage({ manifest: wrong });
+    const typed = runGate();
+    expect(typed.code).toBe(1);
+    expect(typed.out).toMatch(/action\.default_icon is number, not a path or a name-to-path map/);
+  });
+
   it("says so for a service worker that is not a path", () => {
     // The last field in the file still going straight into `join(DIST, …)`. It
     // survived a round of fixing the same defect elsewhere because the fix was

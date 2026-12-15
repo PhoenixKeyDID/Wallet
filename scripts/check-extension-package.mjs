@@ -235,18 +235,20 @@ const objectsIn = (value, field) => {
  * reached `join(DIST, 16)` and crashed. Reported by icon name, so the reader is
  * told which icon rather than which line of this gate.
  */
-const iconPaths = (value) => {
+const iconPaths = (value, field = "icons", { allowString = false } = {}) => {
   if (value === undefined || value === null) return [];
+  // `action.default_icon` may also be a single path; `icons` may not.
+  if (allowString && typeof value === "string") return [value];
   if (typeof value === "object" && !Array.isArray(value)) {
     const out = [];
     for (const [name, path] of Object.entries(value)) {
       if (typeof path === "string") out.push(path);
-      else fail(`manifest icons["${name}"] is ${typeName(path)}, not a path`);
+      else fail(`manifest ${field}["${name}"] is ${typeName(path)}, not a path`);
     }
     return out;
   }
   fail(
-    `manifest icons is ${typeName(value)}, not a name-to-path map — Chrome refuses ` +
+    `manifest ${field} is ${typeName(value)}, not a ${allowString ? "path or a " : ""}name-to-path map — Chrome refuses ` +
       `to load a manifest shaped this way, and no icon was checked against the package.`,
   );
   return [];
@@ -475,7 +477,14 @@ const popup = action === null ? null : stringAt(action?.default_popup ?? "", "ac
 // and that has already been reported. Saying "declares no default_popup" on top
 // of it is the second sentence that contradicts the first.
 if (popup === "") fail("manifest declares no action.default_popup");
-for (const rel of [popup, ...iconPaths(manifest.icons)].filter(Boolean)) {
+// The toolbar icon is read too: Chrome will not load an extension whose
+// `action.default_icon` names a file it cannot open, and those paths need not
+// repeat any entry of `icons`.
+const toolbarIcons =
+  action === null ? [] : iconPaths(action?.default_icon, "action.default_icon", { allowString: true });
+// A Set, because the toolbar icons usually repeat entries of `icons`, and one
+// missing file is one finding.
+for (const rel of new Set([popup, ...iconPaths(manifest.icons), ...toolbarIcons].filter(Boolean))) {
   if (!existsSync(join(DIST, rel))) fail(`manifest names "${rel}", which is not in the package`);
 }
 

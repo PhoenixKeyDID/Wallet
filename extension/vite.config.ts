@@ -348,7 +348,7 @@ export default defineConfig(({ mode }) => ({
       async closeBundle() {
         const out = resolve(repo, "dist-extension");
         await buildPageWorld(out);
-        // Every size the manifest names; the package gate refuses one that is missing.
+        // Every icon `icons` and `action.default_icon` name; the package gate refuses one that is missing.
         for (const icon of ["icon16.png", "icon32.png", "icon48.png", "icon128.png"]) {
           if (existsSync(resolve(here, icon))) copyFileSync(resolve(here, icon), resolve(out, icon));
         }
