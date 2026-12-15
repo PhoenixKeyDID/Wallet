@@ -1346,3 +1346,34 @@ describe("a testnet account is not touched by the mainnet gate", () => {
     expect(view.queryByTestId("mainnet-blocked")).toBeNull();
   });
 });
+
+describe("the mainnet sentence belongs to the account that was refused", () => {
+  it("is gone once the window relocks and opens onto a testnet wallet", async () => {
+    const w = mocks.wallets[0] as StoredWallet;
+    w.network = 1;
+    try {
+      const { port, view } = await unlocked();
+      const res = await ask(port, "s1", "signTx", [SIGNED_TX]);
+      expect(res.result!.ok).toBe(false);
+      await view.findByTestId("mainnet-blocked");
+      // Idle lock, then the same window is unlocked onto a testnet wallet.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        fireEvent.mouseDown(window);
+        act(() => void vi.advanceTimersByTime(DEFAULT_LOCK_TIMEOUT_MS + 1));
+      } finally {
+        vi.useRealTimers();
+      }
+      const pw = await view.findByPlaceholderText(en.local_password);
+      w.network = 0;
+      const before = ports.length;
+      fireEvent.change(pw, { target: { value: PASSWORD } });
+      fireEvent.click(view.getByText(en.local_unlock_cta));
+      await waitFor(() => expect(ports.length).toBe(before + 1), { timeout: 20_000 });
+      await waitFor(() => expect(view.container.textContent).toContain(en.cip30_connected));
+      expect(view.queryByTestId("mainnet-blocked")).toBeNull();
+    } finally {
+      w.network = 0;
+    }
+  });
+});

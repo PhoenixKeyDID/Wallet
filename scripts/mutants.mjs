@@ -4192,6 +4192,13 @@ const MUTANTS = [
     to: '          result: { ok: false, error: declined(why) /* MUT_MAINNET_GATE_APPROVE_CODE */ },',
     marker: "MUT_MAINNET_GATE_APPROVE_CODE",
   },
+  {
+    name: "mainnet-gate: the dApp window keeps a mainnet refusal on screen for the next account",
+    file: APPROVE,
+    from: "    setMainnetRefused(false);\n    const p = chromeRuntime.connect({ name: WALLET_PORT });",
+    to: "    /* MUT_MAINNET_GATE_APPROVE_STICKY */\n    const p = chromeRuntime.connect({ name: WALLET_PORT });",
+    marker: "MUT_MAINNET_GATE_APPROVE_STICKY",
+  },
 
 ];
 

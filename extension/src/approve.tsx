@@ -437,6 +437,9 @@ export function Approve() {
   // and the background answers whatever this window still owed as refused.
   useEffect(() => {
     if (!account || !chromeRuntime) return;
+    // A mainnet refusal belongs to the account that received it. Locking, or
+    // unlocking another wallet, must not carry its sentence onto this one.
+    setMainnetRefused(false);
     const p = chromeRuntime.connect({ name: WALLET_PORT });
     p.onMessage.addListener((raw) => {
       const m = raw as { type?: string; id?: unknown };
@@ -450,6 +453,7 @@ export function Approve() {
       const req = raw as Incoming;
       if (req?.type !== "request") return;
       setAnswerDropped(false);
+      setMainnetRefused(false);
       const acct = accountRef.current;
       if (acct !== account) {
         p.postMessage({ type: "result", id: req.id, result: { ok: false, error: refused(tRef.current("cip30_window_locked")) } });
@@ -468,6 +472,9 @@ export function Approve() {
       // wallet is read, before a screen opens, and before any key or the
       // network is touched. `signData` is not gated: it signs a message, not a
       // transaction, and moves nothing. Reads stay as they are.
+      // signTx answers UserDeclined (2): no CIP-30 code says "refused by the
+      // wallet's policy", ProofGeneration (1) would read as a fault, and the
+      // `info` sentence carries the real reason for a site that shows it.
       if ((req.method === "signTx" || req.method === "submitTx") && mainnetSpendingBlocked(acct.network)) {
         const why = tRef.current("mainnet_spending_blocked");
         p.postMessage({
