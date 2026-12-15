@@ -52,6 +52,7 @@ import {
   selectForAmount,
 } from "../../src/lib/cardano/utxoSelect";
 import { submitTx } from "../../src/lib/cardano/provider";
+import { mainnetSpendingBlocked } from "../../src/lib/cardano/mainnetGate";
 import type { WalletPort } from "../../src/lib/cardano/walletPort";
 import { TxSummaryView } from "./TxSummaryView";
 import { DataSignView } from "./DataSignView";
@@ -289,6 +290,12 @@ export function Approve() {
    * A window that showed "sent" would otherwise keep reading as if it had.
    */
   const [answerDropped, setAnswerDropped] = useState(false);
+  /**
+   * True once a site's `signTx`/`submitTx` was refused because mainnet
+   * spending is off (`mainnetGate.ts`). The site got its error at once; this
+   * is the sentence that tells the person why nothing appeared to approve.
+   */
+  const [mainnetRefused, setMainnetRefused] = useState(false);
   const [phase, setPhase] = useState<Phase>({ at: "unlock" });
   /** `phase` as of the latest render, for answers that land after an await. */
   const phaseRef = useRef<Phase>(phase);
@@ -453,6 +460,22 @@ export function Approve() {
       // site, so it answers for one site.
       if (req.origin !== origin) {
         p.postMessage({ type: "result", id: req.id, result: { ok: false, error: refused(tRef.current("cip30_origin_mismatch")) } });
+        return;
+      }
+      // Mainnet spending is off unless the host turned it on — the same gate
+      // Send, Staking and Governance consult (`mainnetGate.ts`). `signTx` and
+      // `submitTx` are what move value, so they are answered here, before the
+      // wallet is read, before a screen opens, and before any key or the
+      // network is touched. `signData` is not gated: it signs a message, not a
+      // transaction, and moves nothing. Reads stay as they are.
+      if ((req.method === "signTx" || req.method === "submitTx") && mainnetSpendingBlocked(acct.network)) {
+        const why = tRef.current("mainnet_spending_blocked");
+        p.postMessage({
+          type: "result",
+          id: req.id,
+          result: { ok: false, error: req.method === "submitTx" ? sendRefused(why) : declined(why) },
+        });
+        setMainnetRefused(true);
         return;
       }
       if (req.method === "signData") {
@@ -974,6 +997,11 @@ export function Approve() {
       <OriginLine />
       <p className="mono approve-account">{primaryAddress(account)}</p>
       <UnknownSend />
+      {mainnetRefused && (
+        <p className="approve-error" role="alert" data-testid="mainnet-blocked">
+          {t("mainnet_spending_blocked")}
+        </p>
+      )}
       <p>{t("cip30_connected")}</p>
       {lockCancelled && (
         <p className="approve-error" role="alert">
