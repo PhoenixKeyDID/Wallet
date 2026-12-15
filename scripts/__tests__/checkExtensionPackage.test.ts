@@ -111,7 +111,10 @@ beforeEach(() => {
     writeFileSync(join(dir, f), PAGE_WORLD_SCRIPT);
   }
   writeFileSync(join(dir, ".page-world-modules.json"), JSON.stringify(PAGE_WORLD_MODULES()) + "\n");
-  cpSync(join(REPO, "extension", "icon128.png"), join(dir, "icon128.png"));
+  // Every size the real manifest names, so the fixture fails only on what a test changes.
+  for (const icon of ["icon16.png", "icon32.png", "icon48.png", "icon128.png"]) {
+    cpSync(join(REPO, "extension", icon), join(dir, icon));
+  }
 });
 
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
