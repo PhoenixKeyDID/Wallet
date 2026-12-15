@@ -348,8 +348,9 @@ export default defineConfig(({ mode }) => ({
       async closeBundle() {
         const out = resolve(repo, "dist-extension");
         await buildPageWorld(out);
-        if (existsSync(resolve(here, "icon128.png"))) {
-          copyFileSync(resolve(here, "icon128.png"), resolve(out, "icon128.png"));
+        // Every icon `icons` and `action.default_icon` name; the package gate refuses one that is missing.
+        for (const icon of ["icon16.png", "icon32.png", "icon48.png", "icon128.png"]) {
+          if (existsSync(resolve(here, icon))) copyFileSync(resolve(here, icon), resolve(out, icon));
         }
         // `.env` first, shell second — the same precedence Vite gives them.
         const env = { ...loadEnv(mode, here, "VITE_"), ...process.env };

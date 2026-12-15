@@ -5,7 +5,8 @@
   "description": "A self-custody Cardano wallet. Open source, Apache-2.0. Your keys stay on your device.",
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Phoenix Wallet"
+    "default_title": "Phoenix Wallet",
+    "default_icon": { "16": "icon16.png", "32": "icon32.png" }
   },
   "background": {
     "service_worker": "background.js",
@@ -35,5 +36,5 @@
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' https://api.koios.rest https://preprod.koios.rest https://preview.koios.rest https://api.coingecko.com"
   },
-  "icons": { "128": "icon128.png" }
+  "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" }
 }
