@@ -8,7 +8,7 @@
  * approve button could never be enabled, the wrong account answering, an
  * English string in the middle of a translated screen.
  */
-import { describe, it, expect, vi, beforeAll, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { render, cleanup, fireEvent, waitFor, act, within } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { Buffer } from "buffer";
@@ -28,7 +28,8 @@ import { formatAda } from "@/lib/cardano/provider";
 import { blake2b224, blake2b256 } from "@/lib/cardano/hash";
 import { dripClaimTxHex, AUTH_NAME } from "./fixtures/dripPotClaim";
 import { PROVIDER_REFUSED_REASON, SubmitRejectedError } from "@/lib/cardano/submitError";
-import { txIdOf } from "@/lib/keystore/signForeign";
+import { txIdOf, signForeignTx } from "@/lib/keystore/signForeign";
+import { setMainnetSpending } from "@/lib/cardano/mainnetGate";
 
 const mocks = vi.hoisted(() => ({
   wallets: [] as unknown[],
@@ -72,6 +73,13 @@ vi.mock("@/lib/keystore/storage", async (orig) => ({
     remove: async () => {},
   }),
 }));
+
+// Pass-through with a spy: the mainnet gate tests need to see that no
+// transaction reached the signer.
+vi.mock("@/lib/keystore/signForeign", async (orig) => {
+  const real = await orig<typeof import("@/lib/keystore/signForeign")>();
+  return { ...real, signForeignTx: vi.fn(real.signForeignTx) };
+});
 
 vi.mock("@/lib/cardano/provider", async (orig) => ({
   ...(await orig<typeof import("@/lib/cardano/provider")>()),
@@ -1206,5 +1214,185 @@ describe("unlock leaves no seed bytes behind", () => {
     expect(mocks.entropies[0]!.every((b) => b === 0)).toBe(true);
     // And the window did not connect to the worker with no account.
     expect(ports.length).toBe(before);
+  });
+});
+
+describe("mainnet: signTx and submitTx are refused while the host has not turned mainnet spending on", () => {
+  // The stored wallet is switched to mainnet for this block only. The window
+  // builds its account from `w.network`, so every account below is mainnet's.
+  const wallet = () => mocks.wallets[0] as StoredWallet;
+  let mainnetPrimary: string;
+  let mainnetRewardHex: string;
+  const MAINNET_OUTSIDER = baseAddress("ab".repeat(28), "cd".repeat(28), 1);
+  const at = (bech: string) => tyUtils.getAddressFromString(bech) as tyTypes.ShelleyAddress;
+  /** This wallet's mainnet coin 77…#1, spent to someone else's mainnet address. */
+  const mainnetTx = () =>
+    Encoder.encode([
+      new Map<number, unknown>([
+        [0, [[Buffer.from("77".repeat(32), "hex"), 1]]],
+        [1, [[Buffer.from(at(MAINNET_OUTSIDER).getHex(), "hex"), 4_800_000]]],
+        [2, 200_000],
+      ]),
+      new Map(),
+      true,
+      null,
+    ]).toString("hex");
+  const mainnetInputs = () => [
+    { txId: "77".repeat(32), index: 1, amount: new BigNumber("5000000"), tokens: [], address: at(mainnetPrimary) },
+  ];
+
+  beforeAll(async () => {
+    const a1 = await accountFromEntropy(ENTROPY, 1, 1);
+    mainnetPrimary = primaryAddress(a1);
+    mainnetRewardHex = Buffer.from(bech32.fromWords(bech32.decode(a1.rewardAddress, 1023).words)).toString("hex");
+  });
+  beforeEach(() => {
+    wallet().network = 1;
+    vi.mocked(signForeignTx).mockClear();
+  });
+  afterEach(() => {
+    wallet().network = 0;
+    setMainnetSpending(false);
+  });
+
+  it("signTx is TxSignError.UserDeclined (2) with the gate's sentence, at once: no wallet read, no unlock, no signature", async () => {
+    mocks.fetchUtxos.mockResolvedValue(mainnetInputs());
+    const { port, view } = await unlocked();
+    const accountsBuilt = mocks.accounts.length;
+    const res = await ask(port, "m1", "signTx", [mainnetTx()]);
+    expect(res.result).toEqual({ ok: false, error: { code: 2, info: en.mainnet_spending_blocked } });
+    // The person is told why, in the same sentence Send/Staking/Governance use.
+    expect((await view.findByTestId("mainnet-blocked")).textContent).toBe(en.mainnet_spending_blocked);
+    // No decide screen, no password prompt, no second unlock, no wallet read, no signer.
+    expect(view.queryByText(en.cip30_approve)).toBeNull();
+    expect(view.queryByPlaceholderText(en.local_password)).toBeNull();
+    expect(mocks.accounts.length).toBe(accountsBuilt);
+    expect(mocks.fetchUtxos).not.toHaveBeenCalled();
+    expect(signForeignTx).not.toHaveBeenCalled();
+  });
+
+  it("submitTx is TxSendError.Refused (1) with the gate's sentence, and nothing reaches the provider", async () => {
+    mocks.fetchUtxos.mockResolvedValue(mainnetInputs());
+    mocks.submitTx.mockResolvedValue("ab".repeat(32));
+    const { port, view } = await unlocked();
+    const res = await ask(port, "m2", "submitTx", [SIGNED_TX]);
+    expect(res.result).toEqual({ ok: false, error: { code: 1, info: en.mainnet_spending_blocked } });
+    expect((await view.findByTestId("mainnet-blocked")).textContent).toBe(en.mainnet_spending_blocked);
+    expect(view.queryByText(en.cip30_submit_cta)).toBeNull();
+    expect(mocks.submitTx).not.toHaveBeenCalled();
+  });
+
+  it("getNetworkId and getBalance are still answered on mainnet", async () => {
+    mocks.fetchUtxos.mockResolvedValue(mainnetInputs());
+    const { port } = await unlocked();
+    expect((await ask(port, "m3", "getNetworkId", [])).result).toEqual({ ok: true, value: 1 });
+    expect((await ask(port, "m4", "getBalance", [])).result!.ok).toBe(true);
+  });
+
+  it("signData is not gated: it moves no value, and the stake key still signs on mainnet", async () => {
+    const { port, view } = await unlocked();
+    const payload = Buffer.from("hello mainnet", "utf8").toString("hex");
+    act(() => port.deliver({ type: "request", id: "m5", origin: ORIGIN, method: "signData", params: [mainnetRewardHex, payload] }));
+    fireEvent.click(await view.findByText(en.cip30_sign_data_cta));
+    await waitFor(() => expect(port.sent.find((m) => m.id === "m5")).toBeDefined());
+    expect(port.sent.find((m) => m.id === "m5")!.result!.ok).toBe(true);
+    expect(view.queryByTestId("mainnet-blocked")).toBeNull();
+  });
+
+  describe("with setMainnetSpending(true)", () => {
+    it("signTx is described and signed as before", async () => {
+      setMainnetSpending(true);
+      mocks.fetchUtxos.mockResolvedValue(mainnetInputs());
+      const { port, view } = await unlocked();
+      act(() => port.deliver({ type: "request", id: "m6", origin: ORIGIN, method: "signTx", params: [mainnetTx()] }));
+      const approve = await view.findByText(en.cip30_approve);
+      await waitFor(() => expect((approve as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(approve);
+      await waitFor(() => expect(port.sent.find((m) => m.id === "m6")).toBeDefined());
+      expect(port.sent.find((m) => m.id === "m6")!.result!.ok).toBe(true);
+      expect(signForeignTx).toHaveBeenCalledTimes(1);
+      expect(view.queryByTestId("mainnet-blocked")).toBeNull();
+    });
+
+    it("submitTx is described and sent to mainnet as before", async () => {
+      setMainnetSpending(true);
+      mocks.fetchUtxos.mockResolvedValue(mainnetInputs());
+      mocks.submitTx.mockResolvedValue("ab".repeat(32));
+      const { port, view } = await unlocked();
+      const tx = mainnetTx();
+      act(() => port.deliver({ type: "request", id: "m7", origin: ORIGIN, method: "submitTx", params: [tx] }));
+      const send = await view.findByText(en.cip30_submit_cta);
+      await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(send);
+      await waitFor(() => expect(port.sent.find((m) => m.id === "m7")).toBeDefined());
+      expect(mocks.submitTx).toHaveBeenCalledWith(1, tx);
+      expect(port.sent.find((m) => m.id === "m7")!.result).toEqual({ ok: true, value: "ab".repeat(32) });
+    });
+  });
+});
+
+describe("a testnet account is not touched by the mainnet gate", () => {
+  it("submitTx reaches the decide screen with the gate at its default", async () => {
+    vi.mocked(signForeignTx).mockClear();
+    mocks.fetchUtxos.mockResolvedValue(ourInputs());
+    mocks.submitTx.mockResolvedValue("ab".repeat(32));
+    const { port, view } = await unlocked();
+    act(() => port.deliver({ type: "request", id: "n1", origin: ORIGIN, method: "submitTx", params: [SIGNED_TX] }));
+    const send = await view.findByText(en.cip30_submit_cta);
+    await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(send);
+    await waitFor(() => expect(port.sent.find((m) => m.id === "n1")).toBeDefined());
+    expect(mocks.submitTx).toHaveBeenCalledWith(0, SIGNED_TX);
+    expect(view.queryByTestId("mainnet-blocked")).toBeNull();
+  });
+});
+
+describe("the mainnet sentence belongs to the account that was refused", () => {
+  it("is gone once the window relocks and opens onto a testnet wallet", async () => {
+    const w = mocks.wallets[0] as StoredWallet;
+    w.network = 1;
+    try {
+      const { port, view } = await unlocked();
+      const res = await ask(port, "s1", "signTx", [SIGNED_TX]);
+      expect(res.result!.ok).toBe(false);
+      await view.findByTestId("mainnet-blocked");
+      // Idle lock, then the same window is unlocked onto a testnet wallet.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        fireEvent.mouseDown(window);
+        act(() => void vi.advanceTimersByTime(DEFAULT_LOCK_TIMEOUT_MS + 1));
+      } finally {
+        vi.useRealTimers();
+      }
+      const pw = await view.findByPlaceholderText(en.local_password);
+      w.network = 0;
+      const before = ports.length;
+      fireEvent.change(pw, { target: { value: PASSWORD } });
+      fireEvent.click(view.getByText(en.local_unlock_cta));
+      await waitFor(() => expect(ports.length).toBe(before + 1), { timeout: 20_000 });
+      await waitFor(() => expect(view.container.textContent).toContain(en.cip30_connected));
+      expect(view.queryByTestId("mainnet-blocked")).toBeNull();
+    } finally {
+      w.network = 0;
+    }
+  });
+});
+
+describe("a read does not wipe the mainnet sentence before it can be read", () => {
+  it("stays on screen while the site keeps polling with reads", async () => {
+    const w = mocks.wallets[0] as StoredWallet;
+    w.network = 1;
+    try {
+      const { port, view } = await unlocked();
+      const res = await ask(port, "s1", "signTx", [SIGNED_TX]);
+      expect(res.result!.ok).toBe(false);
+      await view.findByTestId("mainnet-blocked");
+      // Any read reaches the window; whether it is answered is not the point here.
+      await ask(port, "b1", "getNetworkId", []);
+      await act(async () => {});
+      expect(view.queryByTestId("mainnet-blocked")).not.toBeNull();
+    } finally {
+      w.network = 0;
+    }
   });
 });

@@ -4178,6 +4178,34 @@ const MUTANTS = [
     to: "  if (mainnetSpendingBlocked(props.network)) return <><MainnetBlocked /><div hidden><GovernancePanelInner {...props} /></div></>; /* MUT_MAINNET_GATE_MOUNTS_GOV */",
     marker: "MUT_MAINNET_GATE_MOUNTS_GOV",
   },
+  {
+    name: "mainnet-gate: the dApp window signs and submits on mainnet with the switch off",
+    file: APPROVE,
+    from: '      if ((req.method === "signTx" || req.method === "submitTx") && mainnetSpendingBlocked(acct.network)) {',
+    to: '      if (false && (req.method === "signTx" || req.method === "submitTx") && mainnetSpendingBlocked(acct.network)) { /* MUT_MAINNET_GATE_APPROVE */',
+    marker: "MUT_MAINNET_GATE_APPROVE",
+  },
+  {
+    name: "mainnet-gate: the dApp window answers submitTx with the signTx code",
+    file: APPROVE,
+    from: '          result: { ok: false, error: req.method === "submitTx" ? sendRefused(why) : declined(why) },',
+    to: '          result: { ok: false, error: declined(why) /* MUT_MAINNET_GATE_APPROVE_CODE */ },',
+    marker: "MUT_MAINNET_GATE_APPROVE_CODE",
+  },
+  {
+    name: "mainnet-gate: the dApp window keeps a mainnet refusal on screen for the next account",
+    file: APPROVE,
+    from: "    setMainnetRefused(false);\n    const p = chromeRuntime.connect({ name: WALLET_PORT });",
+    to: "    /* MUT_MAINNET_GATE_APPROVE_STICKY */\n    const p = chromeRuntime.connect({ name: WALLET_PORT });",
+    marker: "MUT_MAINNET_GATE_APPROVE_STICKY",
+  },
+  {
+    name: "mainnet-gate: the dApp window wipes the mainnet sentence on a read",
+    file: APPROVE,
+    from: '      if (req.method === "signTx" || req.method === "submitTx" || req.method === "signData") {\n        setMainnetRefused(false);',
+    to: '      if (true) { /* MUT_MAINNET_GATE_APPROVE_READ_WIPES */\n        setMainnetRefused(false);',
+    marker: "MUT_MAINNET_GATE_APPROVE_READ_WIPES",
+  },
 
 ];
 
