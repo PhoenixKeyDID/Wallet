@@ -479,8 +479,10 @@ export function LocalWalletPanel({
         w = replaced[0]!;
         // Said every time an entry is replaced, not only on the "Forgot
         // password?" path: a plain Restore of a phrase already in the list
-        // moves that entry to the new password too, and the old one stops
-        // opening it — something the person must hear about.
+        // moves that entry to the new password too — something the person
+        // must hear about. The toast names only the password just set: if the
+        // person typed their old one again, it still opens, so "the old one no
+        // longer opens it" would be false.
         toastInfo("local_restore_replaced");
       } else {
         w = {

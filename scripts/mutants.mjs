@@ -442,6 +442,13 @@ const MUTANTS = [
     marker: "MUT_PWCHANGE_AFTER_LOCK",
   },
   {
+    name: "wallet-safety: a password refusal that lands after a lock shows its error again",
+    file: PANEL,
+    from: "    } catch (e) {\n      if (session.epoch() !== epoch) return;\n      setPwChangeError(refusalKey(e));",
+    to: "    } catch (e) {\n      /* MUT_PWCHANGE_REFUSAL_AFTER_LOCK */\n      setPwChangeError(refusalKey(e));",
+    marker: "MUT_PWCHANGE_REFUSAL_AFTER_LOCK",
+  },
+  {
     name: "wallet-safety: Cancel works while the removal password is being checked",
     file: PANEL,
     from: '<button className="pw-btn pw-btn-small" disabled={busy} onClick={() => resetRemoval()}>',

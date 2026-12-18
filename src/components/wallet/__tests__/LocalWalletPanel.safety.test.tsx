@@ -623,4 +623,29 @@ describe("popup: a lock while the new password is being sealed", () => {
     await screen.findByText(en.popup_settings_wallets);
     expect(screen.queryByText(en.local_change_password_done)).toBeNull();
   });
+
+  it("a late refusal does not bring back the form's error after the next unlock", async () => {
+    await openSettings();
+    const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+    fireEvent.change(field(en.local_change_password_current), { target: { value: "not-the-password" } });
+    fireEvent.change(field(en.local_change_password_new), { target: { value: NEW_PW } });
+    fireEvent.change(field(en.local_change_password_again), { target: { value: NEW_PW } });
+
+    let release!: () => void;
+    ctx.gate = new Promise<void>((r) => (release = r));
+    fireEvent.click(screen.getByRole("button", { name: en.local_change_password_cta }));
+    fireEvent.click(screen.getByRole("button", { name: en.local_lock_cta }));
+    ctx.gate = null;
+    release();
+    // The unlock button reads "Unlock" again only once the refusal has landed.
+    await screen.findByRole("button", { name: en.local_unlock_cta });
+
+    await unlockWith(DAILY_PW);
+    await screen.findByRole("button", { name: en.local_lock_cta });
+    fireEvent.click(screen.getAllByRole("button", { name: en.popup_nav_settings })[0]!);
+    await screen.findByText(en.popup_settings_wallets);
+    // The form's own line is a <p>; toasts from earlier tests sit on <body> as <div>s.
+    expect(screen.queryAllByText(en.vault_bad_password).filter((el) => el.tagName === "P")).toEqual([]);
+    expect(ctx.puts).toEqual([]);
+  });
 });
