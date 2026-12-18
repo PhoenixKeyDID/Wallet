@@ -159,6 +159,9 @@ afterEach(() => {
   cleanup();
   mocks.fetchUtxos.mockReset();
   mocks.submitTx.mockReset();
+  // A test that set it and failed before the vault opened must not hand the
+  // failure to the next test's unlock.
+  mocks.failNextAccount = false;
 });
 
 /** Render a fresh window, unlock it, and return the port it opened to the worker. */
@@ -1207,7 +1210,10 @@ describe("unlock leaves no seed bytes behind", () => {
     mocks.failNextAccount = true;
     const before = ports.length;
     const view = await typeAndUnlock();
-    await view.findByText("account could not be built", undefined, { timeout: 20_000 });
+    // The library's English never reaches the screen: one translated sentence
+    // and a reference the console carries too.
+    await view.findByText(en.cip30_unlock_failed.replace("{{ref}}", "UNLOCK-Error"), undefined, { timeout: 20_000 });
+    expect(view.queryByText(/account could not be built/)).toBeNull();
     expect(mocks.entropies).toHaveLength(1);
     // The vault did open: these were the real seed bytes, not an empty buffer.
     expect(mocks.entropies[0]!.length).toBe(ENTROPY.length);
@@ -1261,8 +1267,9 @@ describe("mainnet: signTx and submitTx are refused while the host has not turned
     const accountsBuilt = mocks.accounts.length;
     const res = await ask(port, "m1", "signTx", [mainnetTx()]);
     expect(res.result).toEqual({ ok: false, error: { code: 2, info: en.mainnet_spending_blocked } });
-    // The person is told why, in the same sentence Send/Staking/Governance use.
-    expect((await view.findByTestId("mainnet-blocked")).textContent).toBe(en.mainnet_spending_blocked);
+    // The site gets the gate's own sentence; the person is told, in the
+    // window's sentence, that it was this website's request that was refused.
+    expect((await view.findByTestId("mainnet-blocked")).textContent).toBe(en.cip30_mainnet_tx_refused);
     // No decide screen, no password prompt, no second unlock, no wallet read, no signer.
     expect(view.queryByText(en.cip30_approve)).toBeNull();
     expect(view.queryByPlaceholderText(en.local_password)).toBeNull();
@@ -1277,7 +1284,7 @@ describe("mainnet: signTx and submitTx are refused while the host has not turned
     const { port, view } = await unlocked();
     const res = await ask(port, "m2", "submitTx", [SIGNED_TX]);
     expect(res.result).toEqual({ ok: false, error: { code: 1, info: en.mainnet_spending_blocked } });
-    expect((await view.findByTestId("mainnet-blocked")).textContent).toBe(en.mainnet_spending_blocked);
+    expect((await view.findByTestId("mainnet-blocked")).textContent).toBe(en.cip30_mainnet_tx_refused);
     expect(view.queryByText(en.cip30_submit_cta)).toBeNull();
     expect(mocks.submitTx).not.toHaveBeenCalled();
   });
@@ -1372,6 +1379,30 @@ describe("the mainnet sentence belongs to the account that was refused", () => {
       await waitFor(() => expect(ports.length).toBe(before + 1), { timeout: 20_000 });
       await waitFor(() => expect(view.container.textContent).toContain(en.cip30_connected));
       expect(view.queryByTestId("mainnet-blocked")).toBeNull();
+    } finally {
+      w.network = 0;
+    }
+  });
+});
+
+describe("a mainnet refusal is told on the screen that is open when it lands", () => {
+  it("shows on a signData screen still waiting, not only after it is dealt with", async () => {
+    const w = mocks.wallets[0] as StoredWallet;
+    w.network = 1;
+    try {
+      const { port, view } = await unlocked();
+      const rewardHex = Buffer.from(
+        bech32.fromWords(bech32.decode((await accountFromEntropy(ENTROPY, 1, 1)).rewardAddress, 1023).words),
+      ).toString("hex");
+      const payload = Buffer.from("hello", "utf8").toString("hex");
+      act(() => port.deliver({ type: "request", id: "d1", origin: ORIGIN, method: "signData", params: [rewardHex, payload] }));
+      await view.findByText(en.cip30_sign_data_cta);
+      const res = await ask(port, "d2", "signTx", [SIGNED_TX]);
+      expect(res.result!.ok).toBe(false);
+      // The signData screen is still the one open, and it carries the sentence.
+      expect(view.getByText(en.cip30_sign_data_cta)).not.toBeNull();
+      expect((await view.findByTestId("mainnet-blocked")).textContent).toBe(en.cip30_mainnet_tx_refused);
+      expect(port.sent.find((m) => m.id === "d1")).toBeUndefined();
     } finally {
       w.network = 0;
     }

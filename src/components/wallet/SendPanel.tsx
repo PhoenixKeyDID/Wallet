@@ -447,7 +447,7 @@ function SendPanelInner({ port, network, changeAddress, uncertainHash, onUncerta
  * Sending on mainnet is off unless the host turned it on (mainnetGate.ts).
  *
  * The gate sits outside the panel rather than inside it, so a blocked screen
- * mounts none of the panel's hooks: the input query never run, and the
+ * mounts none of the panel's hooks: the input query never runs, and the
  * wallet is asked for nothing at all.
  */
 export function SendPanel({ port, network, changeAddress, uncertainHash, onUncertain }: SendPanelProps) {

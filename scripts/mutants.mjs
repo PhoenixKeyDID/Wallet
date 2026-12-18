@@ -187,6 +187,8 @@ const TESTS = [
   // The mainnet switch: its literal-true rule, and the three screens it blocks.
   "src/lib/cardano/__tests__/mainnetGate.test.ts",
   "src/components/wallet/__tests__/MainnetGate.panels.test.tsx",
+  // #101: the CIP-30 signer's own mainnet refusal lives in this file.
+  "src/lib/cardano/__tests__/connect-guard.test.ts",
 ];
 
 /**
@@ -757,9 +759,12 @@ const MUTANTS = [
   // Pinned by extensionApprove.test.tsx ("unlock leaves no seed bytes behind").
   {
     name: "approve-wipe: the opened seed bytes are wiped only when the account builds",
-    file: APPROVE,
-    from: "      setAccount(acct);\n      setPw(\"\");\n    } catch (e) {\n      const key = (e as { key?: string })?.key;\n      setErr(key ? t(key, { defaultValue: key }) : e instanceof Error ? e.message : String(e));\n    } finally {\n      entropy?.fill(0);\n",
-    to: "      entropy.fill(0); /* MUT_APPROVE_WIPE_ON_SUCCESS_ONLY */\n      setAccount(acct);\n      setPw(\"\");\n    } catch (e) {\n      const key = (e as { key?: string })?.key;\n      setErr(key ? t(key, { defaultValue: key }) : e instanceof Error ? e.message : String(e));\n    } finally {\n",
+    // Two short anchors rather than one spanning the `catch`: rewording the
+    // catch must not take this mutant down with it.
+    edits: [
+      { file: APPROVE, from: "      setAccount(acct);\n      setPw(\"\");", to: "      entropy.fill(0); /* MUT_APPROVE_WIPE_ON_SUCCESS_ONLY */\n      setAccount(acct);\n      setPw(\"\");" },
+      { file: APPROVE, from: "    } finally {\n      entropy?.fill(0);\n", to: "    } finally {\n" },
+    ],
     marker: "MUT_APPROVE_WIPE_ON_SUCCESS_ONLY",
   },
   {
@@ -2474,8 +2479,8 @@ const MUTANTS = [
   {
     name: "the worker accepts any sender URL that merely starts with approve.html",
     file: WORKER,
-    from: "return url === page || url.startsWith(`${page}?`) || url.startsWith(`${page}#`);",
-    to: "return url.startsWith(page) /* MUT_WORKER_PREFIX */;",
+    from: "return url === full || url.startsWith(`${full}?`) || url.startsWith(`${full}#`);",
+    to: "return url.startsWith(full) /* MUT_WORKER_PREFIX */;",
     marker: "MUT_WORKER_PREFIX",
   },
   // ── Review round three: the collateral cap on the signing path, the stake
@@ -4207,6 +4212,20 @@ const MUTANTS = [
     marker: "MUT_MAINNET_GATE_MOUNTS_GOV",
   },
   {
+    name: "mainnet-gate: the local signer signs on mainnet with the switch off",
+    file: "src/lib/keystore/signer.ts",
+    from: "  if (mainnetSpendingBlocked(account.network)) {",
+    to: "  if (false && mainnetSpendingBlocked(account.network)) { /* MUT_MAINNET_GATE_SIGNER_LOCAL */",
+    marker: "MUT_MAINNET_GATE_SIGNER_LOCAL",
+  },
+  {
+    name: "mainnet-gate: the CIP-30 signer asks the wallet on mainnet with the switch off",
+    file: TX,
+    from: '  if (expectedNetworkId === 1 && mainnetSpendingBlocked(1)) throw new Error("mainnet_spending_blocked");',
+    to: '  if (false && expectedNetworkId === 1 && mainnetSpendingBlocked(1)) throw new Error("mainnet_spending_blocked"); /* MUT_MAINNET_GATE_SIGNER_CIP30 */',
+    marker: "MUT_MAINNET_GATE_SIGNER_CIP30",
+  },
+  {
     name: "mainnet-gate: the dApp window signs and submits on mainnet with the switch off",
     file: APPROVE,
     from: '      if ((req.method === "signTx" || req.method === "submitTx") && mainnetSpendingBlocked(acct.network)) {',
@@ -4233,6 +4252,20 @@ const MUTANTS = [
     from: '      if (req.method === "signTx" || req.method === "submitTx" || req.method === "signData") {\n        setMainnetRefused(false);',
     to: '      if (true) { /* MUT_MAINNET_GATE_APPROVE_READ_WIPES */\n        setMainnetRefused(false);',
     marker: "MUT_MAINNET_GATE_APPROVE_READ_WIPES",
+  },
+  {
+    name: "mainnet-gate: the dApp window keeps a mainnet refusal off the decide screen",
+    file: APPROVE,
+    from: "        <UnknownSend />\n        <MainnetRefused />",
+    to: "        <UnknownSend />\n        {/* MUT_MAINNET_GATE_APPROVE_DECIDE_SILENT */}",
+    marker: "MUT_MAINNET_GATE_APPROVE_DECIDE_SILENT",
+  },
+  {
+    name: "approve-unlock: a library's raw English reaches the screen",
+    file: APPROVE,
+    from: '  return t("cip30_unlock_failed", { ref });',
+    to: "  return e instanceof Error ? e.message : String(e); /* MUT_APPROVE_UNLOCK_RAW */",
+    marker: "MUT_APPROVE_UNLOCK_RAW",
   },
 
 ];

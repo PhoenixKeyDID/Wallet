@@ -251,3 +251,65 @@ for (const name of Object.keys(screens)) {
     });
   });
 }
+
+/**
+ * A vote delegation sent while the switch was on, still in flight when the
+ * host turns the switch off.
+ *
+ * The blocked screen mounts none of the Staking panel, so the panel's own
+ * "has it landed?" read does not run while it is blocked. What must hold: the
+ * record is neither ended nor reported as landed while blocked (the panel
+ * cannot know), and once the switch is on again the same record is picked up
+ * and ends on the first read that shows the choice.
+ */
+describe("Staking: an in-flight vote delegation across the switch going off and on", () => {
+  const DREP = "drep1inflighttarget";
+  const sent = {
+    account: ACCOUNT,
+    network: 1 as PhoenixNetwork,
+    sentAt: Date.now() - 60_000,
+    txHash: "cd".repeat(32),
+    drepBefore: null,
+    target: DREP,
+  };
+  const staking = (port: WalletPort, onLanded: () => void) => (
+    <StakingPanel
+      port={port}
+      network={1}
+      changeAddress={CHANGE_HEX}
+      {...lock}
+      sentDelegation={null}
+      onDelegationSent={() => {}}
+      onDelegationSettled={() => {}}
+      sentWithdrawal={null}
+      onWithdrawalSent={() => {}}
+      onWithdrawalSettled={() => {}}
+      sentVoteDelegation={sent}
+      onVoteDelegationSent={() => {}}
+      onVoteDelegationLanded={onLanded}
+    />
+  );
+
+  it("is left alone while blocked, and ends once the screen is back and the chain shows it", async () => {
+    m.getStakeAccountState.mockResolvedValue({
+      registered: true,
+      delegatedPoolId: "pool1testpoolxyz9",
+      rewardsAvailable: BigInt(0),
+      delegatedDRep: DREP,
+    });
+    const onLanded = vi.fn();
+
+    // Switch off: the sentence, no read, and the record is not touched.
+    const blocked = render(wrap(staking(makePort(), onLanded)));
+    expect(await screen.findByTestId("mainnet-blocked")).toBeTruthy();
+    await settle();
+    expect(m.getStakeAccountState).not.toHaveBeenCalled();
+    expect(onLanded).not.toHaveBeenCalled();
+    blocked.unmount();
+
+    // Switch on again: the same record is read against the chain and ends.
+    setMainnetSpending(true);
+    render(wrap(staking(makePort(), onLanded)));
+    await waitFor(() => expect(onLanded).toHaveBeenCalledWith(sent.txHash));
+  });
+});

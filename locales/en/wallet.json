@@ -601,5 +601,7 @@
   "popup_net_preview": "Preview",
   "popup_wallet_menu": "Wallet and account",
   "mainnet_spending_blocked": "Sending, staking and governance are not turned on for Cardano mainnet in this wallet yet. Nothing was signed and nothing was sent. You can still see your balance, receive and read your history here, or use these features on a test network (Preprod or Preview).",
-  "local_restore_replaced": "This recovery phrase was already in your list. That entry (each copy, if there was more than one) now opens with the new password; the old password no longer opens it."
+  "local_restore_replaced": "This recovery phrase was already in your list. That entry (each copy, if there was more than one) now opens with the new password; the old password no longer opens it.",
+  "cip30_mainnet_tx_refused": "This website asked the wallet to sign or send a transaction on Cardano mainnet, and the wallet refused: sending is not turned on for mainnet in this wallet yet. Nothing was signed and nothing was sent. The website was told at once.",
+  "cip30_unlock_failed": "The wallet could not be opened. Close this window and try again. Reference: {{ref}}"
 }

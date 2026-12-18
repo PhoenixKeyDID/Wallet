@@ -49,6 +49,7 @@ import {
 import { witnessesFor, signAndSubmitLocal, LocalSignError } from "../signer";
 import { buildMultiSend, buildSendOutputs } from "../../cardano/send";
 import { SubmitUncertainError } from "../../cardano/tx";
+import { setMainnetSpending } from "../../cardano/mainnetGate";
 import { SubmitRejectedError } from "../../cardano/submitError";
 import { baseAddress, type PhoenixNetwork } from "../../cardano/address";
 
@@ -428,6 +429,30 @@ describe("local signing", () => {
     await expect(signAndSubmitLocal(built, account, 1, async () => "x")).rejects.toThrow(
       "sign_network_mismatch",
     );
+  });
+
+  /**
+   * The host's mainnet switch holds at the signer, not only on the three
+   * screens: a host that assembles its own screen from the exported builders
+   * and this function must not reach the node on mainnet with the switch off.
+   */
+  it("refuses to sign on mainnet while the host has not turned mainnet spending on", async () => {
+    const { account, built } = await walletWithFunds();
+    const mainnet = { ...account, network: 1 as PhoenixNetwork };
+    let submits = 0;
+    const submit = async () => {
+      submits++;
+      return "ff".repeat(32);
+    };
+    await expect(signAndSubmitLocal(built, mainnet, 1, submit)).rejects.toThrow("mainnet_spending_blocked");
+    expect(submits).toBe(0);
+    setMainnetSpending(true);
+    try {
+      await expect(signAndSubmitLocal(built, mainnet, 1, submit)).resolves.toBe("ff".repeat(32));
+      expect(submits).toBe(1);
+    } finally {
+      setMainnetSpending(false);
+    }
   });
 
   it("submits the signed bytes, which are longer than the unsigned ones", async () => {

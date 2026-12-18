@@ -156,7 +156,11 @@ setMainnetSpending(true);   // only a literal `true` turns it on
 
 Nothing else turns it on — no build variable, no stored setting, no prop. A
 string such as `"true"` read from an environment variable leaves it off.
-Preprod and Preview are never blocked.
+Preprod and Preview are never blocked. The switch is also enforced where the
+transaction is signed: `signAndSubmit` on either port (`signAndSubmitLocal`,
+`signAndSubmitCip30`) refuses mainnet with `mainnet_spending_blocked` while it
+is off, so a host that builds its own screen from the exported builders is held
+to the same rule.
 
 **Where the chain is read from.** By default, Koios — which a **browser cannot
 use**: measured 2026-09-08, all three Koios hosts answer the preflight with
@@ -269,7 +273,7 @@ session at all — they never touch the Phoenix backend.
 
 ```bash
 bun install
-bun run test          # 2105 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
+bun run test          # 2146 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
 bun run typecheck
 bun run check:locales # 4 languages × 2 namespaces must stay in step
 bun run check:i18n-keys # every key the code asks for has a string — locale parity cannot see a key missing from all four
@@ -393,9 +397,10 @@ salt and ciphertext.
   needs its fee re-confirmed on preprod before mainnet use. **Blocked on mainnet
   by default, the same way as Send** — delegation, reward withdrawal, Abstain and
   every governance action — until the host calls `setMainnetSpending(true)`.
-  Balances, receiving and history are not affected. The switch does not cover
-  the extension's CIP-30 `signTx` for a connected site, which has its own
-  approval screen.
+  Balances, receiving and history are not affected. The extension's CIP-30
+  window refuses a connected site's `signTx` and `submitTx` on mainnet the same
+  way; nothing in the extension turns the switch on. `signData` is not blocked
+  (spec §5.8 says why).
 - **Shipped** — Transaction history — every transaction that touched the wallet, with the
   amount told from **your** side rather than the chain's. Change coming back to
   you is not counted as money paid out, a staking withdrawal is counted as the

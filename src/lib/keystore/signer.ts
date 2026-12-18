@@ -25,6 +25,7 @@ import type { BuiltTx } from "../cardano/tx";
 import { SubmitUncertainError } from "../cardano/tx";
 import { isDefiniteRejection } from "../cardano/submitError";
 import type { Account } from "./derive";
+import { mainnetSpendingBlocked } from "../cardano/mainnetGate";
 
 export class LocalSignError extends Error {
   constructor(
@@ -80,6 +81,13 @@ export async function signAndSubmitLocal(
       "sign_network_mismatch",
       `account=${account.network} expected=${expectedNetwork}`,
     );
+  }
+  // The host's mainnet switch, enforced where the keys are used and not only
+  // on the three screens. A host that builds its own screen from the exported
+  // builders plus this function would otherwise sign on mainnet with the
+  // switch off. After the network check, so a mismatch is still named as one.
+  if (mainnetSpendingBlocked(account.network)) {
+    throw new LocalSignError("mainnet_spending_blocked");
   }
 
   for (const w of witnessesFor(built, account)) built.transaction.addWitness(w);

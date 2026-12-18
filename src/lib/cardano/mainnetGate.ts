@@ -16,6 +16,10 @@
  * render rather than at once. Nothing else turns it on: no build variable, no
  * stored setting, no argument a page can pass.
  *
+ * The two signing chokepoints read it as well (`signAndSubmitLocal`,
+ * `signAndSubmitCip30`), so a host that assembles its own screen from the
+ * exported builders cannot sign on mainnet with the switch off either.
+ *
  * Only a literal `true` turns it on. A host written in plain JavaScript that
  * passes the string "false" from an environment variable gets the default,
  * not a truthy accident.

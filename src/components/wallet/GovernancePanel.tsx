@@ -323,7 +323,6 @@ function GovernancePanelInner({
     mono: true,
   });
 
-
   // ── Review panel (shared) ────────────────────────────────────────────────────
   if (pending) {
     const netLabel = network === 1 ? t("net_mainnet") : network === 2 ? t("net_preview") : t("net_preprod");
