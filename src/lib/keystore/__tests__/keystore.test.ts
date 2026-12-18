@@ -316,6 +316,17 @@ describe("vault", () => {
     );
   });
 
+  it("still opens after its label is swapped, so a restore can rename it without re-sealing", async () => {
+    // The restore screen keeps each saved copy's own name by replacing the
+    // label on the new vault. That is only safe while the label stays outside
+    // the sealed data: if it ever joins the AAD, this test breaks first.
+    const vault = await sealVault(entropy, PASSWORD, { kdf: FAST_KDF, label: "Ví chính" });
+    const renamed: Vault = { ...vault, label: "Ví tiết kiệm" };
+    expect(Buffer.from(await openVault(renamed, PASSWORD)).toString("hex")).toBe(
+      VECTORS[0].entropyHex,
+    );
+  });
+
   it("rejects a file that is not a vault, without a stack trace at the user", async () => {
     expect(() => vaultFromJson("not json")).toThrow("vault_not_json");
     expect(() => vaultFromJson('{"v":1}')).toThrow("vault_malformed");
