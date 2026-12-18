@@ -1295,12 +1295,114 @@ describe("check:package > icon paths that Chrome cannot load from the package", 
     stage({ manifest: m });
     const { code, out } = runGate();
     expect(code).toBe(1);
-    expect(out).toMatch(/which points outside the package/);
+    expect(out).toMatch(/which starts at the root of the disk/);
+  });
+
+  it("refuses a leading slash with the reason it has, not as a path outside the package", () => {
+    const m = BASE_MANIFEST();
+    m.icons = { ...m.icons, "16": "/icon16.png" };
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toContain('manifest names "/icon16.png", which starts at the root of the disk');
+    expect(out).not.toContain("points outside the package");
+  });
+
+  it('refuses "." — the package itself, not a file', () => {
+    const m = BASE_MANIFEST();
+    m.icons = { ...m.icons, "16": "." };
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toContain('manifest names ".", which is the package itself, not a file');
+  });
+
+  it('refuses a ".." inside the path even when it lands back in the package', () => {
+    const m = BASE_MANIFEST();
+    m.icons = { ...m.icons, "16": "x/../icon16.png" };
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toContain('manifest names "x/../icon16.png", which climbs through ".."');
+  });
+
+  it("does not read a popup it has refused as outside the package", () => {
+    const outside = `${dir}-outside`;
+    const rel = `../${basename(outside)}/popup.html`;
+    const m = BASE_MANIFEST();
+    m.action.default_popup = rel;
+    stage({ manifest: m });
+    mkdirSync(outside, { recursive: true });
+    try {
+      // A remote script the gate would report, were it to read this file.
+      writeFileSync(join(outside, "popup.html"), '<script src="https://evil.example/x.js"></script>');
+      const { code, out } = runGate();
+      expect(code).toBe(1);
+      expect(out).toContain(`manifest names "${rel}", which points outside the package`);
+      expect(out).not.toContain("evil.example");
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it("still accepts the shipping manifest's icons", () => {
     stage({ manifest: BASE_MANIFEST() });
-    const { out } = runGate();
-    expect(out).not.toMatch(/empty path|points outside the package/);
+    const { code, out } = runGate();
+    expect(out).not.toMatch(/manifest names|empty path/);
+    expect(code).toBe(0);
+  });
+
+  // The build copies icons through `manifestIconFiles`; the gate grades them
+  // with its own copy of the rule. One table, both sides: a path one refuses
+  // and the other lets through is a build that fails late, or not at all.
+  const PATHS: Array<[string, boolean]> = [
+    ["icon16.png", true],
+    ["./icon16.png", true],
+    ["/icon16.png", false],
+    ["../icon16.png", false],
+    ["x/../icon16.png", false],
+    ["..\\icon16.png", false],
+    ["C:/icon16.png", false],
+    [".", false],
+    ["./", false],
+  ];
+  for (const [path, ok] of PATHS) {
+    it(`build and gate agree on "${path}" (${ok ? "accepted" : "refused"})`, () => {
+      const m = BASE_MANIFEST();
+      m.icons = { ...m.icons, "16": path };
+      let buildReason: string | null = null;
+      try {
+        manifestIconFiles(m);
+      } catch (e) {
+        buildReason = (e as Error).message;
+      }
+      stage({ manifest: m });
+      const { out } = runGate();
+      const gateRefused = out.includes(`manifest names "${path}", which`) && !out.includes("which is not in the package");
+      expect(buildReason === null).toBe(ok);
+      expect(gateRefused).toBe(!ok);
+      if (buildReason) {
+        const reason = buildReason.slice(buildReason.indexOf(`names "${path}", `));
+        expect(out).toContain(`manifest ${reason}`);
+      }
+    });
+  }
+
+  it("the build refuses an empty path, as the gate does, instead of copying a directory", () => {
+    const m = BASE_MANIFEST();
+    m.icons = { ...m.icons, "48": "" };
+    expect(() => manifestIconFiles(m)).toThrow('manifest icons["48"] is an empty path');
+  });
+
+  it("the build reads icons: null as no icons, as the gate does", () => {
+    const m = BASE_MANIFEST();
+    (m as { icons: unknown }).icons = null;
+    expect(() => manifestIconFiles(m)).not.toThrow();
+  });
+
+  it("the build refuses icons given as one path, which the gate refuses too", () => {
+    const m = BASE_MANIFEST();
+    (m as { icons: unknown }).icons = "icon16.png";
+    expect(() => manifestIconFiles(m)).toThrow("manifest icons is not a name-to-path map");
   });
 });

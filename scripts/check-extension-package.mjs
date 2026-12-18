@@ -43,7 +43,7 @@
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
-import { dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
+import { dirname, join, posix } from "node:path";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
 /**
@@ -259,6 +259,29 @@ const iconPaths = (value, field = "icons", { allowString = false } = {}) => {
       `to load a manifest shaped this way, and no icon was checked against the package.`,
   );
   return [];
+};
+
+/**
+ * Why a non-empty manifest path cannot name a file inside the package, or
+ * `null` when it can.
+ *
+ * The build reads the same paths to copy the icons, through `iconPathProblem`
+ * in `extension/manifestIcons.ts`; this script is plain Node and cannot import
+ * it, so the rule is kept twice and the test file runs both over one table.
+ * Change one, change the other.
+ */
+const packagePathProblem = (path) => {
+  const p = path.replace(/\\/g, "/");
+  // Chrome happens to strip one leading "/" when it loads a resource, but the
+  // path still reads as the root of the disk to every other tool that sees it.
+  if (p.startsWith("/") || /^[A-Za-z]:/.test(p)) {
+    return "which starts at the root of the disk — write it relative to the package";
+  }
+  const norm = posix.normalize(p);
+  if (norm === ".." || norm.startsWith("../")) return "which points outside the package";
+  if (p.split("/").includes("..")) return 'which climbs through ".." — name the file directly';
+  if (norm === "." || norm === "./") return "which is the package itself, not a file";
+  return null;
 };
 
 // A seam that is on says so, before any verdict.
@@ -493,13 +516,17 @@ const toolbarIcons =
 // missing file is one finding.
 // `popup` is "" only when it was absent, empty or the wrong type, each reported above;
 // every icon path reaching here is non-empty (`iconPaths` reports empty ones).
+// Paths refused here are not opened further down (the popup's HTML is read
+// below): a finding about a file outside the package is not this gate's to make.
+const refusedPaths = new Set();
 for (const rel of new Set([popup, ...iconPaths(manifest.icons), ...toolbarIcons].filter((p) => p !== "" && p !== null))) {
   // A path that leaves the build directory is not "in the package" because a
   // file of that name happens to sit beside it on this machine: the zip that
   // ships holds only what is inside DIST.
-  const inside = relative(DIST, resolve(DIST, rel));
-  if (isAbsolute(rel) || inside === "" || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
-    fail(`manifest names "${rel}", which points outside the package`);
+  const problem = packagePathProblem(rel);
+  if (problem) {
+    fail(`manifest names "${rel}", ${problem}`);
+    refusedPaths.add(rel);
     continue;
   }
   if (!existsSync(join(DIST, rel))) fail(`manifest names "${rel}", which is not in the package`);
@@ -604,7 +631,7 @@ if (!cspReadable) {
     }
   }
 }
-if (popup && existsSync(join(DIST, popup))) {
+if (popup && !refusedPaths.has(popup) && existsSync(join(DIST, popup))) {
   const html = readFileSync(join(DIST, popup), "utf8");
   for (const [, url] of html.matchAll(/(?:src|href)\s*=\s*"([^"]+)"/g)) {
     if (/^(https?:)?\/\//i.test(url) || url.startsWith("/")) {
