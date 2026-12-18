@@ -519,3 +519,108 @@ describe("forgot password: restoring the phrase of a saved wallet", () => {
     expect(ctx.wallets[0]).toMatchObject({ id: "w1", label: "Daily (recovered)" });
   });
 });
+
+describe("restore over saved entries: every copy, each with its own name, and said out loud", () => {
+  const RESTORED_PW = "restored-password-4";
+  let toasts: Array<[string, string]> = [];
+  const g = globalThis as { __phoenixToast?: (kind: string, message: string) => void };
+
+  afterEach(() => {
+    delete g.__phoenixToast;
+    toasts = [];
+  });
+
+  async function restoreDaily(name?: string) {
+    g.__phoenixToast = (kind, message) => {
+      toasts.push([kind, message]);
+    };
+    await renderWithI18n(<LocalWalletPanel layout="popup" />);
+    fireEvent.click(await screen.findByRole("button", { name: en.local_forgot_password }));
+    const phrase = ctx.phraseOf!(Uint8Array.from(Buffer.from(DAILY_SEED, "hex")));
+    fireEvent.change(await screen.findByPlaceholderText(en.local_restore_placeholder), { target: { value: phrase } });
+    fireEvent.click(screen.getByRole("button", { name: en.local_words_next }));
+    if (name) fireEvent.change(await screen.findByLabelText(en.local_wallet_label), { target: { value: name } });
+    fireEvent.change(await screen.findByLabelText(en.local_password), { target: { value: RESTORED_PW } });
+    fireEvent.change(screen.getByLabelText(en.local_password_again), { target: { value: RESTORED_PW } });
+    fireEvent.click(screen.getByRole("button", { name: en.local_save_cta }));
+    await screen.findByRole("button", { name: en.local_lock_cta });
+  }
+
+  it("a phrase saved twice: both entries move to the new password, none is left on the forgotten one", async () => {
+    // Two entries for one phrase — what an earlier version left behind when
+    // the same phrase was restored twice.
+    const copy = { ...wallet("w1b", "Daily copy", "older-password-9", DAILY_SEED), accountIndex: 2 };
+    ctx.wallets = [wallet("w1", "Daily", DAILY_PW, DAILY_SEED), copy];
+    await restoreDaily();
+
+    expect(ctx.puts.map((w) => w.id).sort()).toEqual(["w1", "w1b"]);
+    expect(ctx.wallets).toHaveLength(2);
+    for (const w of ctx.wallets) expect(w.vault.pw).toBe(RESTORED_PW);
+    // The entry being opened starts at account 0; the other keeps its own.
+    expect(ctx.wallets.find((w) => w.id === "w1")!.accountIndex).toBe(0);
+    expect(ctx.wallets.find((w) => w.id === "w1b")!.accountIndex).toBe(2);
+  });
+
+  it("with no name typed, each replaced vault carries its own entry's name", async () => {
+    ctx.wallets = [
+      wallet("w1", "Daily", DAILY_PW, DAILY_SEED),
+      wallet("w1b", "Daily copy", "older-password-9", DAILY_SEED),
+    ];
+    await restoreDaily();
+    const byId = (id: string) => ctx.wallets.find((w) => w.id === id)! as FakeWallet & { vault: { label?: string } };
+    expect(byId("w1")).toMatchObject({ label: "Daily", vault: { label: "Daily" } });
+    expect(byId("w1b")).toMatchObject({ label: "Daily copy", vault: { label: "Daily copy" } });
+  });
+
+  it("a typed name goes into the vault as well as the list", async () => {
+    ctx.wallets = [wallet("w1", "Daily", DAILY_PW, DAILY_SEED)];
+    await restoreDaily("Daily (recovered)");
+    expect(ctx.wallets[0]).toMatchObject({ label: "Daily (recovered)", vault: { label: "Daily (recovered)" } });
+  });
+
+  it("replacing an entry is announced; restoring a new phrase is not", async () => {
+    ctx.wallets = [wallet("w1", "Daily", DAILY_PW, DAILY_SEED)];
+    await restoreDaily();
+    expect(toasts).toContainEqual(["info", "local_restore_replaced"]);
+    expect(en.local_restore_replaced).toBeTruthy();
+
+    cleanup();
+    toasts = [];
+    ctx.puts = [];
+    // The only saved wallet has another first address: not the same entry,
+    // so the restore writes a new one and leaves this one alone.
+    ctx.wallets = [{ ...wallet("w9", "Other", DAILY_PW, SAVINGS_SEED), firstAddress: "addr_test1other" }];
+    await restoreDaily();
+    expect(ctx.puts).toHaveLength(1);
+    expect(ctx.puts[0]!.id).not.toBe("w9");
+    expect(ctx.wallets[0]!.vault.pw).toBe(DAILY_PW);
+    expect(toasts.filter(([, m]) => m === "local_restore_replaced")).toEqual([]);
+  });
+});
+
+describe("popup: a lock while the new password is being sealed", () => {
+  const NEW_PW = "brand-new-password-5";
+
+  it("the late result does not bring back the form's outcome after the next unlock", async () => {
+    await openSettings();
+    const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+    fireEvent.change(field(en.local_change_password_current), { target: { value: DAILY_PW } });
+    fireEvent.change(field(en.local_change_password_new), { target: { value: NEW_PW } });
+    fireEvent.change(field(en.local_change_password_again), { target: { value: NEW_PW } });
+
+    let release!: () => void;
+    ctx.gate = new Promise<void>((r) => (release = r));
+    fireEvent.click(screen.getByRole("button", { name: en.local_change_password_cta }));
+    fireEvent.click(screen.getByRole("button", { name: en.local_lock_cta }));
+    ctx.gate = null;
+    release();
+    // The write itself still lands: the password did change.
+    await waitFor(() => expect(ctx.puts.map((w) => w.id)).toEqual(["w1"]));
+
+    await unlockWith(NEW_PW);
+    await screen.findByRole("button", { name: en.local_lock_cta });
+    fireEvent.click(screen.getAllByRole("button", { name: en.popup_nav_settings })[0]!);
+    await screen.findByText(en.popup_settings_wallets);
+    expect(screen.queryByText(en.local_change_password_done)).toBeNull();
+  });
+});

@@ -600,5 +600,6 @@
   "popup_net_preprod": "Preprod",
   "popup_net_preview": "Preview",
   "popup_wallet_menu": "Wallet and account",
-  "mainnet_spending_blocked": "Sending, staking and governance are not turned on for Cardano mainnet in this wallet yet. Nothing was signed and nothing was sent. You can still see your balance, receive and read your history here, or use these features on a test network (Preprod or Preview)."
+  "mainnet_spending_blocked": "Sending, staking and governance are not turned on for Cardano mainnet in this wallet yet. Nothing was signed and nothing was sent. You can still see your balance, receive and read your history here, or use these features on a test network (Preprod or Preview).",
+  "local_restore_replaced": "This recovery phrase was already in your list. That entry (each copy, if there was more than one) now opens with the new password; the old password no longer opens it."
 }
