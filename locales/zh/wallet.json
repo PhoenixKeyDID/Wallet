@@ -600,5 +600,7 @@
   "popup_net_preprod": "Preprod",
   "popup_net_preview": "Preview",
   "popup_wallet_menu": "钱包和账户",
-  "mainnet_spending_blocked": "此钱包尚未在 Cardano 主网上开启转账、质押和治理功能。没有签署任何内容，也没有发送任何内容。您仍可在此查看余额、收款和浏览历史记录，或在测试网（Preprod 或 Preview）上使用这些功能。"
+  "mainnet_spending_blocked": "此钱包尚未在 Cardano 主网上开启转账、质押和治理功能。没有签署任何内容，也没有发送任何内容。您仍可在此查看余额、收款和浏览历史记录，或在测试网（Preprod 或 Preview）上使用这些功能。",
+  "cip30_mainnet_tx_refused": "此网站请求钱包在 Cardano 主网上签署或发送一笔交易，钱包已拒绝：此钱包尚未在主网上开启转账。没有签署任何内容，也没有发送任何内容。网站已立即收到通知。",
+  "cip30_unlock_failed": "无法打开钱包。请关闭此窗口后重试。参考代码：{{ref}}"
 }

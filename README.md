@@ -269,7 +269,7 @@ session at all — they never touch the Phoenix backend.
 
 ```bash
 bun install
-bun run test          # 2105 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
+bun run test          # 2106 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
 bun run typecheck
 bun run check:locales # 4 languages × 2 namespaces must stay in step
 bun run check:i18n-keys # every key the code asks for has a string — locale parity cannot see a key missing from all four
@@ -393,9 +393,10 @@ salt and ciphertext.
   needs its fee re-confirmed on preprod before mainnet use. **Blocked on mainnet
   by default, the same way as Send** — delegation, reward withdrawal, Abstain and
   every governance action — until the host calls `setMainnetSpending(true)`.
-  Balances, receiving and history are not affected. The switch does not cover
-  the extension's CIP-30 `signTx` for a connected site, which has its own
-  approval screen.
+  Balances, receiving and history are not affected. The extension's CIP-30
+  window refuses a connected site's `signTx` and `submitTx` on mainnet the same
+  way; nothing in the extension turns the switch on. `signData` is not blocked
+  (spec §5.8 says why).
 - **Shipped** — Transaction history — every transaction that touched the wallet, with the
   amount told from **your** side rather than the chain's. Change coming back to
   you is not counted as money paid out, a staking withdrawal is counted as the
