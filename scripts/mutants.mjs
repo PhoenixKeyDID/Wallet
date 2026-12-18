@@ -2449,8 +2449,8 @@ const MUTANTS = [
   {
     name: "the worker accepts any sender URL that merely starts with approve.html",
     file: WORKER,
-    from: "return url === page || url.startsWith(`${page}?`) || url.startsWith(`${page}#`);",
-    to: "return url.startsWith(page) /* MUT_WORKER_PREFIX */;",
+    from: "return url === full || url.startsWith(`${full}?`) || url.startsWith(`${full}#`);",
+    to: "return url.startsWith(full) /* MUT_WORKER_PREFIX */;",
     marker: "MUT_WORKER_PREFIX",
   },
   // ── Review round three: the collateral cap on the signing path, the stake
