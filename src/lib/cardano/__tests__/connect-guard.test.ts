@@ -266,7 +266,7 @@ describe("signAndSubmitCip30 — the guard sits before the signature", () => {
     expect(api.submitTx).not.toHaveBeenCalled();
   });
 
-  it("asks a mainnet wallet for nothing while the host has not turned mainnet spending on", async () => {
+  it("asks a mainnet wallet to sign nothing while the host has not turned mainnet spending on", async () => {
     const api = fullApi({ getNetworkId: vi.fn().mockResolvedValue(1) });
     await expect(signAndSubmitCip30(api, built, 1)).rejects.toThrow("mainnet_spending_blocked");
     expect(api.signTx).not.toHaveBeenCalled();

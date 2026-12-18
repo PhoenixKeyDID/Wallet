@@ -219,8 +219,10 @@ export async function signAndSubmitCip30(
 ): Promise<string> {
   await assertSameNetwork(api, expectedNetworkId);
   // The host's mainnet switch (mainnetGate.ts), enforced at the chokepoint and
-  // not only on the three screens: CIP-30 id 1 is mainnet, and the wallet is
-  // asked for nothing while spending there is off.
+  // not only on the three screens. CIP-30 network id 1 and the wallet's own
+  // network number 1 both mean mainnet, which is why the CIP-30 id is passed
+  // straight in; if either numbering ever changes, this line must change with
+  // it. The wallet has only been asked for its network id so far, never to sign.
   if (expectedNetworkId === 1 && mainnetSpendingBlocked(1)) throw new Error("mainnet_spending_blocked");
   const witnessSetHex = await api.signTx(built.unsignedCbor, true);
   const witnesses = decodeVkeyWitnesses(witnessSetHex);
