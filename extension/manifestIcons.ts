@@ -55,7 +55,10 @@ export function manifestIconFiles(manifest: unknown): string[] {
  * sentence for sentence.
  */
 export function iconPathProblem(path: string): string | null {
-  const p = path.replace(/\\/g, "/");
+  // Chrome reads "/" as the only separator; "icons\\a.png" would be copied as a
+  // flat file with a backslash in its name, so the spelling is refused instead.
+  if (path.includes("\\")) return 'which uses "\\" — separate folders with "/"';
+  const p = path;
   // Chrome happens to strip one leading "/" when it loads a resource, but the
   // path still reads as the root of the disk to every other tool that sees it.
   if (p.startsWith("/") || /^[A-Za-z]:/.test(p)) {

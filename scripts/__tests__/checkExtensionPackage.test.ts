@@ -1370,6 +1370,16 @@ describe("check:package > icon paths that Chrome cannot load from the package", 
         rmSync(outside, { recursive: true, force: true });
       }
     });
+
+    it(`refuses a ${field} path that names a directory in the package`, () => {
+      const m = BASE_MANIFEST();
+      set(m, "somedir");
+      stage({ manifest: m });
+      mkdirSync(join(dir, "somedir"), { recursive: true });
+      const { code, out } = runGate();
+      expect(code).toBe(1);
+      expect(out).toContain(`${field} names "somedir", which is a directory in the package, not a file`);
+    });
   }
 
   it("still accepts the shipping manifest's icons", () => {
@@ -1395,7 +1405,7 @@ describe("check:package > icon paths that Chrome cannot load from the package", 
     [".", false],
     ["./", false],
     ["icons/icon16.png", true],
-    ["icons\\icon16.png", true],
+    ["icons\\icon16.png", false],
   ];
   for (const [path, ok] of PATHS) {
     it(`build and gate agree on "${path}" (${ok ? "accepted" : "refused"})`, () => {
