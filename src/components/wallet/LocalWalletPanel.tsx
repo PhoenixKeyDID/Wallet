@@ -21,7 +21,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { toastApiError } from "@/lib/toast";
+import { toastApiError, toastInfo } from "@/lib/toast";
 import { CopyBtn } from "@/components/CopyBtn";
 import { SeedPhraseStep } from "./SeedPhraseStep";
 import { TestnetBadge } from "./TestnetBadge";
@@ -448,22 +448,54 @@ export function LocalWalletPanel({
       // changes, and the forgotten one stops opening it. A duplicate would
       // leave the old vault behind with no way to remove it, since removal asks
       // for the very password that was forgotten.
+      //
+      // EVERY matching entry, not the first: an earlier version always added a
+      // new entry, so a phrase restored twice is in the list twice, and moving
+      // only one left the other locked under the forgotten password — and not
+      // removable, for the same reason.
       const restoring = step === "password" && !!restoreText;
-      const existing = restoring
-        ? (await store.list()).find((s) => s.firstAddress === firstAddress && s.network === network)
-        : undefined;
-      const w: StoredWallet = existing
-        ? { ...existing, label: label.trim() || existing.label, vault, accountIndex: 0 }
-        : {
-            id: newWalletId(),
-            label: label.trim() || t("local_default_label"),
-            vault,
-            firstAddress,
-            network,
-            createdAt: new Date().toISOString(),
-            accountIndex: 0,
+      const matches = restoring
+        ? (await store.list()).filter((s) => s.firstAddress === firstAddress && s.network === network)
+        : [];
+      const typed = label.trim();
+      let w: StoredWallet;
+      if (matches.length > 0) {
+        // The vault's label sits outside the sealed bytes (it is not in the
+        // AAD), so each entry gets its own name in its own copy without a
+        // second Argon2 run. Without this the exported JSON of a replaced
+        // entry came out nameless while the list still showed the name.
+        const replaced = matches.map((e, i): StoredWallet => {
+          const name = typed || e.label;
+          const { label: _sealedLabel, ...bare } = vault;
+          return {
+            ...e,
+            label: name,
+            vault: name ? { ...bare, label: name } : bare,
+            // The entry being opened starts at account 0; the others keep theirs.
+            accountIndex: i === 0 ? 0 : e.accountIndex,
           };
-      await store.put(w);
+        });
+        for (const r of replaced) await store.put(r);
+        w = replaced[0]!;
+        // Said every time an entry is replaced, not only on the "Forgot
+        // password?" path: a plain Restore of a phrase already in the list
+        // moves that entry to the new password too — something the person
+        // must hear about. The toast names only the password just set: if the
+        // person typed their old one again, it still opens, so "the old one no
+        // longer opens it" would be false.
+        toastInfo("local_restore_replaced");
+      } else {
+        w = {
+          id: newWalletId(),
+          label: typed || t("local_default_label"),
+          vault,
+          firstAddress,
+          network,
+          createdAt: new Date().toISOString(),
+          accountIndex: 0,
+        };
+        await store.put(w);
+      }
       await refresh();
 
       // Straight into the open wallet — the user just proved they hold it.
@@ -728,16 +760,24 @@ export function LocalWalletPanel({
     setBusy(true);
     setPwChangeError(null);
     setPwChanged(false);
+    // Locking clears this form. A lock that lands while the vault is being
+    // re-sealed must not be undone by the result arriving afterwards: the
+    // password did change (the write below still happens, and saying so would
+    // be true), but "lock clears the form" is the promise, and the next unlock
+    // found the old "password changed" line still there.
+    const epoch = session.epoch();
     try {
       const w = await store.get(activeId);
       if (!w) throw new Error("local_wallet_missing");
       const vault = await changeVaultPassword(w.vault, oldPw, newPw);
       await store.put({ ...w, vault });
+      if (session.epoch() !== epoch) return;
       setOldPw("");
       setNewPw("");
       setNewPw2("");
       setPwChanged(true);
     } catch (e) {
+      if (session.epoch() !== epoch) return;
       setPwChangeError(refusalKey(e));
     } finally {
       setBusy(false);
