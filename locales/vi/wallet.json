@@ -600,5 +600,7 @@
   "popup_net_preprod": "Preprod",
   "popup_net_preview": "Preview",
   "popup_wallet_menu": "Ví và tài khoản",
-  "mainnet_spending_blocked": "Ví này chưa bật gửi tiền, staking và quản trị trên mạng chính Cardano (mainnet). Chưa có gì được ký hay được gửi. Bạn vẫn xem số dư, nhận tiền và xem lịch sử ở đây, hoặc dùng các tính năng này trên mạng thử (Preprod hoặc Preview)."
+  "mainnet_spending_blocked": "Ví này chưa bật gửi tiền, staking và quản trị trên mạng chính Cardano (mainnet). Chưa có gì được ký hay được gửi. Bạn vẫn xem số dư, nhận tiền và xem lịch sử ở đây, hoặc dùng các tính năng này trên mạng thử (Preprod hoặc Preview).",
+  "cip30_mainnet_tx_refused": "Trang web này yêu cầu ví ký hoặc gửi một giao dịch trên mạng chính Cardano (mainnet), và ví đã từ chối: ví này chưa bật gửi tiền trên mainnet. Chưa có gì được ký hay được gửi. Trang web đã được báo ngay.",
+  "cip30_unlock_failed": "Không mở được ví. Hãy đóng cửa sổ này rồi thử lại. Mã tham chiếu: {{ref}}"
 }
