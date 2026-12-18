@@ -285,6 +285,19 @@ const packagePathProblem = (path) => {
   return null;
 };
 
+/**
+ * One file a manifest field names — a content script, a web-accessible
+ * resource, the service worker — must be a file inside the package. Same
+ * path rule as the icons and the popup: a file of that name sitting beside the
+ * build directory is not in the zip that ships.
+ */
+const packageFileAt = (field, rel) => {
+  const problem = packagePathProblem(rel);
+  if (problem) return fail(`${field} names "${rel}", ${problem}`);
+  if (!existsSync(join(DIST, rel))) return fail(`${field} names "${rel}", which is not in the package`);
+  if (!statSync(join(DIST, rel)).isFile()) fail(`${field} names "${rel}", which is a directory in the package, not a file`);
+};
+
 // A seam that is on says so, before any verdict.
 //
 // The risk here is not somebody reaching for the variable on purpose — that
@@ -724,9 +737,7 @@ for (const cs of contentScripts) {
   if (cs.run_at !== "document_start") {
     fail(`content_scripts must run at document_start so the provider exists before page scripts look for it`);
   }
-  for (const f of stringsIn(cs.js, "content_scripts[].js")) {
-    if (!existsSync(join(DIST, f))) fail(`content_scripts names "${f}", which is not in the package`);
-  }
+  for (const f of stringsIn(cs.js, "content_scripts[].js")) packageFileAt("content_scripts", f);
 }
 
 for (const war of objectsIn(manifest.web_accessible_resources, "web_accessible_resources")) {
@@ -736,7 +747,7 @@ for (const war of objectsIn(manifest.web_accessible_resources, "web_accessible_r
     }
   }
   for (const r of stringsIn(war.resources, "web_accessible_resources[].resources")) {
-    if (!existsSync(join(DIST, r))) fail(`web_accessible_resources names "${r}", which is not in the package`);
+    packageFileAt("web_accessible_resources", r);
     // Anything reachable from a page is reachable by every page. Exposing a
     // wallet page here would put the unlock screen inside a site's frame.
     if (r !== "inpage.js") {
@@ -805,7 +816,7 @@ if (cip30Typed && cip30Carrying.length !== 0 && cip30Carrying.length !== CIP30_K
       `with this set the page-world provider never answers and the extension still installs`,
   );
 }
-if (sw && !existsSync(join(DIST, sw))) fail(`background names "${sw}", which is not in the package`);
+if (sw) packageFileAt("background", sw);
 
 /**
  * 5 — nothing that runs inside a website carries a key.

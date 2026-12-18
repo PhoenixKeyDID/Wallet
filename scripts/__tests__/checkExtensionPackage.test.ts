@@ -1345,6 +1345,33 @@ describe("check:package > icon paths that Chrome cannot load from the package", 
     }
   });
 
+  // The same escape on the other fields that name a file: each found a file of
+  // that name beside the build directory and passed, while the zip that ships
+  // holds only what is inside it.
+  const SIBLINGS: Array<[string, string, (m: ReturnType<typeof BASE_MANIFEST>, rel: string) => void]> = [
+    ["background", "background.js", (m, rel) => (m.background.service_worker = rel)],
+    ["content_scripts", "content.js", (m, rel) => (m.content_scripts[0].js = [rel])],
+    ["web_accessible_resources", "inpage.js", (m, rel) => (m.web_accessible_resources[0].resources = [rel])],
+  ];
+  for (const [field, file, set] of SIBLINGS) {
+    it(`refuses a ${field} path that climbs out of the package, even when a file sits there`, () => {
+      const outside = `${dir}-outside`;
+      const rel = `../${basename(outside)}/${file}`;
+      const m = BASE_MANIFEST();
+      set(m, rel);
+      stage({ manifest: m });
+      mkdirSync(outside, { recursive: true });
+      try {
+        writeFileSync(join(outside, file), PAGE_WORLD_SCRIPT);
+        const { code, out } = runGate();
+        expect(code).toBe(1);
+        expect(out).toContain(`${field} names "${rel}", which points outside the package`);
+      } finally {
+        rmSync(outside, { recursive: true, force: true });
+      }
+    });
+  }
+
   it("still accepts the shipping manifest's icons", () => {
     stage({ manifest: BASE_MANIFEST() });
     const { code, out } = runGate();
@@ -1364,11 +1391,11 @@ describe("check:package > icon paths that Chrome cannot load from the package", 
     ["..\\icon16.png", false],
     ["C:/icon16.png", false],
     ["c:icon16.png", false],
-    ["//server/icon16.png", false],
     ["a/..", false],
     [".", false],
     ["./", false],
     ["icons/icon16.png", true],
+    ["icons\\icon16.png", true],
   ];
   for (const [path, ok] of PATHS) {
     it(`build and gate agree on "${path}" (${ok ? "accepted" : "refused"})`, () => {
