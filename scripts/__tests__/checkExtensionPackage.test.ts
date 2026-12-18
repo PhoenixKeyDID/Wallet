@@ -24,9 +24,10 @@ import {
   utimesSync,
   statSync,
 } from "node:fs";
-import { join, resolve, dirname } from "node:path";
+import { join, resolve, dirname, basename } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { copyManifestIcons, manifestIconFiles } from "../../extension/manifestIcons";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const GATE = join(REPO, "scripts", "check-extension-package.mjs");
@@ -111,8 +112,9 @@ beforeEach(() => {
     writeFileSync(join(dir, f), PAGE_WORLD_SCRIPT);
   }
   writeFileSync(join(dir, ".page-world-modules.json"), JSON.stringify(PAGE_WORLD_MODULES()) + "\n");
-  // Every size the real manifest names, so the fixture fails only on what a test changes.
-  for (const icon of ["icon16.png", "icon32.png", "icon48.png", "icon128.png"]) {
+  // Every icon the real manifest names, read from it, so the fixture fails only
+  // on what a test changes and a new size needs no edit here.
+  for (const icon of manifestIconFiles(BASE_MANIFEST())) {
     cpSync(join(REPO, "extension", icon), join(dir, icon));
   }
 });
@@ -1228,5 +1230,286 @@ describe("check:package > page-world files run as classic scripts", () => {
     const { code, out } = runGate();
     expect(code).toBe(1);
     expect(out).toMatch(/content\.js is \d+ bytes, past the 32768 allowed/);
+  });
+});
+
+/**
+ * An icon path is a finding when it is empty or leaves the package.
+ *
+ * Both used to print `Extension package OK`. An empty string was dropped by a
+ * `.filter(Boolean)` before the existence check ever saw it, and `../x.png`
+ * was checked with `join(DIST, rel)`, which happily resolves to a file beside
+ * the build directory that the zip will never contain.
+ */
+describe("check:package > icon paths that Chrome cannot load from the package", () => {
+  it("refuses an empty toolbar icon given as a single path", () => {
+    const m = BASE_MANIFEST();
+    m.action.default_icon = "";
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toContain("manifest action.default_icon is an empty path");
+  });
+
+  it("refuses an empty entry inside the toolbar icon map", () => {
+    const m = BASE_MANIFEST();
+    m.action.default_icon = { ...m.action.default_icon, "16": "" };
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toContain('manifest action.default_icon["16"] is an empty path');
+  });
+
+  it("refuses an empty entry inside icons", () => {
+    const m = BASE_MANIFEST();
+    m.icons = { ...m.icons, "48": "" };
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toContain('manifest icons["48"] is an empty path');
+  });
+
+  it("refuses an icon path that climbs out of the package, even when a file sits there", () => {
+    // A sibling of the staged build directory, unique to this run.
+    const outside = `${dir}-outside`;
+    const rel = `../${basename(outside)}/icon16.png`;
+    const m = BASE_MANIFEST();
+    m.icons = { ...m.icons, "16": rel };
+    stage({ manifest: m });
+    // The file the path names exists on this machine, beside the build
+    // directory: the old check found it and passed.
+    mkdirSync(outside, { recursive: true });
+    try {
+      writeFileSync(join(outside, "icon16.png"), "png");
+      const { code, out } = runGate();
+      expect(code).toBe(1);
+      expect(out).toContain(`manifest names "${rel}", which points outside the package`);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses an absolute icon path", () => {
+    const m = BASE_MANIFEST();
+    m.icons = { ...m.icons, "16": join(REPO, "extension", "icon16.png") };
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toMatch(/which starts at the root of the disk/);
+  });
+
+  it("refuses a leading slash with the reason it has, not as a path outside the package", () => {
+    const m = BASE_MANIFEST();
+    m.icons = { ...m.icons, "16": "/icon16.png" };
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toContain('manifest names "/icon16.png", which starts at the root of the disk');
+    expect(out).not.toContain("points outside the package");
+  });
+
+  it('refuses "." — the package itself, not a file', () => {
+    const m = BASE_MANIFEST();
+    m.icons = { ...m.icons, "16": "." };
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toContain('manifest names ".", which is the package itself, not a file');
+  });
+
+  it('refuses a ".." inside the path even when it lands back in the package', () => {
+    const m = BASE_MANIFEST();
+    m.icons = { ...m.icons, "16": "x/../icon16.png" };
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toContain('manifest names "x/../icon16.png", which climbs through ".."');
+  });
+
+  it("does not read a popup it has refused as outside the package", () => {
+    const outside = `${dir}-outside`;
+    const rel = `../${basename(outside)}/popup.html`;
+    const m = BASE_MANIFEST();
+    m.action.default_popup = rel;
+    stage({ manifest: m });
+    mkdirSync(outside, { recursive: true });
+    try {
+      // A remote script the gate would report, were it to read this file.
+      writeFileSync(join(outside, "popup.html"), '<script src="https://evil.example/x.js"></script>');
+      const { code, out } = runGate();
+      expect(code).toBe(1);
+      expect(out).toContain(`manifest names "${rel}", which points outside the package`);
+      expect(out).not.toContain("evil.example");
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  // The same escape on the other fields that name a file: each found a file of
+  // that name beside the build directory and passed, while the zip that ships
+  // holds only what is inside it.
+  const SIBLINGS: Array<[string, string, (m: ReturnType<typeof BASE_MANIFEST>, rel: string) => void]> = [
+    ["background", "background.js", (m, rel) => (m.background.service_worker = rel)],
+    ["content_scripts", "content.js", (m, rel) => (m.content_scripts[0].js = [rel])],
+    ["web_accessible_resources", "inpage.js", (m, rel) => (m.web_accessible_resources[0].resources = [rel])],
+  ];
+  for (const [field, file, set] of SIBLINGS) {
+    it(`refuses a ${field} path that climbs out of the package, even when a file sits there`, () => {
+      const outside = `${dir}-outside`;
+      const rel = `../${basename(outside)}/${file}`;
+      const m = BASE_MANIFEST();
+      set(m, rel);
+      stage({ manifest: m });
+      mkdirSync(outside, { recursive: true });
+      try {
+        writeFileSync(join(outside, file), PAGE_WORLD_SCRIPT);
+        const { code, out } = runGate();
+        expect(code).toBe(1);
+        expect(out).toContain(`${field} names "${rel}", which points outside the package`);
+      } finally {
+        rmSync(outside, { recursive: true, force: true });
+      }
+    });
+
+    it(`refuses a ${field} path that names a directory in the package`, () => {
+      const m = BASE_MANIFEST();
+      set(m, "somedir");
+      stage({ manifest: m });
+      mkdirSync(join(dir, "somedir"), { recursive: true });
+      const { code, out } = runGate();
+      expect(code).toBe(1);
+      expect(out).toContain(`${field} names "somedir", which is a directory in the package, not a file`);
+    });
+  }
+
+  it("still accepts the shipping manifest's icons", () => {
+    stage({ manifest: BASE_MANIFEST() });
+    const { code, out } = runGate();
+    expect(out).not.toMatch(/manifest names|empty path/);
+    expect(code).toBe(0);
+  });
+
+  // The build copies icons through `manifestIconFiles`; the gate grades them
+  // with its own copy of the rule. One table, both sides: a path one refuses
+  // and the other lets through is a build that fails late, or not at all.
+  const PATHS: Array<[string, boolean]> = [
+    ["icon16.png", true],
+    ["./icon16.png", true],
+    ["/icon16.png", false],
+    ["../icon16.png", false],
+    ["x/../icon16.png", false],
+    ["..\\icon16.png", false],
+    ["C:/icon16.png", false],
+    ["c:icon16.png", false],
+    ["a/..", false],
+    [".", false],
+    ["./", false],
+    ["icons/icon16.png", true],
+    ["icons\\icon16.png", false],
+  ];
+  for (const [path, ok] of PATHS) {
+    it(`build and gate agree on "${path}" (${ok ? "accepted" : "refused"})`, () => {
+      const m = BASE_MANIFEST();
+      m.icons = { ...m.icons, "16": path };
+      let buildReason: string | null = null;
+      try {
+        manifestIconFiles(m);
+      } catch (e) {
+        buildReason = (e as Error).message;
+      }
+      stage({ manifest: m });
+      const { out } = runGate();
+      const gateRefused = out.includes(`manifest names "${path}", which`) && !out.includes("which is not in the package");
+      expect(buildReason === null).toBe(ok);
+      expect(gateRefused).toBe(!ok);
+      if (buildReason) {
+        const reason = buildReason.slice(buildReason.indexOf(`names "${path}", `));
+        expect(out).toContain(`manifest ${reason}`);
+      }
+    });
+  }
+
+  it("the build refuses an empty path, as the gate does, instead of copying a directory", () => {
+    const m = BASE_MANIFEST();
+    m.icons = { ...m.icons, "48": "" };
+    expect(() => manifestIconFiles(m)).toThrow('manifest icons["48"] is an empty path');
+  });
+
+  it("the build reads icons: null as no icons, as the gate does", () => {
+    const m = BASE_MANIFEST();
+    (m as { icons: unknown }).icons = null;
+    expect(() => manifestIconFiles(m)).not.toThrow();
+  });
+
+  it("the build refuses icons given as one path, which the gate refuses too", () => {
+    const m = BASE_MANIFEST();
+    (m as { icons: unknown }).icons = "icon16.png";
+    expect(() => manifestIconFiles(m)).toThrow("manifest icons is not a name-to-path map");
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toContain("manifest icons is string, not a name-to-path map");
+  });
+
+  it("refuses a leading slash on the popup too, without reading the file", () => {
+    const m = BASE_MANIFEST();
+    m.action.default_popup = "/popup.html";
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toContain('manifest names "/popup.html", which starts at the root of the disk');
+  });
+
+  it("refuses an icon path that names a directory in the package", () => {
+    const m = BASE_MANIFEST();
+    m.icons = { ...m.icons, "16": "somedir" };
+    stage({ manifest: m });
+    mkdirSync(join(dir, "somedir"), { recursive: true });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toContain('manifest names "somedir", which is a directory in the package, not a file');
+  });
+
+  it("accepts an icon in a subdirectory of the package", () => {
+    const m = BASE_MANIFEST();
+    m.icons = { ...m.icons, "16": "icons/icon16.png" };
+    stage({ manifest: m });
+    mkdirSync(join(dir, "icons"), { recursive: true });
+    cpSync(join(REPO, "extension", "icon16.png"), join(dir, "icons", "icon16.png"));
+    const { code, out } = runGate();
+    expect(out).not.toMatch(/manifest names|empty path/);
+    expect(code).toBe(0);
+  });
+
+  it("the build copies an icon in a subdirectory, making the directory first", () => {
+    const from = mkdtempSync(join(tmpdir(), "phoenix-icons-from-"));
+    const to = mkdtempSync(join(tmpdir(), "phoenix-icons-to-"));
+    try {
+      mkdirSync(join(from, "icons"));
+      writeFileSync(join(from, "icons", "icon16.png"), "png");
+      const copied = copyManifestIcons({ icons: { "16": "icons/icon16.png" } }, from, to);
+      expect(copied).toEqual(["icons/icon16.png"]);
+      expect(readFileSync(join(to, "icons", "icon16.png"), "utf8")).toBe("png");
+    } finally {
+      rmSync(from, { recursive: true, force: true });
+      rmSync(to, { recursive: true, force: true });
+    }
+  });
+
+  it("the build names an icon source that is a directory, rather than dying in copyFileSync", () => {
+    const from = mkdtempSync(join(tmpdir(), "phoenix-icons-from-"));
+    const to = mkdtempSync(join(tmpdir(), "phoenix-icons-to-"));
+    try {
+      mkdirSync(join(from, "somedir"));
+      expect(() => copyManifestIcons({ icons: { "16": "somedir" } }, from, to)).toThrow(
+        '[phoenix] manifest names icon "somedir", which is not a file in extension/',
+      );
+      expect(() => copyManifestIcons({ icons: { "16": "missing.png" } }, from, to)).toThrow(
+        '[phoenix] manifest names icon "missing.png", which is not a file in extension/',
+      );
+    } finally {
+      rmSync(from, { recursive: true, force: true });
+      rmSync(to, { recursive: true, force: true });
+    }
   });
 });
