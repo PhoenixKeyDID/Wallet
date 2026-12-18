@@ -263,7 +263,8 @@ const iconPaths = (value, field = "icons", { allowString = false } = {}) => {
 
 /**
  * Why a non-empty manifest path cannot name a file inside the package, or
- * `null` when it can.
+ * `null` when its spelling can. Whether a file is there, and is a file rather
+ * than a directory, is checked against the package itself further down.
  *
  * The build reads the same paths to copy the icons, through `iconPathProblem`
  * in `extension/manifestIcons.ts`; this script is plain Node and cannot import
@@ -530,6 +531,7 @@ for (const rel of new Set([popup, ...iconPaths(manifest.icons), ...toolbarIcons]
     continue;
   }
   if (!existsSync(join(DIST, rel))) fail(`manifest names "${rel}", which is not in the package`);
+  else if (!statSync(join(DIST, rel)).isFile()) fail(`manifest names "${rel}", which is a directory in the package, not a file`);
 }
 
 // 3 — no remote code.
@@ -631,7 +633,7 @@ if (!cspReadable) {
     }
   }
 }
-if (popup && !refusedPaths.has(popup) && existsSync(join(DIST, popup))) {
+if (popup && !refusedPaths.has(popup) && existsSync(join(DIST, popup)) && statSync(join(DIST, popup)).isFile()) {
   const html = readFileSync(join(DIST, popup), "utf8");
   for (const [, url] of html.matchAll(/(?:src|href)\s*=\s*"([^"]+)"/g)) {
     if (/^(https?:)?\/\//i.test(url) || url.startsWith("/")) {

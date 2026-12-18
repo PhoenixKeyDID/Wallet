@@ -27,7 +27,7 @@ import {
 import { join, resolve, dirname, basename } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { manifestIconFiles } from "../../extension/manifestIcons";
+import { copyManifestIcons, manifestIconFiles } from "../../extension/manifestIcons";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const GATE = join(REPO, "scripts", "check-extension-package.mjs");
@@ -1363,8 +1363,12 @@ describe("check:package > icon paths that Chrome cannot load from the package", 
     ["x/../icon16.png", false],
     ["..\\icon16.png", false],
     ["C:/icon16.png", false],
+    ["c:icon16.png", false],
+    ["//server/icon16.png", false],
+    ["a/..", false],
     [".", false],
     ["./", false],
+    ["icons/icon16.png", true],
   ];
   for (const [path, ok] of PATHS) {
     it(`build and gate agree on "${path}" (${ok ? "accepted" : "refused"})`, () => {
@@ -1404,5 +1408,71 @@ describe("check:package > icon paths that Chrome cannot load from the package", 
     const m = BASE_MANIFEST();
     (m as { icons: unknown }).icons = "icon16.png";
     expect(() => manifestIconFiles(m)).toThrow("manifest icons is not a name-to-path map");
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toContain("manifest icons is string, not a name-to-path map");
+  });
+
+  it("refuses a leading slash on the popup too, without reading the file", () => {
+    const m = BASE_MANIFEST();
+    m.action.default_popup = "/popup.html";
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toContain('manifest names "/popup.html", which starts at the root of the disk');
+  });
+
+  it("refuses an icon path that names a directory in the package", () => {
+    const m = BASE_MANIFEST();
+    m.icons = { ...m.icons, "16": "somedir" };
+    stage({ manifest: m });
+    mkdirSync(join(dir, "somedir"), { recursive: true });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toContain('manifest names "somedir", which is a directory in the package, not a file');
+  });
+
+  it("accepts an icon in a subdirectory of the package", () => {
+    const m = BASE_MANIFEST();
+    m.icons = { ...m.icons, "16": "icons/icon16.png" };
+    stage({ manifest: m });
+    mkdirSync(join(dir, "icons"), { recursive: true });
+    cpSync(join(REPO, "extension", "icon16.png"), join(dir, "icons", "icon16.png"));
+    const { code, out } = runGate();
+    expect(out).not.toMatch(/manifest names|empty path/);
+    expect(code).toBe(0);
+  });
+
+  it("the build copies an icon in a subdirectory, making the directory first", () => {
+    const from = mkdtempSync(join(tmpdir(), "phoenix-icons-from-"));
+    const to = mkdtempSync(join(tmpdir(), "phoenix-icons-to-"));
+    try {
+      mkdirSync(join(from, "icons"));
+      writeFileSync(join(from, "icons", "icon16.png"), "png");
+      const copied = copyManifestIcons({ icons: { "16": "icons/icon16.png" } }, from, to);
+      expect(copied).toEqual(["icons/icon16.png"]);
+      expect(readFileSync(join(to, "icons", "icon16.png"), "utf8")).toBe("png");
+    } finally {
+      rmSync(from, { recursive: true, force: true });
+      rmSync(to, { recursive: true, force: true });
+    }
+  });
+
+  it("the build names an icon source that is a directory, rather than dying in copyFileSync", () => {
+    const from = mkdtempSync(join(tmpdir(), "phoenix-icons-from-"));
+    const to = mkdtempSync(join(tmpdir(), "phoenix-icons-to-"));
+    try {
+      mkdirSync(join(from, "somedir"));
+      expect(() => copyManifestIcons({ icons: { "16": "somedir" } }, from, to)).toThrow(
+        '[phoenix] manifest names icon "somedir", which is not a file in extension/',
+      );
+      expect(() => copyManifestIcons({ icons: { "16": "missing.png" } }, from, to)).toThrow(
+        '[phoenix] manifest names icon "missing.png", which is not a file in extension/',
+      );
+    } finally {
+      rmSync(from, { recursive: true, force: true });
+      rmSync(to, { recursive: true, force: true });
+    }
   });
 });

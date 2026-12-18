@@ -1,11 +1,12 @@
-import { posix } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, statSync } from "node:fs";
+import { dirname, join, posix } from "node:path";
 
 /**
  * Every icon file the manifest names, in `icons` and in `action.default_icon`
  * (a map or a single path), once each.
  *
- * The build copies exactly these, and the package-gate tests stage exactly
- * these, so adding a size to `manifest.json` is the only edit a new icon needs.
+ * The build copies exactly these (`copyManifestIcons`), and the package-gate
+ * tests stage exactly these, so adding a size to `manifest.json` is the only edit a new icon needs.
  * Two hand-written lists beside the manifest were a third and fourth place to
  * forget it.
  *
@@ -65,4 +66,27 @@ export function iconPathProblem(path: string): string | null {
   if (p.split("/").includes("..")) return 'which climbs through ".." — name the file directly';
   if (norm === "." || norm === "./") return "which is the package itself, not a file";
   return null;
+}
+
+/**
+ * Copies every icon the manifest names from `fromDir` into `toDir`, at the same
+ * relative path, and returns those paths.
+ *
+ * A path that names a subdirectory (`icons/icon16.png`) gets that directory
+ * made first: `copyFileSync` does not, and its raw ENOENT is the error this
+ * file exists to replace. A source that is absent, or is a directory, stops the
+ * build with the path named.
+ */
+export function copyManifestIcons(manifest: unknown, fromDir: string, toDir: string): string[] {
+  const icons = manifestIconFiles(manifest);
+  for (const icon of icons) {
+    const from = join(fromDir, icon);
+    if (!existsSync(from) || !statSync(from).isFile()) {
+      throw new Error(`[phoenix] manifest names icon "${icon}", which is not a file in extension/`);
+    }
+    const to = join(toDir, icon);
+    mkdirSync(dirname(to), { recursive: true });
+    copyFileSync(from, to);
+  }
+  return icons;
 }

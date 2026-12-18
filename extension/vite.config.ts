@@ -23,9 +23,9 @@ import { build, defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { resolve, dirname, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { chainSourceFromEnv } from "../src/lib/cardano/chainEnv";
-import { manifestIconFiles } from "./manifestIcons";
+import { copyManifestIcons } from "./manifestIcons";
 import type { PhoenixNetwork } from "../src/lib/cardano/address";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -353,11 +353,7 @@ export default defineConfig(({ mode }) => ({
         // manifest itself. A missing source stops the build here, where the
         // cause is named, rather than one step later at the package gate.
         const raw = readFileSync(resolve(here, "manifest.json"), "utf8");
-        for (const icon of manifestIconFiles(JSON.parse(raw))) {
-          const from = resolve(here, icon);
-          if (!existsSync(from)) throw new Error(`[phoenix] manifest names icon "${icon}", which is not in extension/`);
-          copyFileSync(from, resolve(out, icon));
-        }
+        copyManifestIcons(JSON.parse(raw), here, out);
         // `.env` first, shell second — the same precedence Vite gives them.
         const env = { ...loadEnv(mode, here, "VITE_"), ...process.env };
         const { manifest, granted } = manifestForBuild(JSON.parse(raw), env);
