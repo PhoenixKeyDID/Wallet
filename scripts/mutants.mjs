@@ -4179,6 +4179,20 @@ const MUTANTS = [
     marker: "MUT_MAINNET_GATE_MOUNTS_GOV",
   },
   {
+    name: "mainnet-gate: the local signer signs on mainnet with the switch off",
+    file: "src/lib/keystore/signer.ts",
+    from: "  if (mainnetSpendingBlocked(account.network)) {",
+    to: "  if (false && mainnetSpendingBlocked(account.network)) { /* MUT_MAINNET_GATE_SIGNER_LOCAL */",
+    marker: "MUT_MAINNET_GATE_SIGNER_LOCAL",
+  },
+  {
+    name: "mainnet-gate: the CIP-30 signer asks the wallet on mainnet with the switch off",
+    file: TX,
+    from: '  if (expectedNetworkId === 1 && mainnetSpendingBlocked(1)) throw new Error("mainnet_spending_blocked");',
+    to: '  if (false && expectedNetworkId === 1 && mainnetSpendingBlocked(1)) throw new Error("mainnet_spending_blocked"); /* MUT_MAINNET_GATE_SIGNER_CIP30 */',
+    marker: "MUT_MAINNET_GATE_SIGNER_CIP30",
+  },
+  {
     name: "mainnet-gate: the dApp window signs and submits on mainnet with the switch off",
     file: APPROVE,
     from: '      if ((req.method === "signTx" || req.method === "submitTx") && mainnetSpendingBlocked(acct.network)) {',

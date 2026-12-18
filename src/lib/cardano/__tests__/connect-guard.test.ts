@@ -11,6 +11,7 @@ import {
 } from "../cip30";
 import { cip30NetworkId } from "../address";
 import { signAndSubmitCip30, SubmitUncertainError, type BuiltTx } from "../tx";
+import { setMainnetSpending } from "../mainnetGate";
 
 /**
  * Two failures this file exists to pin down, both of which cost the user
@@ -263,6 +264,19 @@ describe("signAndSubmitCip30 — the guard sits before the signature", () => {
     const api = fullApi({ signTx: vi.fn().mockResolvedValue("a0") });
     await expect(signAndSubmitCip30(api, built, 0)).rejects.toThrow("tx_no_witnesses_decoded");
     expect(api.submitTx).not.toHaveBeenCalled();
+  });
+
+  it("asks a mainnet wallet for nothing while the host has not turned mainnet spending on", async () => {
+    const api = fullApi({ getNetworkId: vi.fn().mockResolvedValue(1) });
+    await expect(signAndSubmitCip30(api, built, 1)).rejects.toThrow("mainnet_spending_blocked");
+    expect(api.signTx).not.toHaveBeenCalled();
+    expect(api.submitTx).not.toHaveBeenCalled();
+    setMainnetSpending(true);
+    try {
+      await expect(signAndSubmitCip30(api, built, 1)).resolves.toBe("txhash");
+    } finally {
+      setMainnetSpending(false);
+    }
   });
 
   it("refuses to even ASK for a signature once the network drifted", async () => {

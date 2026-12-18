@@ -17,6 +17,7 @@ import BigNumber from "bignumber.js";
 import { CborTag, Decoder } from "@stricahq/cbors";
 import { Transaction, utils as tyUtils, types as tyTypes } from "@stricahq/typhonjs";
 import { assertSameNetwork, type Cip30Api } from "./cip30";
+import { mainnetSpendingBlocked } from "./mainnetGate";
 import { walletOwnsOutput, walletOwnsRefScriptOutput } from "./ownUtxo";
 
 type ProtocolParams = tyTypes.ProtocolParams;
@@ -217,6 +218,10 @@ export async function signAndSubmitCip30(
   expectedNetworkId: number,
 ): Promise<string> {
   await assertSameNetwork(api, expectedNetworkId);
+  // The host's mainnet switch (mainnetGate.ts), enforced at the chokepoint and
+  // not only on the three screens: CIP-30 id 1 is mainnet, and the wallet is
+  // asked for nothing while spending there is off.
+  if (expectedNetworkId === 1 && mainnetSpendingBlocked(1)) throw new Error("mainnet_spending_blocked");
   const witnessSetHex = await api.signTx(built.unsignedCbor, true);
   const witnesses = decodeVkeyWitnesses(witnessSetHex);
   // A wallet that returned from `signTx` without erroring has signed something.
