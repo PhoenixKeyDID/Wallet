@@ -43,7 +43,7 @@
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
 /**
@@ -238,11 +238,18 @@ const objectsIn = (value, field) => {
 const iconPaths = (value, field = "icons", { allowString = false } = {}) => {
   if (value === undefined || value === null) return [];
   // `action.default_icon` may also be a single path; `icons` may not.
-  if (allowString && typeof value === "string") return [value];
+  // An empty path is a finding, not a path to skip: Chrome cannot open it, and
+  // a `.filter(Boolean)` downstream once turned `"default_icon": ""` into
+  // `Extension package OK`.
+  if (allowString && typeof value === "string") {
+    if (value === "") fail(`manifest ${field} is an empty path`);
+    return value === "" ? [] : [value];
+  }
   if (typeof value === "object" && !Array.isArray(value)) {
     const out = [];
     for (const [name, path] of Object.entries(value)) {
-      if (typeof path === "string") out.push(path);
+      if (path === "") fail(`manifest ${field}["${name}"] is an empty path`);
+      else if (typeof path === "string") out.push(path);
       else fail(`manifest ${field}["${name}"] is ${typeName(path)}, not a path`);
     }
     return out;
@@ -252,6 +259,46 @@ const iconPaths = (value, field = "icons", { allowString = false } = {}) => {
       `to load a manifest shaped this way, and no icon was checked against the package.`,
   );
   return [];
+};
+
+/**
+ * Why a non-empty manifest path cannot name a file inside the package, or
+ * `null` when its spelling can. Whether a file is there, and is a file rather
+ * than a directory, is checked against the package itself further down.
+ *
+ * The build reads the same paths to copy the icons, through `iconPathProblem`
+ * in `extension/manifestIcons.ts`; this script is plain Node and cannot import
+ * it, so the rule is kept twice and the test file runs both over one table.
+ * Change one, change the other.
+ */
+const packagePathProblem = (path) => {
+  // Chrome reads "/" as the only separator; "icons\\a.png" would be copied as a
+  // flat file with a backslash in its name, so the spelling is refused instead.
+  if (path.includes("\\")) return 'which uses "\\" — separate folders with "/"';
+  const p = path;
+  // Chrome happens to strip one leading "/" when it loads a resource, but the
+  // path still reads as the root of the disk to every other tool that sees it.
+  if (p.startsWith("/") || /^[A-Za-z]:/.test(p)) {
+    return "which starts at the root of the disk — write it relative to the package";
+  }
+  const norm = posix.normalize(p);
+  if (norm === ".." || norm.startsWith("../")) return "which points outside the package";
+  if (p.split("/").includes("..")) return 'which climbs through ".." — name the file directly';
+  if (norm === "." || norm === "./") return "which is the package itself, not a file";
+  return null;
+};
+
+/**
+ * One file a manifest field names — a content script, a web-accessible
+ * resource, the service worker — must be a file inside the package. Same
+ * path rule as the icons and the popup: a file of that name sitting beside the
+ * build directory is not in the zip that ships.
+ */
+const packageFileAt = (field, rel) => {
+  const problem = packagePathProblem(rel);
+  if (problem) return fail(`${field} names "${rel}", ${problem}`);
+  if (!existsSync(join(DIST, rel))) return fail(`${field} names "${rel}", which is not in the package`);
+  if (!statSync(join(DIST, rel)).isFile()) fail(`${field} names "${rel}", which is a directory in the package, not a file`);
 };
 
 // A seam that is on says so, before any verdict.
@@ -484,8 +531,23 @@ const toolbarIcons =
   action === null ? [] : iconPaths(action?.default_icon, "action.default_icon", { allowString: true });
 // A Set, because the toolbar icons usually repeat entries of `icons`, and one
 // missing file is one finding.
-for (const rel of new Set([popup, ...iconPaths(manifest.icons), ...toolbarIcons].filter(Boolean))) {
+// `popup` is "" only when it was absent, empty or the wrong type, each reported above;
+// every icon path reaching here is non-empty (`iconPaths` reports empty ones).
+// Paths refused here are not opened further down (the popup's HTML is read
+// below): a finding about a file outside the package is not this gate's to make.
+const refusedPaths = new Set();
+for (const rel of new Set([popup, ...iconPaths(manifest.icons), ...toolbarIcons].filter((p) => p !== "" && p !== null))) {
+  // A path that leaves the build directory is not "in the package" because a
+  // file of that name happens to sit beside it on this machine: the zip that
+  // ships holds only what is inside DIST.
+  const problem = packagePathProblem(rel);
+  if (problem) {
+    fail(`manifest names "${rel}", ${problem}`);
+    refusedPaths.add(rel);
+    continue;
+  }
   if (!existsSync(join(DIST, rel))) fail(`manifest names "${rel}", which is not in the package`);
+  else if (!statSync(join(DIST, rel)).isFile()) fail(`manifest names "${rel}", which is a directory in the package, not a file`);
 }
 
 // 3 — no remote code.
@@ -587,7 +649,7 @@ if (!cspReadable) {
     }
   }
 }
-if (popup && existsSync(join(DIST, popup))) {
+if (popup && !refusedPaths.has(popup) && existsSync(join(DIST, popup)) && statSync(join(DIST, popup)).isFile()) {
   const html = readFileSync(join(DIST, popup), "utf8");
   for (const [, url] of html.matchAll(/(?:src|href)\s*=\s*"([^"]+)"/g)) {
     if (/^(https?:)?\/\//i.test(url) || url.startsWith("/")) {
@@ -678,9 +740,7 @@ for (const cs of contentScripts) {
   if (cs.run_at !== "document_start") {
     fail(`content_scripts must run at document_start so the provider exists before page scripts look for it`);
   }
-  for (const f of stringsIn(cs.js, "content_scripts[].js")) {
-    if (!existsSync(join(DIST, f))) fail(`content_scripts names "${f}", which is not in the package`);
-  }
+  for (const f of stringsIn(cs.js, "content_scripts[].js")) packageFileAt("content_scripts", f);
 }
 
 for (const war of objectsIn(manifest.web_accessible_resources, "web_accessible_resources")) {
@@ -690,7 +750,7 @@ for (const war of objectsIn(manifest.web_accessible_resources, "web_accessible_r
     }
   }
   for (const r of stringsIn(war.resources, "web_accessible_resources[].resources")) {
-    if (!existsSync(join(DIST, r))) fail(`web_accessible_resources names "${r}", which is not in the package`);
+    packageFileAt("web_accessible_resources", r);
     // Anything reachable from a page is reachable by every page. Exposing a
     // wallet page here would put the unlock screen inside a site's frame.
     if (r !== "inpage.js") {
@@ -759,7 +819,7 @@ if (cip30Typed && cip30Carrying.length !== 0 && cip30Carrying.length !== CIP30_K
       `with this set the page-world provider never answers and the extension still installs`,
   );
 }
-if (sw && !existsSync(join(DIST, sw))) fail(`background names "${sw}", which is not in the package`);
+if (sw) packageFileAt("background", sw);
 
 /**
  * 5 — nothing that runs inside a website carries a key.
