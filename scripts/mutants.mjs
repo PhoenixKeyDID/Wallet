@@ -187,6 +187,8 @@ const TESTS = [
   // The mainnet switch: its literal-true rule, and the three screens it blocks.
   "src/lib/cardano/__tests__/mainnetGate.test.ts",
   "src/components/wallet/__tests__/MainnetGate.panels.test.tsx",
+  // #101: the CIP-30 signer's own mainnet refusal lives in this file.
+  "src/lib/cardano/__tests__/connect-guard.test.ts",
 ];
 
 /**
