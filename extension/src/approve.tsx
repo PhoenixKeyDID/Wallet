@@ -187,6 +187,21 @@ export function decidingFor(cur: { at: string; req?: unknown }, req: unknown): b
   return cur.at === "decide" && cur.req === req;
 }
 
+/**
+ * The sentence an unlock that failed shows. An error that names a translation
+ * key (`VaultError`, a missing wallet) is shown as that sentence. Anything
+ * else came from a library and speaks its internals in English, so the person
+ * gets one translated sentence and a reference, and the raw error goes to the
+ * window's console under that same reference, where it can be looked up.
+ */
+export function unlockErrorText(e: unknown, t: (key: string, o?: Record<string, unknown>) => string): string {
+  const key = (e as { key?: unknown } | null)?.key;
+  if (typeof key === "string" && key) return t(key, { defaultValue: key });
+  const ref = `UNLOCK-${e instanceof Error ? e.name : typeof e}`;
+  console.error(`[approve] unlock failed (${ref})`, e);
+  return t("cip30_unlock_failed", { ref });
+}
+
 /** What the window is doing right now. */
 type Phase =
   | { at: "unlock" }
@@ -465,12 +480,15 @@ export function Approve() {
         p.postMessage({ type: "result", id: req.id, result: { ok: false, error: refused(tRef.current("cip30_origin_mismatch")) } });
         return;
       }
-      // Mainnet spending is off unless the host turned it on — the same gate
-      // Send, Staking and Governance consult (`mainnetGate.ts`). `signTx` and
-      // `submitTx` are what move value, so they are answered here, before the
-      // wallet is read, before a screen opens, and before any key or the
-      // network is touched. `signData` is not gated: it signs a message, not a
-      // transaction, and moves nothing. Reads stay as they are.
+      // Mainnet spending is off — the same gate Send, Staking and Governance
+      // consult (`mainnetGate.ts`). Nothing in the extension calls
+      // `setMainnetSpending`, so in this build the gate is always shut on
+      // mainnet; opening it would be its own change. `signTx` and `submitTx`
+      // are what move value, so they are answered here, before the wallet is
+      // read, before a screen opens, and before any key or the network is
+      // touched. `signData` is not gated, by choice: it signs a message, not a
+      // transaction, and moves nothing on chain (the spec, §5.8, says why and
+      // what that leaves open). Reads stay as they are.
       // signTx answers UserDeclined (2): no CIP-30 code says "refused by the
       // wallet's policy", ProofGeneration (1) would read as a fault, and the
       // `info` sentence carries the real reason for a site that shows it.
@@ -638,7 +656,7 @@ export function Approve() {
     let entropy: Uint8Array | undefined;
     try {
       const w = await store.get(pickedId);
-      if (!w) throw new Error(t("local_wallet_missing"));
+      if (!w) throw Object.assign(new Error("local_wallet_missing"), { key: "local_wallet_missing" });
       entropy = await openVault(w.vault, pw);
       // The account the person last used, as the wallet's own panel does —
       // not account 0 for every dApp, which shows a site the wrong addresses
@@ -647,8 +665,7 @@ export function Approve() {
       setAccount(acct);
       setPw("");
     } catch (e) {
-      const key = (e as { key?: string })?.key;
-      setErr(key ? t(key, { defaultValue: key }) : e instanceof Error ? e.message : String(e));
+      setErr(unlockErrorText(e, t));
     } finally {
       entropy?.fill(0);
       setBusy(false);
@@ -814,6 +831,16 @@ export function Approve() {
       </div>
     );
 
+  // Drawn on whichever screen is open when the refusal lands — the decide
+  // screen too, so a signTx refused while a signData waits is explained at
+  // the moment it happened, not after the person has dealt with the other one.
+  const MainnetRefused = () =>
+    mainnetRefused ? (
+      <p className="approve-error" role="alert" data-testid="mainnet-blocked">
+        {t("cip30_mainnet_tx_refused")}
+      </p>
+    ) : null;
+
   const OriginLine = () => (
     <div className="approve-origin">
       <span className="approve-origin-label">{t("cip30_request_from")}</span>
@@ -921,6 +948,7 @@ export function Approve() {
         <OriginLine />
         <p className="mono approve-account">{primaryAddress(account)}</p>
         <UnknownSend />
+        <MainnetRefused />
 
         {answerDropped && (
           <p className="approve-error" role="alert" data-testid="answer-dropped">
@@ -1009,11 +1037,7 @@ export function Approve() {
       <OriginLine />
       <p className="mono approve-account">{primaryAddress(account)}</p>
       <UnknownSend />
-      {mainnetRefused && (
-        <p className="approve-error" role="alert" data-testid="mainnet-blocked">
-          {t("mainnet_spending_blocked")}
-        </p>
-      )}
+      <MainnetRefused />
       <p>{t("cip30_connected")}</p>
       {lockCancelled && (
         <p className="approve-error" role="alert">

@@ -393,9 +393,10 @@ salt and ciphertext.
   needs its fee re-confirmed on preprod before mainnet use. **Blocked on mainnet
   by default, the same way as Send** — delegation, reward withdrawal, Abstain and
   every governance action — until the host calls `setMainnetSpending(true)`.
-  Balances, receiving and history are not affected. The switch does not cover
-  the extension's CIP-30 `signTx` for a connected site, which has its own
-  approval screen.
+  Balances, receiving and history are not affected. The extension's CIP-30
+  window refuses a connected site's `signTx` and `submitTx` on mainnet the same
+  way; nothing in the extension turns the switch on. `signData` is not blocked
+  (spec §5.8 says why).
 - **Shipped** — Transaction history — every transaction that touched the wallet, with the
   amount told from **your** side rather than the chain's. Change coming back to
   you is not counted as money paid out, a staking withdrawal is counted as the
