@@ -841,7 +841,6 @@ function StakingPanelInner({
     "w-full rounded-brand-sm border border-border-soft bg-bg0 px-3 py-2 text-sm focus:border-border-amber outline-none";
   const shortPoolId = (id: string) => (id.length > 20 ? `${id.slice(0, 10)}…${id.slice(-6)}` : id);
 
-
   // ── Delegation review / confirm ────────────────────────────────────────────
   if (poolReview) {
     const { pool, needsRegistration, built } = poolReview;
@@ -1333,11 +1332,12 @@ function WithdrawDoor({
 }
 
 /**
- * Delegation, reward withdrawal and Abstain on mainnet is off unless the host turned it on (mainnetGate.ts).
+ * Delegation, reward withdrawal and Abstain on mainnet are off unless the host
+ * turned them on (mainnetGate.ts).
  *
  * The gate sits outside the panel rather than inside it, so a blocked screen
- * mounts none of the panel's hooks: the reward-address and stake-account reads, and their error toast never run, and the
- * wallet is asked for nothing at all.
+ * mounts none of the panel's hooks: the reward-address and stake-account reads
+ * and their error toast never run, and the wallet is asked for nothing at all.
  */
 export function StakingPanel(props: Parameters<typeof StakingPanelInner>[0]) {
   if (mainnetSpendingBlocked(props.network)) return <MainnetBlocked />;
