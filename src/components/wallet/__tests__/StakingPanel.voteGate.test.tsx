@@ -1249,6 +1249,46 @@ describe("#74: the send-back record, an unknown field, and a stale failure flag"
     await waitFor(() => expect(window.localStorage.getItem(storageKey())).toBeNull());
   });
 
+  it("Staking: a failed re-read says nothing while no waiting line is on screen", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    const t0 = Date.now();
+    // The account shows Y throughout the reads that answer; the hash look-up is down.
+    m.getStakeAccountState.mockResolvedValue(account(REWARDS, OLD_DREP));
+    m.fetchTxSeen.mockRejectedValue(new Error("/tx_status down"));
+    render(wrap(<WalletTabs port={makePort()} changeAddress={CHANGE_HEX} network={NETWORK} />));
+    fireEvent.click(stakingTab());
+    await screen.findByRole("button", { name: en.withdraw_rewards });
+
+    // X → Y landed, X sent back a minute ago in another tab. The account has a
+    // DRep, so nothing is shown as waiting; the record is still watched, and
+    // the look-up timer keeps re-reading the account.
+    const sentAt = t0 + 60_000;
+    vi.setSystemTime(sentAt + 1_000);
+    const record = JSON.stringify({
+      account: ACCOUNT,
+      network: NETWORK,
+      sentAt,
+      txHash: "cd".repeat(32),
+      drepBefore: OLD_DREP,
+      target: DREP,
+      resend: true,
+    });
+    window.localStorage.setItem(storageKey(), record);
+    await fire(storageKey(), record);
+    await act(async () => {});
+    expect(screen.queryByText(en.vote_delegation_pending)).toBeNull();
+
+    // That re-read fails. The flag is up (the record is still watched, so
+    // nothing clears it), but there is no waiting line for it to qualify.
+    const readsBefore = m.getStakeAccountState.mock.calls.length;
+    m.getStakeAccountState.mockRejectedValue(new Error("koios down"));
+    await tick();
+    await act(async () => {});
+    expect(m.getStakeAccountState.mock.calls.length).toBeGreaterThan(readsBefore);
+    expect(window.localStorage.getItem(storageKey())).not.toBeNull();
+    expect(screen.queryByText(en.stake_reread_failed)).toBeNull();
+  });
+
   it("Governance: with /tx_status down, a send-back record is ended by a DRep read past the unseen mark", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     const t0 = Date.now();
