@@ -43,7 +43,7 @@
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
 /**
@@ -238,11 +238,18 @@ const objectsIn = (value, field) => {
 const iconPaths = (value, field = "icons", { allowString = false } = {}) => {
   if (value === undefined || value === null) return [];
   // `action.default_icon` may also be a single path; `icons` may not.
-  if (allowString && typeof value === "string") return [value];
+  // An empty path is a finding, not a path to skip: Chrome cannot open it, and
+  // a `.filter(Boolean)` downstream once turned `"default_icon": ""` into
+  // `Extension package OK`.
+  if (allowString && typeof value === "string") {
+    if (value === "") fail(`manifest ${field} is an empty path`);
+    return value === "" ? [] : [value];
+  }
   if (typeof value === "object" && !Array.isArray(value)) {
     const out = [];
     for (const [name, path] of Object.entries(value)) {
-      if (typeof path === "string") out.push(path);
+      if (path === "") fail(`manifest ${field}["${name}"] is an empty path`);
+      else if (typeof path === "string") out.push(path);
       else fail(`manifest ${field}["${name}"] is ${typeName(path)}, not a path`);
     }
     return out;
@@ -484,7 +491,17 @@ const toolbarIcons =
   action === null ? [] : iconPaths(action?.default_icon, "action.default_icon", { allowString: true });
 // A Set, because the toolbar icons usually repeat entries of `icons`, and one
 // missing file is one finding.
-for (const rel of new Set([popup, ...iconPaths(manifest.icons), ...toolbarIcons].filter(Boolean))) {
+// `popup` is "" only when it was absent, empty or the wrong type, each reported above;
+// every icon path reaching here is non-empty (`iconPaths` reports empty ones).
+for (const rel of new Set([popup, ...iconPaths(manifest.icons), ...toolbarIcons].filter((p) => p !== "" && p !== null))) {
+  // A path that leaves the build directory is not "in the package" because a
+  // file of that name happens to sit beside it on this machine: the zip that
+  // ships holds only what is inside DIST.
+  const inside = relative(DIST, resolve(DIST, rel));
+  if (isAbsolute(rel) || inside === "" || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
+    fail(`manifest names "${rel}", which points outside the package`);
+    continue;
+  }
   if (!existsSync(join(DIST, rel))) fail(`manifest names "${rel}", which is not in the package`);
 }
 

@@ -24,9 +24,10 @@ import {
   utimesSync,
   statSync,
 } from "node:fs";
-import { join, resolve, dirname } from "node:path";
+import { join, resolve, dirname, basename } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { manifestIconFiles } from "../../extension/manifestIcons";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const GATE = join(REPO, "scripts", "check-extension-package.mjs");
@@ -111,8 +112,9 @@ beforeEach(() => {
     writeFileSync(join(dir, f), PAGE_WORLD_SCRIPT);
   }
   writeFileSync(join(dir, ".page-world-modules.json"), JSON.stringify(PAGE_WORLD_MODULES()) + "\n");
-  // Every size the real manifest names, so the fixture fails only on what a test changes.
-  for (const icon of ["icon16.png", "icon32.png", "icon48.png", "icon128.png"]) {
+  // Every icon the real manifest names, read from it, so the fixture fails only
+  // on what a test changes and a new size needs no edit here.
+  for (const icon of manifestIconFiles(BASE_MANIFEST())) {
     cpSync(join(REPO, "extension", icon), join(dir, icon));
   }
 });
@@ -1228,5 +1230,77 @@ describe("check:package > page-world files run as classic scripts", () => {
     const { code, out } = runGate();
     expect(code).toBe(1);
     expect(out).toMatch(/content\.js is \d+ bytes, past the 32768 allowed/);
+  });
+});
+
+/**
+ * An icon path is a finding when it is empty or leaves the package.
+ *
+ * Both used to print `Extension package OK`. An empty string was dropped by a
+ * `.filter(Boolean)` before the existence check ever saw it, and `../x.png`
+ * was checked with `join(DIST, rel)`, which happily resolves to a file beside
+ * the build directory that the zip will never contain.
+ */
+describe("check:package > icon paths that Chrome cannot load from the package", () => {
+  it("refuses an empty toolbar icon given as a single path", () => {
+    const m = BASE_MANIFEST();
+    m.action.default_icon = "";
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toContain("manifest action.default_icon is an empty path");
+  });
+
+  it("refuses an empty entry inside the toolbar icon map", () => {
+    const m = BASE_MANIFEST();
+    m.action.default_icon = { ...m.action.default_icon, "16": "" };
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toContain('manifest action.default_icon["16"] is an empty path');
+  });
+
+  it("refuses an empty entry inside icons", () => {
+    const m = BASE_MANIFEST();
+    m.icons = { ...m.icons, "48": "" };
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toContain('manifest icons["48"] is an empty path');
+  });
+
+  it("refuses an icon path that climbs out of the package, even when a file sits there", () => {
+    // A sibling of the staged build directory, unique to this run.
+    const outside = `${dir}-outside`;
+    const rel = `../${basename(outside)}/icon16.png`;
+    const m = BASE_MANIFEST();
+    m.icons = { ...m.icons, "16": rel };
+    stage({ manifest: m });
+    // The file the path names exists on this machine, beside the build
+    // directory: the old check found it and passed.
+    mkdirSync(outside, { recursive: true });
+    try {
+      writeFileSync(join(outside, "icon16.png"), "png");
+      const { code, out } = runGate();
+      expect(code).toBe(1);
+      expect(out).toContain(`manifest names "${rel}", which points outside the package`);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses an absolute icon path", () => {
+    const m = BASE_MANIFEST();
+    m.icons = { ...m.icons, "16": join(REPO, "extension", "icon16.png") };
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toMatch(/which points outside the package/);
+  });
+
+  it("still accepts the shipping manifest's icons", () => {
+    stage({ manifest: BASE_MANIFEST() });
+    const { out } = runGate();
+    expect(out).not.toMatch(/empty path|points outside the package/);
   });
 });

@@ -25,6 +25,7 @@ import { resolve, dirname, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { chainSourceFromEnv } from "../src/lib/cardano/chainEnv";
+import { manifestIconFiles } from "./manifestIcons";
 import type { PhoenixNetwork } from "../src/lib/cardano/address";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -348,13 +349,17 @@ export default defineConfig(({ mode }) => ({
       async closeBundle() {
         const out = resolve(repo, "dist-extension");
         await buildPageWorld(out);
-        // Every icon `icons` and `action.default_icon` name; the package gate refuses one that is missing.
-        for (const icon of ["icon16.png", "icon32.png", "icon48.png", "icon128.png"]) {
-          if (existsSync(resolve(here, icon))) copyFileSync(resolve(here, icon), resolve(out, icon));
+        // Every icon `icons` and `action.default_icon` name, read from the
+        // manifest itself. A missing source stops the build here, where the
+        // cause is named, rather than one step later at the package gate.
+        const raw = readFileSync(resolve(here, "manifest.json"), "utf8");
+        for (const icon of manifestIconFiles(JSON.parse(raw))) {
+          const from = resolve(here, icon);
+          if (!existsSync(from)) throw new Error(`[phoenix] manifest names icon "${icon}", which is not in extension/`);
+          copyFileSync(from, resolve(out, icon));
         }
         // `.env` first, shell second — the same precedence Vite gives them.
         const env = { ...loadEnv(mode, here, "VITE_"), ...process.env };
-        const raw = readFileSync(resolve(here, "manifest.json"), "utf8");
         const { manifest, granted } = manifestForBuild(JSON.parse(raw), env);
 
         writeFileSync(resolve(out, ORIGINS_RECEIPT), JSON.stringify(granted) + "\n");
