@@ -25,12 +25,12 @@
  * can be removed without a single test objecting.
  */
 import { readFileSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { classifyRun } from "./lib/classify-run.mjs";
 import { createTypechecker } from "./lib/typecheck-mutant.mjs";
-import { restoreOnExit } from "./lib/restore-on-exit.mjs";
+import { restoreOnExit, runCollected } from "./lib/restore-on-exit.mjs";
+import { constants as osConstants } from "node:os";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
 const HISTORY = "src/lib/cardano/history.ts";
@@ -4346,13 +4346,21 @@ const VITEST = [
 
 // `compiled`: every file the mutant edits passed the type-check, so the
 // grader can leave the run-time errors a fair mutant raises to the tests.
-const runTests = (compiled = false) => {
-  const r = spawnSync("npx", VITEST, {
+//
+// Awaited, not `spawnSync`: a signal handler only runs while the event loop is
+// free (scripts/lib/restore-on-exit.mjs). A test run ended by a signal is not
+// graded: "interrupted" stops the whole run, since the same signal (Ctrl-C, a
+// closed terminal) reached this process too.
+let interruptedBy = null;
+const runTests = async (compiled = false) => {
+  const r = await runCollected("npx", VITEST, {
     cwd: REPO,
-    encoding: "utf8",
     env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
-    maxBuffer: 64 * 1024 * 1024,
   });
+  if (r.signal) {
+    interruptedBy = r.signal;
+    return "interrupted";
+  }
   return classifyRun(r.status ?? 1, `${r.stdout ?? ""}\n${r.stderr ?? ""}\n${r.error ? String(r.error) : ""}`, { compiled });
 };
 
@@ -4379,7 +4387,8 @@ const restoreAll = () => {
 };
 // A mutation left in place is a corrupted working tree, so restore on the way
 // out however this process ends: a throw reaches the `finally` below, a signal
-// (Ctrl-C, `kill`, a cancelled job, a closed terminal) reaches this.
+// (Ctrl-C, `kill`, a cancelled job, a closed terminal) reaches this, which also
+// ends the test run in progress.
 restoreOnExit(restoreAll);
 
 let survived = 0;
@@ -4404,7 +4413,8 @@ if (typecheckBaseline.typo.length || typecheckBaseline.other.length) {
 try {
   // Refuse to grade anything if the tree is already red: every mutation would
   // read as "caught" for a reason that has nothing to do with the mutation.
-  const baseline = typecheckOnly ? "pass" : runTests();
+  const baseline = typecheckOnly ? "pass" : await runTests();
+  if (baseline === "interrupted") throw new Error("interrupted");
   if (baseline !== "pass") {
     console.error("Baseline is already failing — fix that first; mutation results\n" +
       `measured against a red baseline mean nothing (baseline: ${baseline}).`);
@@ -4469,8 +4479,9 @@ try {
       unanchored += 1;
       continue;
     }
-    const result = runTests(compiled.unchecked.length === 0);
+    const result = await runTests(compiled.unchecked.length === 0);
     for (const rel of next.keys()) write(rel, originals.get(rel));
+    if (result === "interrupted") break;
     if (result === "broken") {
       console.error(`  MUTANT BROKEN  ← ${m.name}\n          (no test failed on behaviour: a syntax, compile or load error, an unhandled error, or a typo-class error such as "x is not defined")`);
       broken += 1;
@@ -4480,8 +4491,15 @@ try {
     console.log(`  ${caught ? "RED   " : "GREEN "}  ← ${m.name}`);
     if (!caught) survived += 1;
   }
+} catch (e) {
+  if (!interruptedBy) throw e;
 } finally {
   restoreAll();
+}
+
+if (interruptedBy) {
+  console.error(`\nStopped: the test run was ended by ${interruptedBy}; the source tree is restored, nothing more is graded.`);
+  process.exit(128 + (osConstants.signals[interruptedBy] ?? 0));
 }
 
 const bad = survived + unanchored + broken + staleUndeclared;
