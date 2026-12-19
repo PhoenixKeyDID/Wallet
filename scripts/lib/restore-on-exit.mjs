@@ -10,7 +10,7 @@
 //   SIGTERM — `kill`, a CI job being cancelled, a timeout wrapper
 //   SIGHUP  — the terminal that started the run is closed
 //
-// Each handler stops the test run in progress, restores, then exits with
+// Each handler restores, then stops the test run in progress, then exits with
 // 128 + the signal's number, the code a shell reports for a process the signal
 // killed, so a caller still sees that the run was stopped rather than finished.
 //
@@ -54,6 +54,19 @@ export function runCollected(command, args, options = {}) {
     child.stderr.on("data", (b) => err.push(b));
     child.on("error", (e) => {
       error = e;
+    });
+    // The run's own process may end while its workers live on — killed from
+    // outside, or crashed. End whatever is left of its group, so no run
+    // outlives its result. On "exit", not "close": the workers hold the output
+    // pipes open, so "close" would wait on the very processes it should end.
+    // A group already empty is not an error.
+    child.on("exit", () => {
+      if (child.pid === undefined) return;
+      try {
+        process.kill(-child.pid, "SIGTERM");
+      } catch (e) {
+        if (e?.code !== "ESRCH") error ??= e;
+      }
     });
     child.on("close", (status, signal) => {
       if (running === child) running = null;

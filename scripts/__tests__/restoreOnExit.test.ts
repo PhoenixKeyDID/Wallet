@@ -141,7 +141,9 @@ describe("restoreOnExit", () => {
     expect(await sleeping(sleepFor)).toBe("");
   });
 
-  it("a signal to the whole group (a closed terminal), mid test run, restores and stops", async () => {
+  // The test run has a process group of its own, so the group signal does not
+  // reach it: the runner's handler ends it.
+  it("a signal to the runner's whole group (a closed terminal), mid test run, restores and ends the run", async () => {
     const sleepFor = uniqueSleep();
     const { code, text, ms } = await runAndSignal("SIGHUP", { wait: "child", group: true, sleepFor });
     expect(text).toBe(ORIGINAL);
@@ -157,6 +159,35 @@ describe("restoreOnExit", () => {
     expect(code).not.toBe(EXIT.SIGTERM);
     expect(stderr).toContain("could NOT be restored");
     expect(stderr).toContain("disk is read-only");
+  });
+
+  it("a test run killed from outside leaves none of its workers behind", async () => {
+    // As when `npx` alone is killed while vitest's workers run: the shell is
+    // killed, its background `sleep` (the "worker") must not outlive it.
+    const sleepFor = uniqueSleep();
+    const child = spawn(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { runCollected } from ${JSON.stringify(MODULE)};
+         const r = await runCollected("sh", ["-c", ${JSON.stringify(`sleep ${sleepFor} & wait`)}]);
+         console.log(JSON.stringify({ status: r.status, signal: r.signal }));`,
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let out = "";
+    child.stdout.on("data", (b: Buffer) => (out += b.toString()));
+    const exited = new Promise<number | null>((done) => child.on("exit", done));
+    const t0 = Date.now();
+    while (pgrep(sleepFor) === "" && Date.now() - t0 < 10_000) await new Promise((r) => setTimeout(r, 50));
+    expect(pgrep(sleepFor)).not.toBe("");
+    const shell = spawnSync("pgrep", ["-f", `^sh -c sleep ${sleepFor}`], { encoding: "utf8" }).stdout.trim();
+    expect(shell).toMatch(/^\d+$/);
+    process.kill(Number(shell), "SIGTERM");
+    expect(await exited).toBe(0);
+    expect(JSON.parse(out)).toEqual({ status: null, signal: "SIGTERM" });
+    expect(await sleeping(sleepFor)).toBe("");
   });
 
   it("the runner waits on its test runs without blocking the event loop", () => {
