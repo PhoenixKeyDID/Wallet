@@ -25,11 +25,12 @@
  * can be removed without a single test objecting.
  */
 import { readFileSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { classifyRun } from "./lib/classify-run.mjs";
 import { createTypechecker } from "./lib/typecheck-mutant.mjs";
+import { restoreOnExit, runCollected } from "./lib/restore-on-exit.mjs";
+import { constants as osConstants } from "node:os";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
 const HISTORY = "src/lib/cardano/history.ts";
@@ -955,16 +956,15 @@ const MUTANTS = [
   },
   {
     name: "spend written as (port.signAndSubmit)(…) with the refusal gone",
-    file: GOV,
-    from:
-      '    if (uncertainHash !== null) return toastError(t("uncertain_blocked"));\n' +
-      "    setBusy(true);\n" +
-      "    try {\n" +
-      "      const hash = await port.signAndSubmit(pending.built, network);",
-    to:
-      "    setBusy(true);\n" +
-      "    try {\n" +
-      "      const hash = await (port.signAndSubmit)(pending.built, network);",
+    // Two edits: a vote-delegation check now sits between the refusal and the spend.
+    edits: [
+      { file: GOV, from: '    if (uncertainHash !== null) return toastError(t("uncertain_blocked"));\n', to: "" },
+      {
+        file: GOV,
+        from: "      const hash = await port.signAndSubmit(pending.built, network);",
+        to: "      const hash = await (port.signAndSubmit)(pending.built, network);",
+      },
+    ],
   },
   {
     name: "clearing site data takes the warning down as if the reader had checked",
@@ -1008,21 +1008,19 @@ const MUTANTS = [
   {
     name: "the refusal is present but unreachable — wrapped in if (false)",
     file: GOV,
-    from: '    if (uncertainHash !== null) return toastError(t("uncertain_blocked"));\n    setBusy(true);',
-    to: '    if (false) { if (uncertainHash !== null) return toastError(t("uncertain_blocked")); }\n    setBusy(true);',
+    from: '    if (uncertainHash !== null) return toastError(t("uncertain_blocked"));\n',
+    to: '    if (false) { if (uncertainHash !== null) return toastError(t("uncertain_blocked")); }\n',
   },
   {
     name: 'spend written as port["signAndSubmit"] with the refusal gone',
-    file: GOV,
-    from:
-      '    if (uncertainHash !== null) return toastError(t("uncertain_blocked"));\n' +
-      "    setBusy(true);\n" +
-      "    try {\n" +
-      "      const hash = await port.signAndSubmit(pending.built, network);",
-    to:
-      "    setBusy(true);\n" +
-      "    try {\n" +
-      '      const hash = await port["signAndSubmit"](pending.built, network);',
+    edits: [
+      { file: GOV, from: '    if (uncertainHash !== null) return toastError(t("uncertain_blocked"));\n', to: "" },
+      {
+        file: GOV,
+        from: "      const hash = await port.signAndSubmit(pending.built, network);",
+        to: '      const hash = await port["signAndSubmit"](pending.built, network);',
+      },
+    ],
   },
   {
     name: "withdrawal ownership filter removed (a stranger's reward counts as ours)",
@@ -1122,14 +1120,21 @@ const MUTANTS = [
   {
     name: "the withdraw refusal is removed (the second door on one screen)",
     file: STAKING,
-    from: '    if (!withdrawReview) return;\n    if (uncertainHash !== null) return toastError(t("uncertain_blocked"));',
-    to: "    if (!withdrawReview) return;",
+    from:
+      '    if (uncertainHash !== null) return toastError(t("uncertain_blocked"));\n' +
+      "    setBusy(true);\n" +
+      "    try {\n" +
+      "      const hash = await port.signAndSubmit(withdrawReview.built, network);",
+    to:
+      "    setBusy(true);\n" +
+      "    try {\n" +
+      "      const hash = await port.signAndSubmit(withdrawReview.built, network);",
   },
   {
     name: "the governance refusal warns and falls through",
     file: GOV,
-    from: '    if (uncertainHash !== null) return toastError(t("uncertain_blocked"));\n    setBusy(true);',
-    to: '    if (uncertainHash !== null) toastError(t("uncertain_blocked"));\n    setBusy(true);',
+    from: '    if (uncertainHash !== null) return toastError(t("uncertain_blocked"));\n',
+    to: '    if (uncertainHash !== null) toastError(t("uncertain_blocked"));\n',
   },
   {
     // The notice's body tells the reader to go look the hash up. Putting it
@@ -1168,14 +1173,14 @@ const MUTANTS = [
     // every money screen and asks for a hash that exists nowhere.
     name: "the Koios door reports a rejection as a plain Error again",
     file: PROVIDER,
-    from: 'if (!res.ok) throw new SubmitRejectedError(res.status, text.slice(0, 300), "Koios /submittx");',
-    to: "if (!res.ok) throw new Error(`Koios /submittx → HTTP ${res.status}: ${text.slice(0, 300)}`);",
+    from: 'if (!res.ok) throw new SubmitRejectedError(res.status, text.slice(0, SUBMIT_DETAIL_LIMIT), "Koios /submittx");',
+    to: "if (!res.ok) throw new Error(`Koios /submittx → HTTP ${res.status}: ${text.slice(0, SUBMIT_DETAIL_LIMIT)}`);",
   },
   {
     name: "the Blockfrost-shaped door reports a rejection as a plain Error again",
     file: BLOCKFROST,
-    from: '    throw new SubmitRejectedError(res.status, text.slice(0, 300), "Chain endpoint /tx/submit");',
-    to: "    throw new Error(`Chain endpoint /tx/submit → HTTP ${res.status}: ${text.slice(0, 300)}`);",
+    from: '    throw new SubmitRejectedError(res.status, text.slice(0, SUBMIT_DETAIL_LIMIT), "Chain endpoint /tx/submit");',
+    to: "    throw new Error(`Chain endpoint /tx/submit → HTTP ${res.status}: ${text.slice(0, SUBMIT_DETAIL_LIMIT)}`);",
   },
   {
     name: "a 5xx counts as the node saying no (invites a second payment)",
@@ -1231,8 +1236,8 @@ const MUTANTS = [
   {
     name: "approval window prints the bare token name again (the website chose that name)",
     file: TX_SUMMARY_VIEW,
-    from: "${assetLabel(n)}",
-    to: '${assetLabel(n).split(" · ")[0]}',
+    from: " : assetLabel(asset);",
+    to: ' : assetLabel(asset).split(" · ")[0];',
   },
   {
     name: "a component that forwards its prop to a copy button is handed the revealed phrase",
@@ -2040,12 +2045,25 @@ const MUTANTS = [
     to: "if (false /* MUT_SF_INVALID */) {",
     marker: "MUT_SF_INVALID",
   },
+  // The signer's own certificate gate is the first of two: `summariseTx`, which
+  // the signer runs before any key is used, refuses with the same code. Lifting
+  // only this one is an equivalent mutant (the screen's gate still refuses, and
+  // has its own entry below), so a certificate is signed only with both gone.
   {
     name: "signer: a certificate from a website is signed",
-    file: SIGN_FOREIGN,
-    from: "if (countOf(b.get(4)) > 0) throw",
-    to: "if (false /* MUT_SF_CERT */) throw",
     marker: "MUT_SF_CERT",
+    edits: [
+      {
+        file: SIGN_FOREIGN,
+        from: "if (certs !== undefined && setOf(certs).length > 0) throw",
+        to: "if (certs !== undefined && false /* MUT_SF_CERT */) throw",
+      },
+      {
+        file: TX_SUMMARY,
+        from: 'if (n !== 0) bad("this transaction carries a certificate',
+        to: 'if (false) bad("this transaction carries a certificate',
+      },
+    ],
   },
   // ── Tokens a website's transaction creates: listed per unit, each one
   // holding the signature until the person ticks that unit. foreignMint.test.ts
@@ -2457,8 +2475,8 @@ const MUTANTS = [
   {
     name: "Sign reads the wallet again instead of signing from the view the summary used",
     file: APPROVE,
-    from: "const witnessSetHex = signForeignTx(cbor, account, phase.view, partial);",
-    to: "const witnessSetHex = signForeignTx(cbor, account, walletViewFrom(await localPort(account).getInputs(), await localPort(account).getOwnedAddressesHex()) /* MUT_SIGN_REREAD */, partial);",
+    from: "const witnessSetHex = signForeignTx(cbor, account, phase.view, partial, phase.confirmed ?? new Set());",
+    to: "const witnessSetHex = signForeignTx(cbor, account, walletViewFrom(await localPort(account).getInputs(), await localPort(account).getOwnedAddressesHex()) /* MUT_SIGN_REREAD */, partial, phase.confirmed ?? new Set());",
     marker: "MUT_SIGN_REREAD",
   },
   {
@@ -2866,7 +2884,7 @@ const MUTANTS = [
   {
     name: "after Abstain is sent, nobody re-reads the account and withdraw never opens",
     file: STAKING,
-    from: "    if (!voteInFlight || !rewardAddressBech32) return;",
+    from: "    if (!voteLookUp || !rewardAddressBech32) return;",
     to: "    if (true) return;",
   },
   {
@@ -3201,7 +3219,7 @@ const MUTANTS = [
   {
     name: "MUT58-ANYDREP: the Staking tab ends the record on any DRep read, not the one sent",
     file: STAKING,
-    from: "    accountReadAt > sentVoteDelegation.sentAt &&\n    voteDelegationLanded(sentVoteDelegation, accountState.delegatedDRep);\n",
+    from: "    accountReadAt > sentVoteDelegation.sentAt &&\n    voteDelegationLanded(sentVoteDelegation, accountState.delegatedDRep, accountReadAt);\n",
     to: "    accountReadAt > sentVoteDelegation.sentAt &&\n    accountState.delegatedDRep !== null; /* MUT58-ANYDREP */\n",
   },
   {
@@ -3241,10 +3259,14 @@ const MUTANTS = [
     to: "      true /* MUT58-GOVPENDING */\n",
     marker: "MUT58-GOVPENDING",
   },
+  // Since #74 the flag itself is cleared when the last watched record goes
+  // (MUT74-REREAD-CLEAR), so this gate is the only thing hiding the line while
+  // a record is still watched but nothing waiting is on screen (a send-back
+  // looked up with a DRep on the account) — the case its test now builds.
   {
     name: "MUT58-REREADGATE: the 're-read failed' line outlives the waiting it was about",
     file: STAKING,
-    from: "        {rereadFailed && (waiting || voteInFlight) && (\n",
+    from: '        {rereadFailed && (waiting || withdrawal === "held" || voteInFlight || staleReadShowsVote) && (\n',
     to: "        {rereadFailed && true /* MUT58-REREADGATE */ && (\n",
     marker: "MUT58-REREADGATE",
   },
@@ -4324,13 +4346,24 @@ const VITEST = [
 
 // `compiled`: every file the mutant edits passed the type-check, so the
 // grader can leave the run-time errors a fair mutant raises to the tests.
-const runTests = (compiled = false) => {
-  const r = spawnSync("npx", VITEST, {
+//
+// Awaited, not `spawnSync`: a signal handler only runs while the event loop is
+// free (scripts/lib/restore-on-exit.mjs). A test run ended by a signal is not
+// graded: "interrupted" stops the whole run. Ctrl-C or a closed terminal does
+// not reach the test run (it has a process group of its own); the runner's
+// handler takes those and exits. This path is for a test run ended from
+// outside on its own — killed for memory, or `kill`ed directly — whose result
+// says nothing about the mutant.
+let interruptedBy = null;
+const runTests = async (compiled = false) => {
+  const r = await runCollected("npx", VITEST, {
     cwd: REPO,
-    encoding: "utf8",
     env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
-    maxBuffer: 64 * 1024 * 1024,
   });
+  if (r.signal) {
+    interruptedBy = r.signal;
+    return "interrupted";
+  }
   return classifyRun(r.status ?? 1, `${r.stdout ?? ""}\n${r.stderr ?? ""}\n${r.error ? String(r.error) : ""}`, { compiled });
 };
 
@@ -4356,11 +4389,10 @@ const restoreAll = () => {
   for (const [rel, text] of originals) write(rel, text);
 };
 // A mutation left in place is a corrupted working tree, so restore on the way
-// out however this process ends.
-process.on("SIGINT", () => {
-  restoreAll();
-  process.exit(130);
-});
+// out however this process ends: a throw reaches the `finally` below, a signal
+// (Ctrl-C, `kill`, a cancelled job, a closed terminal) reaches this, which also
+// ends the test run in progress.
+restoreOnExit(restoreAll);
 
 let survived = 0;
 let unanchored = 0;
@@ -4384,7 +4416,8 @@ if (typecheckBaseline.typo.length || typecheckBaseline.other.length) {
 try {
   // Refuse to grade anything if the tree is already red: every mutation would
   // read as "caught" for a reason that has nothing to do with the mutation.
-  const baseline = typecheckOnly ? "pass" : runTests();
+  const baseline = typecheckOnly ? "pass" : await runTests();
+  if (baseline === "interrupted") throw new Error("interrupted");
   if (baseline !== "pass") {
     console.error("Baseline is already failing — fix that first; mutation results\n" +
       `measured against a red baseline mean nothing (baseline: ${baseline}).`);
@@ -4449,8 +4482,9 @@ try {
       unanchored += 1;
       continue;
     }
-    const result = runTests(compiled.unchecked.length === 0);
+    const result = await runTests(compiled.unchecked.length === 0);
     for (const rel of next.keys()) write(rel, originals.get(rel));
+    if (result === "interrupted") break;
     if (result === "broken") {
       console.error(`  MUTANT BROKEN  ← ${m.name}\n          (no test failed on behaviour: a syntax, compile or load error, an unhandled error, or a typo-class error such as "x is not defined")`);
       broken += 1;
@@ -4460,8 +4494,15 @@ try {
     console.log(`  ${caught ? "RED   " : "GREEN "}  ← ${m.name}`);
     if (!caught) survived += 1;
   }
+} catch (e) {
+  if (!interruptedBy) throw e;
 } finally {
   restoreAll();
+}
+
+if (interruptedBy) {
+  console.error(`\nStopped: the test run was ended by ${interruptedBy}; the source tree is restored, nothing more is graded.`);
+  process.exit(128 + (osConstants.signals[interruptedBy] ?? 0));
 }
 
 const bad = survived + unanchored + broken + staleUndeclared;
