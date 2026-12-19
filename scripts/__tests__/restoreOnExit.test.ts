@@ -79,12 +79,25 @@ function runAndSignal(
       if (!chunk.toString().includes("ready")) return;
       // The mutant is on disk before the signal, or the case proves nothing.
       if (readFileSync(file, "utf8") !== MUTATED) return fail(new Error("mutant was not written"));
-      // Let the child reach its wait before the signal lands.
-      setTimeout(() => {
+      const send = () => {
         sentAt = Date.now();
         if (group) process.kill(-child.pid!, signal);
         else child.kill(signal);
-      }, 300);
+      };
+      // Let the child reach its wait before the signal lands. Mid-run cases
+      // wait until the `sleep` is seen running, or a slow machine could signal
+      // before the run starts and the case would pass without testing it.
+      if (wait === "idle") return void setTimeout(send, 300);
+      const t0 = Date.now();
+      const poll = setInterval(() => {
+        if (pgrep(sleepFor) !== "") {
+          clearInterval(poll);
+          setTimeout(send, 100);
+        } else if (Date.now() - t0 > 10_000) {
+          clearInterval(poll);
+          fail(new Error("the test run never started"));
+        }
+      }, 50);
     });
     child.on("error", fail);
     child.on("exit", (code) =>

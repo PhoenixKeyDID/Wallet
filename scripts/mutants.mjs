@@ -4349,8 +4349,11 @@ const VITEST = [
 //
 // Awaited, not `spawnSync`: a signal handler only runs while the event loop is
 // free (scripts/lib/restore-on-exit.mjs). A test run ended by a signal is not
-// graded: "interrupted" stops the whole run, since the same signal (Ctrl-C, a
-// closed terminal) reached this process too.
+// graded: "interrupted" stops the whole run. Ctrl-C or a closed terminal does
+// not reach the test run (it has a process group of its own); the runner's
+// handler takes those and exits. This path is for a test run ended from
+// outside on its own — killed for memory, or `kill`ed directly — whose result
+// says nothing about the mutant.
 let interruptedBy = null;
 const runTests = async (compiled = false) => {
   const r = await runCollected("npx", VITEST, {

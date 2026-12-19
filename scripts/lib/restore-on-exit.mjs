@@ -87,12 +87,19 @@ export function restoreOnExit(restore, { exit = (code) => process.exit(code) } =
   const handlers = RESTORE_SIGNALS.map((signal) => {
     const handler = () => {
       let code = 128 + constants.signals[signal];
+      // Restore first, apart from stopping the run: a failure to end the run
+      // must not cost the tree. The run sees the original source a moment
+      // longer, which grades nothing — this process exits right after.
       try {
-        stopRunning();
         restore();
       } catch (e) {
         console.error(`Stopped by ${signal}, and the source tree could NOT be restored — check \`git status\`:\n  ${e?.stack ?? e}`);
         code = RESTORE_FAILED_EXIT;
+      }
+      try {
+        stopRunning();
+      } catch (e) {
+        console.error(`Stopped by ${signal}; the test run in progress could not be ended:\n  ${e?.stack ?? e}`);
       }
       exit(code);
     };
