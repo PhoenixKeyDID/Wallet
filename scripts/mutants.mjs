@@ -191,6 +191,8 @@ const TESTS = [
   "src/components/wallet/__tests__/MainnetGate.panels.test.tsx",
   // #101: the CIP-30 signer's own mainnet refusal lives in this file.
   "src/lib/cardano/__tests__/connect-guard.test.ts",
+  // #6: a custody balance shown only when the backend read it.
+  "src/components/wallet/__tests__/PhoenixCustodyPanel.test.tsx",
 ];
 
 /**
