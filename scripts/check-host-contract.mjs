@@ -31,7 +31,7 @@ import { join, dirname, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
-const CONTRACT = join(REPO, "docs", "host-contract.json");
+const CONTRACT = join(REPO, "Specs", "host-contract.json");
 const SRC = join(REPO, "src");
 const SOURCE_EXT = /\.(m|c)?[jt]sx?$/;
 
@@ -72,7 +72,7 @@ let contract;
 try {
   contract = JSON.parse(readFileSync(CONTRACT, "utf8"));
 } catch (e) {
-  console.error(`Host-contract guard FAILED — cannot read docs/host-contract.json: ${e.message}`);
+  console.error(`Host-contract guard FAILED — cannot read Specs/host-contract.json: ${e.message}`);
   process.exit(1);
 }
 
@@ -137,7 +137,7 @@ for (const d of mustInstall) {
 }
 
 if (fail.length) {
-  console.error("Host-contract guard FAILED — docs/host-contract.json is behind the code:\n");
+  console.error("Host-contract guard FAILED — Specs/host-contract.json is behind the code:\n");
   for (const f of fail) console.error(`  • ${f}`);
   console.error(
     "\nA host reads that file to wire this module in. Every line above is something\n" +

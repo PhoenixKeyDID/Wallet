@@ -71,6 +71,7 @@ const BALANCE = "src/components/wallet/BalanceView.tsx";
 const POPUP_CSS = "extension/src/popup.css";
 const COPY_BTN = "src/components/CopyBtn.tsx";
 const WALLET_HUB = "src/components/wallet/WalletHub.tsx";
+const CUSTODY = "src/components/wallet/PhoenixCustodyPanel.tsx";
 // The copy-button guard's own lists, which a mutant edits the way an author
 // would to make a new component look declared.
 const COPY_GUARD_TEST = "src/components/wallet/__tests__/SeedPhraseStep.test.tsx";
@@ -190,6 +191,8 @@ const TESTS = [
   "src/components/wallet/__tests__/MainnetGate.panels.test.tsx",
   // #101: the CIP-30 signer's own mainnet refusal lives in this file.
   "src/lib/cardano/__tests__/connect-guard.test.ts",
+  // #6: a custody balance shown only when the backend read it.
+  "src/components/wallet/__tests__/PhoenixCustodyPanel.test.tsx",
 ];
 
 /**
@@ -1289,6 +1292,42 @@ const MUTANTS = [
     file: WALLET_HUB,
     from: "<PhoenixCustodyPanel did={did} />",
     to: '<PhoenixCustodyPanel did={sessionStorage.getItem("phrase") ?? ""} />',
+  },
+  {
+    name: "custody: a missing addresses object crashes the panel again",
+    file: WALLET_LIB,
+    from: "entry.addresses?.fixed",
+    to: "entry.addresses!.fixed",
+  },
+  {
+    name: "custody: an unread balance is taken as zero",
+    file: WALLET_LIB,
+    from: "const lovelace = readQuantity(entry.balances?.lovelace);",
+    to: "const lovelace = readQuantity(entry.balances?.lovelace) ?? BigInt(0);",
+  },
+  {
+    name: "custody: an unreadable token quantity is dropped in silence",
+    file: WALLET_LIB,
+    from: "if (quantity === null) return { address, balance: null };",
+    to: "if (quantity === null) continue;",
+  },
+  {
+    name: "custody: a JSON number past 2^53 is shown after JSON.parse rounded it",
+    file: WALLET_LIB,
+    from: 'else if (typeof v === "number" && Number.isSafeInteger(v)) s = String(v);',
+    to: 'else if (typeof v === "number") s = String(v);',
+  },
+  {
+    name: "custody: a padded address reaches the card untrimmed",
+    file: WALLET_LIB,
+    from: 'fixed.trim() !== "" ? fixed.trim() : null;',
+    to: 'fixed.trim() !== "" ? fixed : null;',
+  },
+  {
+    name: "custody: a balance is shown although its address was not read",
+    file: CUSTODY,
+    from: "{custodyAddress && custody.balance ? (",
+    to: "{custody.balance ? (",
   },
   {
     name: "a second component in a file already on the list forwards its prop to a copy button",

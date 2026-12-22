@@ -1,7 +1,7 @@
 /**
  * The extension's own `@/lib/toast` — the half of the host contract nobody wrote.
  *
- * `docs/host-contract.json` lists five aliases the host is expected to supply.
+ * `Specs/host-contract.json` lists five aliases the host is expected to supply.
  * The web app supplies all five (`PhoenixKey-Frontend/tsconfig.json` maps them
  * into its own modules). The extension supplied **none**: `extension/vite.config.ts`
  * declared one catch-all `@ → src`, so every one of the five resolved back into

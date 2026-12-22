@@ -75,6 +75,8 @@
   "resolve_custody": "Tra ví custody",
   "anchor_name": "Tên tài sản neo",
   "custody_verify_note": "Địa chỉ này do máy chủ trả về. Trước khi nạp số tiền lớn, hãy đối chiếu nó trong ứng dụng Phoenix của bạn.",
+  "custody_address_unread": "Máy chủ tìm thấy ví custody của bạn nhưng lần này không trả về địa chỉ. Điều này không có nghĩa là ví trống — hãy thử lại sau.",
+  "custody_balance_unread": "Lần này chưa đọc được số dư ví custody của bạn. Điều này không có nghĩa là ví trống — hãy thử lại sau.",
   "phoenix_no_backend": "Chưa tìm thấy ví cho DID này. Có thể ví chưa được đăng ký, hoặc hệ thống đang bận — thử lại sau.",
   "balance_unavailable": "Chưa đọc được số dư — câu trả lời không về tới trang này. Địa chỉ vẫn hiển thị bên dưới.",
   "balance_loading": "Đang đọc số dư…",

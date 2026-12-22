@@ -50,7 +50,7 @@ const REPO = process.argv[2]
  * `assertNoUnscannedSourceRoot()` below is what stops that happening again. A
  * hand-maintained list drifts; a list that fails CI when it falls behind does not.
  */
-const SCAN_ROOTS = ["src", "extension", "scripts", "docs"];
+const SCAN_ROOTS = ["src", "extension", "scripts", "docs", "Specs"];
 
 /** Never source, or gated wholesale elsewhere. */
 const NOT_SOURCE = new Set([".git", "node_modules", "dist-extension", ".claude", "_Agents", "locales", ".github"]);

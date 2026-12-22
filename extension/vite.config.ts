@@ -167,7 +167,7 @@ export function manifestForBuild(
  * The extension is a **host** of this module, and until now it was one that
  * supplied nothing.
  *
- * `docs/host-contract.json` names five aliases a host is expected to point at
+ * `Specs/host-contract.json` names five aliases a host is expected to point at
  * its own implementations. The web app points all five at real ones. This
  * config declared a single catch-all, so all five resolved back into the
  * module's own stand-ins — and nothing failed, because they resolved

@@ -75,6 +75,8 @@
   "resolve_custody": "Resolve custody wallet",
   "anchor_name": "Anchor asset name",
   "custody_verify_note": "This address comes from the server. Before depositing a large amount, verify it in your Phoenix app.",
+  "custody_address_unread": "The server found your custody wallet but did not return its address this time. This does not mean the wallet is empty — try again later.",
+  "custody_balance_unread": "The balance of your custody wallet could not be read this time. This does not mean the wallet is empty — try again later.",
   "phoenix_no_backend": "No wallet found for this DID. It may not be registered yet, or the system is busy — try again later.",
   "balance_unavailable": "Balance not read — the reply never reached this page. Addresses are shown below.",
   "balance_loading": "Reading the balance…",
