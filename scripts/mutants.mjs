@@ -1312,6 +1312,18 @@ const MUTANTS = [
     to: "if (quantity === null) continue;",
   },
   {
+    name: "custody: a JSON number past 2^53 is shown after JSON.parse rounded it",
+    file: WALLET_LIB,
+    from: 'else if (typeof v === "number" && Number.isSafeInteger(v)) s = String(v);',
+    to: 'else if (typeof v === "number") s = String(v);',
+  },
+  {
+    name: "custody: a padded address reaches the card untrimmed",
+    file: WALLET_LIB,
+    from: 'fixed.trim() !== "" ? fixed.trim() : null;',
+    to: 'fixed.trim() !== "" ? fixed : null;',
+  },
+  {
     name: "custody: a balance is shown although its address was not read",
     file: CUSTODY,
     from: "{custodyAddress && custody.balance ? (",

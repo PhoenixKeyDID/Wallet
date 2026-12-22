@@ -57,9 +57,15 @@ export type CustodyView = {
   balance: { lovelace: bigint; assets: { unit: "lamp" | "carp"; quantity: bigint }[] } | null;
 };
 
-/** A non-negative whole quantity, or `null` — never a 0 standing in for "unknown". */
+/**
+ * A non-negative whole quantity, or `null` — never a 0 standing in for "unknown".
+ * A JSON number is taken only while it is a safe integer: past 2^53 `JSON.parse`
+ * has already rounded it, and showing that would be an exact-looking wrong balance.
+ */
 function readQuantity(v: unknown): bigint | null {
-  const s = typeof v === "string" || typeof v === "number" ? String(v) : "";
+  let s = "";
+  if (typeof v === "string") s = v;
+  else if (typeof v === "number" && Number.isSafeInteger(v)) s = String(v);
   return /^\d+$/.test(s) ? BigInt(s) : null;
 }
 

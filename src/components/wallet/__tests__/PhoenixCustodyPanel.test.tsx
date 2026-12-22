@@ -73,6 +73,9 @@ describe("PhoenixCustodyPanel — incomplete entries", () => {
     ["lovelace null", { balances: { lovelace: null } }],
     ["lovelace not a quantity", { balances: { lovelace: "n/a" } }],
     ["a token not a quantity", { balances: { lovelace: "5", lamp: "1.5" } }],
+    // JSON.parse has already rounded a number past 2^53: showing it would be a wrong exact balance.
+    ["lovelace a JSON number past 2^53", { balances: { lovelace: 2 ** 53 + 2 } }],
+    ["a token a JSON number past 2^53", { balances: { lovelace: "5", lamp: 2 ** 53 } }],
   ])("%s: shows the address, never a zero balance", async (_name, part) => {
     resolveWith({ addresses: { fixed: ADDRESS }, ...part });
     await screen.findByText(en.custody_balance_unread);
@@ -91,6 +94,17 @@ describe("PhoenixCustodyPanel — incomplete entries", () => {
       showReceive: true,
     });
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    ["padded mainnet address", `  ${ADDRESS}  `, ADDRESS, 1],
+    ["testnet address", "addr_test1zcustody", "addr_test1zcustody", 0],
+  ])("%s: the card gets the trimmed address and its network", async (_name, sent, shown, network) => {
+    resolveWith({ addresses: { fixed: sent }, balances: { lovelace: 7 } });
+    await screen.findByTestId("balance");
+    expect(m.balance).toHaveBeenLastCalledWith(
+      expect.objectContaining({ lovelace: BigInt(7), address: shown, network }),
+    );
   });
 
   it("no phoenix entry still reads as no wallet", async () => {
