@@ -420,7 +420,8 @@ export function buildProposal(
  * not a constant one submit could settle: measuring one wallet says nothing
  * about the next, or about the next release of the same one. The two signers
  * looked at attach exactly the required set: this module's own (submitted on
- * preprod) and Lace's (read from its open-source key-management package, not
+ * preprod: vote delegation 3fc001d6161012135cfa9a37e41390499a542cd6c48af466aebd63657218fce3,
+ * two witnesses, fee at the minimum) and Lace's (read from its open-source key-management package, not
  * submitted). For those the 4444 lovelace is overpaid; it is the price of never
  * handing a user of any other wallet a refusal they cannot act on.
  */

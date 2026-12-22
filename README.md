@@ -117,7 +117,9 @@ The `src/lib/cardano` core has no host dependencies — it relies only on
 ## Host contract
 
 **The contract is a file, not this section:** [`Specs/host-contract.json`](Specs/host-contract.json),
-checked against the code by `check:host-contract`. Prose here can fall behind an
+checked against the code by `check:host-contract`. `docs/host-contract.json` is a
+link to it, kept because the web host's CI still reads that path; it goes once the
+host reads `Specs/`. Prose here can fall behind an
 import; that file cannot, because CI fails when it does. It happened: a
 `src/lib/keystore` directory and a new dependency were added, one host had
 neither, and the wallet-creation screen was simply absent from the running site

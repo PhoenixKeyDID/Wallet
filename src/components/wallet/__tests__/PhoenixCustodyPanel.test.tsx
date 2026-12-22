@@ -73,9 +73,10 @@ describe("PhoenixCustodyPanel — incomplete entries", () => {
     ["lovelace null", { balances: { lovelace: null } }],
     ["lovelace not a quantity", { balances: { lovelace: "n/a" } }],
     ["a token not a quantity", { balances: { lovelace: "5", lamp: "1.5" } }],
-    // JSON.parse has already rounded a number past 2^53: showing it would be a wrong exact balance.
-    ["lovelace a JSON number past 2^53", { balances: { lovelace: 2 ** 53 + 2 } }],
-    ["a token a JSON number past 2^53", { balances: { lovelace: "5", lamp: 2 ** 53 } }],
+    // Parsed from the wire text, as the client does: JSON.parse turns 36000000000000001 into
+    // 36000000000000000, so the panel cannot tell a rounded number from a true one past 2^53.
+    ["lovelace a JSON number past 2^53", JSON.parse('{"balances":{"lovelace":36000000000000001}}')],
+    ["a token a JSON number past 2^53", JSON.parse('{"balances":{"lovelace":"5","lamp":9007199254740993}}')],
   ])("%s: shows the address, never a zero balance", async (_name, part) => {
     resolveWith({ addresses: { fixed: ADDRESS }, ...part });
     await screen.findByText(en.custody_balance_unread);
