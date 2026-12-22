@@ -27,6 +27,7 @@
       "extension/**",
       "locales/**",
       "docs/**",
+      "Specs/**",
       "README.md",
       ".github/**",
       "scripts/**",

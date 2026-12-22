@@ -1,7 +1,7 @@
 /**
  * The self-custody keystore is reachable from one place, and only one.
  *
- * `docs/Phoenix Wallet-Feat.md` §2.1a and the README both say it: the code that
+ * `Specs/Phoenix Wallet-Feat.md` §2.1a and the README both say it: the code that
  * holds a spendable seed lives in `src/lib/keystore/` and no other mode imports
  * it, which is what lets the spec claim the three key-free modes stay key-free.
  *
@@ -91,7 +91,7 @@ const SCAN = ["src", "extension", "scripts"];
  * keystore sat in a directory nobody walked. What a scanned file imports is
  * read, in any directory, so a relay is found by the edge that reaches it.
  */
-const NOT_SOURCE = new Set([".git", "node_modules", "dist-extension", ".claude", "_Agents", ".github", "docs", "locales"]);
+const NOT_SOURCE = new Set([".git", "node_modules", "dist-extension", ".claude", "_Agents", ".github", "docs", "Specs", "locales"]);
 /**
  * The one exclusion, and it is printed with every result. The gate's own tests
  * live here and spell keystore imports inside string fixtures — an alias such

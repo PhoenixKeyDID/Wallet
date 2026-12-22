@@ -416,10 +416,13 @@ export function buildProposal(
  * `buildVoteDelegation` use typhon's own `prepareTransaction`, so the old
  * comment naming "vote" here described a path this constant never touched.
  *
- * TODO(preprod): the remaining unknown is narrow, and it is NOT the arithmetic
- * above. It is how many witnesses a real CIP-95 signer attaches to a DREP_REG.
- * If a live submit shows it attaches exactly the required set, this margin can
- * go and the fee becomes exact.
+ * The margin stays. How many witnesses a signer attaches is the wallet's choice,
+ * not a constant one submit could settle: measuring one wallet says nothing
+ * about the next, or about the next release of the same one. The two signers
+ * looked at attach exactly the required set: this module's own (submitted on
+ * preprod) and Lace's (read from its open-source key-management package, not
+ * submitted). For those the 4444 lovelace is overpaid; it is the price of never
+ * handing a user of any other wallet a refusal they cannot act on.
  */
 const EXTRA_WITNESS_BYTES = 101;
 

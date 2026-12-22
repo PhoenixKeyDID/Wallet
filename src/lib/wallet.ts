@@ -27,26 +27,63 @@ export type WalletEntry = {
    * spec is explicit ("1 địa chỉ, KHÔNG active/stake") and `getAllWallets()`
    * builds it as `new StandardAddresses(walletAddress, null, null)`. There is
    * no `custody` field; it was never in the contract.
+   *
+   * Optional because the type describes what arrives, not what was promised: an
+   * entry without it is one whose address could not be read, never "no wallet".
    */
-  addresses: {
+  addresses?: {
     fixed?: string | null;
     active?: string | null;
     stake?: string | null;
     [k: string]: string | null | undefined;
-  };
+  } | null;
   /**
    * On-chain quantities arrive as JSON **strings**: the backend serialises them
    * with `ToStringSerializer` because total supply exceeds
    * `Number.MAX_SAFE_INTEGER`. Parse with `BigInt`; never compare against a
    * number literal — `"0" === 0` is false and that mistake has shipped before.
    */
-  balances: {
-    lovelace: string;
-    lamp?: string;
-    carp?: string;
-    [k: string]: string | undefined;
-  };
+  balances?: {
+    lovelace?: string | null;
+    lamp?: string | null;
+    carp?: string | null;
+    [k: string]: string | null | undefined;
+  } | null;
 };
+
+/** What a custody entry says, with `null` for each part that cannot be read. */
+export type CustodyView = {
+  address: string | null;
+  balance: { lovelace: bigint; assets: { unit: "lamp" | "carp"; quantity: bigint }[] } | null;
+};
+
+/** A non-negative whole quantity, or `null` — never a 0 standing in for "unknown". */
+function readQuantity(v: unknown): bigint | null {
+  const s = typeof v === "string" || typeof v === "number" ? String(v) : "";
+  return /^\d+$/.test(s) ? BigInt(s) : null;
+}
+
+/**
+ * Reads a phoenix entry without trusting its shape. The panel renders the
+ * result, so a throw here would take the whole page down, and a default would
+ * show an unread balance as an empty wallet.
+ */
+export function readCustodyEntry(entry: WalletEntry): CustodyView {
+  const fixed: unknown = entry.addresses?.fixed;
+  const address = typeof fixed === "string" && fixed.trim() !== "" ? fixed.trim() : null;
+
+  const lovelace = readQuantity(entry.balances?.lovelace);
+  if (lovelace === null) return { address, balance: null };
+  const assets: { unit: "lamp" | "carp"; quantity: bigint }[] = [];
+  for (const unit of ["lamp", "carp"] as const) {
+    const raw = entry.balances?.[unit];
+    if (raw == null) continue;
+    const quantity = readQuantity(raw);
+    if (quantity === null) return { address, balance: null };
+    assets.push({ unit, quantity });
+  }
+  return { address, balance: { lovelace, assets } };
+}
 
 export type AllWalletsResponse = {
   wallets: WalletEntry[];

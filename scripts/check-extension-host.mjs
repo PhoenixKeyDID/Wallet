@@ -1,7 +1,7 @@
 /**
  * The extension is a host. Check that it acts like one.
  *
- * `docs/host-contract.json` names five aliases a host is expected to point at
+ * `Specs/host-contract.json` names five aliases a host is expected to point at
  * its own implementations, and this repo ships a stand-in behind each so it
  * type-checks standing alone. The web app supplies all five. The extension
  * supplied none — `extension/vite.config.ts` declared a single catch-all — so
@@ -41,7 +41,7 @@ import { dirname, join } from "node:path";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = process.env.PHOENIX_DIST || join(REPO, "dist-extension");
-const contract = JSON.parse(readFileSync(join(REPO, "docs", "host-contract.json"), "utf8"));
+const contract = JSON.parse(readFileSync(join(REPO, "Specs", "host-contract.json"), "utf8"));
 
 /**
  * A string that appears in the stand-in and in nothing else.

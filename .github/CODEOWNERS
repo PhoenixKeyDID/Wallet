@@ -112,7 +112,7 @@
 /src/components/wallet/__tests__/ImportedWalletsPanel.test.tsx  @AladinContract @GreenSun-Tech
 
 # The two files a stranger reads first, and the ones a search engine indexes.
-# `docs/Phoenix Wallet-Feat.md` names the Midnight redemption portal and two
+# `Specs/Phoenix Wallet-Feat.md` names the Midnight redemption portal and two
 # dApp hosts; README carries the install instructions. A homoglyph swap here
 # reaches more people than one in any source file, and for a long time neither
 # was scanned at all.
@@ -120,6 +120,7 @@
 # The Apache-2.0 text, verbatim; its two links are the license's own. Named so
 # `check:urls`, which now reads every text file at the root, has a line to see.
 /LICENSE                                 @AladinContract @GreenSun-Tech
+/Specs/                                  @AladinContract @GreenSun-Tech
 /docs/                                   @AladinContract @GreenSun-Tech
 
 # The gate itself, and the rules that decide what is gated.

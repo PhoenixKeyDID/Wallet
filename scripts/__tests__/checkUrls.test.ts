@@ -33,13 +33,13 @@ const src = (t: string) =>
 const b64 = (t: string) => Buffer.from(src(t)).toString("base64");
 
 /**
- * Runs the guard on a tree holding the four scan roots, a CODEOWNERS made of
+ * Runs the guard on a tree holding the five scan roots, a CODEOWNERS made of
  * `owners` lines, and `files` (repo-relative path → text).
  */
 function check(files: Record<string, string | Buffer>, owners: string[] = [], rawOwnerLines: string[] = []) {
   const root = mkdtempSync(join(tmpdir(), "check-urls-"));
   try {
-    for (const d of ["src", "extension", "scripts", "docs", ".github"]) mkdirSync(join(root, d), { recursive: true });
+    for (const d of ["src", "extension", "scripts", "docs", "Specs", ".github"]) mkdirSync(join(root, d), { recursive: true });
     writeFileSync(
       join(root, ".github", "CODEOWNERS"),
       [...owners.map((o) => `${o}  @owner`), ...rawOwnerLines].join("\n") + "\n",

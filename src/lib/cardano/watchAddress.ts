@@ -6,7 +6,7 @@ import { toNetworkId, type PhoenixNetwork } from "@/lib/cardano";
  * Validate a single bech32 address for the watch-only-by-address view.
  *
  * This is the *safer* of the two watch-only inputs and the spec says so
- * (`docs/Phoenix Wallet-Feat.md` §7): one address links nothing and amplifies
+ * (`Specs/Phoenix Wallet-Feat.md` §7): one address links nothing and amplifies
  * nothing, while an `acct_xvk` exposes the whole account's history and turns any
  * single leaked child key into a total loss (§2.2). Nothing derives here — the
  * address is used exactly as given.

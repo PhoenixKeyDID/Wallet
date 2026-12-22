@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { toastApiError } from "@/lib/toast";
 import { anchorAssetNameHex, type PhoenixNetwork } from "@/lib/cardano";
 import { ApiError } from "@/lib/api";
-import { getAllWallets, type WalletEntry } from "@/lib/wallet";
+import { getAllWallets, readCustodyEntry, type WalletEntry } from "@/lib/wallet";
 import { BalanceView } from "./BalanceView";
 import { ImportedWalletsPanel } from "./ImportedWalletsPanel";
 import { CopyBtn } from "@/components/CopyBtn";
@@ -66,7 +66,8 @@ export function PhoenixCustodyPanel({ did }: Props) {
   // than the panel.
   // The old `addresses.custody ?? addresses.fixed` fallback read a field the
   // backend never sends; only the fallback kept it working.
-  const custodyAddress = phoenix?.addresses.fixed ?? null;
+  const custody = phoenix ? readCustodyEntry(phoenix) : null;
+  const custodyAddress = custody?.address ?? null;
   /**
    * Which network this custody address is on, read off the address itself.
    *
@@ -81,17 +82,12 @@ export function PhoenixCustodyPanel({ did }: Props) {
    * Unresolved reads as testnet, which is the side that declines to price.
    */
   const custodyNetwork: PhoenixNetwork = custodyAddress?.startsWith("addr1") ? 1 : 0;
-  const lovelace = phoenix ? BigInt(String(phoenix.balances.lovelace ?? 0)) : BigInt("0");
-  const assets = phoenix
-    ? (["lamp", "carp"] as const)
-        .filter((k) => phoenix.balances[k] != null)
-        .map((k) => ({
-          unit: k,
-          policyId: k,
-          assetNameHex: Buffer.from(k.toUpperCase()).toString("hex"),
-          quantity: BigInt(String(phoenix.balances[k])),
-        }))
-    : [];
+  const assets = (custody?.balance?.assets ?? []).map(({ unit, quantity }) => ({
+    unit,
+    policyId: unit,
+    assetNameHex: Buffer.from(unit.toUpperCase()).toString("hex"),
+    quantity,
+  }));
 
   return (
     <div className="space-y-4">
@@ -140,18 +136,32 @@ export function PhoenixCustodyPanel({ did }: Props) {
         </div>
       )}
 
-      {phoenix ? (
+      {custody ? (
         <>
           {custodyAddress && (
             <p className="text-xs text-amber-brand px-1">{t("custody_verify_note")}</p>
           )}
-          <BalanceView
-            lovelace={lovelace}
-            assets={assets}
-            network={custodyNetwork}
-            address={custodyAddress}
-            showReceive={!!custodyAddress}
-          />
+          {/* Without the address the network is unknown, so a balance would be
+              labelled as test money whether it is or not: nothing is shown. */}
+          {custodyAddress && custody.balance ? (
+            <BalanceView
+              lovelace={custody.balance.lovelace}
+              assets={assets}
+              network={custodyNetwork}
+              address={custodyAddress}
+              showReceive
+            />
+          ) : (
+            <p role="alert" className="text-xs text-amber-brand px-1">
+              {custodyAddress ? t("custody_balance_unread") : t("custody_address_unread")}
+            </p>
+          )}
+          {custodyAddress && !custody.balance && (
+            <div className="flex items-center justify-between gap-2 px-1">
+              <p className="mono text-xs text-text-dim break-all">{custodyAddress}</p>
+              <CopyBtn value={custodyAddress} />
+            </div>
+          )}
         </>
       ) : (
         anchorName && (

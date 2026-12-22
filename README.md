@@ -19,12 +19,12 @@ simply importing the frontend's modules.
 
 | Where the work goes | Repo |
 |---|---|
-| This module: Cardano core, wallet UI, its own spec in `docs/` | **`PhoenixKeyDID/Wallet`** (here) |
+| This module: Cardano core, wallet UI, its own spec in `Specs/` | **`PhoenixKeyDID/Wallet`** (here) |
 | Mounting it in the web app: routes, design tokens, i18n registration, session wiring | `PhoenixKeyDID/PhoenixKey-Frontend` |
 | Backend endpoints it reads (`/wallet/{did}/all`) | `PhoenixKeyDID/PhoenixKey-Database` |
 | Canonical protocol specs (`PhoenixKey-*.md`) | `PhoenixKeyDID/PhoenixKey-Specs` |
 
-`docs/Phoenix Wallet-Feat.md` is this module's own spec and security model and
+`Specs/Phoenix Wallet-Feat.md` is this module's own spec and security model and
 lives here on purpose, next to the code it describes. The platform-wide specs it
 refers to (Wallet API v2, Rebirthme, DappConnector) are canonical in
 `PhoenixKey-Specs` — when the two disagree, that repo wins.
@@ -34,10 +34,10 @@ refers to (Wallet API v2, Rebirthme, DappConnector) are canonical in
 > review. Do not use it to move funds you cannot afford to lose, and do not
 > import a high-value wallet here yet.
 
-**Full specification & security model:** [`docs/Phoenix Wallet-Feat.md`](<docs/Phoenix Wallet-Feat.md>).
+**Full specification & security model:** [`Specs/Phoenix Wallet-Feat.md`](<Specs/Phoenix Wallet-Feat.md>).
 
-**Security audit scope (browser extension):** [`docs/extension-audit-scope.md`](docs/extension-audit-scope.md).
-**Contribution tiers (which paths an outside contributor may be paid to change):** [`docs/contribution-tiers.json`](docs/contribution-tiers.json).
+**Security audit scope (browser extension):** [`Specs/extension-audit-scope.md`](Specs/extension-audit-scope.md).
+**Contribution tiers (which paths an outside contributor may be paid to change):** [`docs/contribution-tiers.json`](docs/contribution-tiers.json). It stays in `docs/`, apart from the specs in `Specs/`, because the marketplace reads it at exactly that path.
 
 ## Design: where your keys live
 
@@ -69,7 +69,7 @@ reach it — the content script and the injected provider relay bytes and hold
 nothing. `bun run check:keystore-boundary` fails CI if that ever stops being
 true: this sentence is what makes the other modes safe to describe as key-free,
 so it is checked rather than remembered. Full threat model:
-[`docs/Phoenix Wallet-Feat.md`](<docs/Phoenix Wallet-Feat.md>) §2.1 / §2.1a.
+[`Specs/Phoenix Wallet-Feat.md`](<Specs/Phoenix Wallet-Feat.md>) §2.1 / §2.1a.
 
 - **Traditional use** — connect a standard Cardano extension (or watch an
   account key). No DID needed; no data goes to the Phoenix backend. (Reading
@@ -116,7 +116,7 @@ The `src/lib/cardano` core has no host dependencies — it relies only on
 
 ## Host contract
 
-**The contract is a file, not this section:** [`docs/host-contract.json`](docs/host-contract.json),
+**The contract is a file, not this section:** [`Specs/host-contract.json`](Specs/host-contract.json),
 checked against the code by `check:host-contract`. Prose here can fall behind an
 import; that file cannot, because CI fails when it does. It happened: a
 `src/lib/keystore` directory and a new dependency were added, one host had
@@ -273,13 +273,13 @@ session at all — they never touch the Phoenix backend.
 
 ```bash
 bun install
-bun run test          # 2157 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
+bun run test          # 2168 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
 bun run typecheck
 bun run check:locales # 4 languages × 2 namespaces must stay in step
 bun run check:i18n-keys # every key the code asks for has a string — locale parity cannot see a key missing from all four
 bun run check:host-contract # what a host must wire up, checked against what the code imports
 bun run check:extension-host # the extension supplies what a host owes, measured in the built bundle
-bun run check:urls    # no ungated outbound URL at the repo root or under src/, extension/, scripts/, docs/
+bun run check:urls    # no ungated outbound URL at the repo root or under src/, extension/, scripts/, docs/, Specs/
 bun run check:tiers-codeowners # CODEOWNERS paths and everything a forbidden file imports are forbidden in docs/contribution-tiers.json; paid tiers list tracked files only
 bun run check:node-globals # the Node-globals shim is imported before @stricahq
 bun run check:keystore-boundary # only the key-holding screens and the bundle smoke check may import the keystore

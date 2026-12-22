@@ -22,7 +22,7 @@ import { CopyBtn } from "@/components/CopyBtn";
  * A single address links nothing and amplifies nothing. An `acct_xvk` exposes
  * every address of the account — past, future, and unused — and, per §2.2, turns
  * the leak of any ONE child private key into the loss of the whole account.
- * `docs/Phoenix Wallet-Feat.md` §7 says the address path should therefore be
+ * `Specs/Phoenix Wallet-Feat.md` §7 says the address path should therefore be
  * offered ahead of the key path; this is that ordering.
  */
 type WatchMode = "address" | "xvk";

@@ -75,6 +75,8 @@
   "resolve_custody": "解析托管钱包",
   "anchor_name": "锚定资产名称",
   "custody_verify_note": "此地址来自服务器。在存入大额之前，请在你的 Phoenix 应用中核对。",
+  "custody_address_unread": "服务器找到了您的托管钱包，但这次没有返回地址。这并不表示钱包为空 — 请稍后再试。",
+  "custody_balance_unread": "这次未能读取您托管钱包的余额。这并不表示钱包为空 — 请稍后再试。",
   "phoenix_no_backend": "未找到该 DID 的钱包。可能尚未注册，或系统繁忙 — 请稍后再试。",
   "balance_unavailable": "未读取到余额——回复没有到达此页面。地址显示如下。",
   "balance_loading": "正在读取余额…",
