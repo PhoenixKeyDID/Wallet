@@ -53,7 +53,7 @@ jobs:
     # the job then waits in "Set up runner" for a slot it shares with other
     # repositories; that wait has been measured at over 28 minutes, and a limit
     # of 30 cancelled runs before the tests could finish. This limit leaves room
-    # for the queue. The step that can hang has its own, shorter one.
+    # for the queue. The steps that do real work have their own, shorter ones.
     timeout-minutes: 120
     steps:
       # Actions are pinned to a commit, not a tag: a tag can be moved to point at
@@ -83,6 +83,7 @@ jobs:
           bun-version: 1.3.14
 
       - name: Install dependencies
+        timeout-minutes: 10
         run: bun install --frozen-lockfile
 
       - name: Typecheck
@@ -92,7 +93,7 @@ jobs:
       # (phoenix_address.rs) — a failure here means the browser derivation has
       # drifted from the canonical CLI derivation.
       - name: Test
-        # About two minutes when the machine is free.
+        # Under a minute when the machine is free.
         timeout-minutes: 20
         run: bun run test
 
@@ -154,6 +155,7 @@ jobs:
       # them), and a missing Node global crashes the popup into a blank page.
       # Measured on 2026-08-29: the second one was real and shipping.
       - name: Browser bundle runs with no Node globals
+        timeout-minutes: 10
         run: bun run check:bundle
 
       # Everything above this line checks source. This builds and checks the
@@ -161,6 +163,7 @@ jobs:
       # entry or an unparseable manifest leaves every source gate green and the
       # extension unloadable — nothing else in CI ever ran the shipping build.
       - name: Build the extension package
+        timeout-minutes: 10
         run: bun run build:extension
 
       # `host_permissions` decides who this wallet may talk to, and widening it

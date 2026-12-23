@@ -1378,7 +1378,10 @@ describe("the mainnet sentence belongs to the account that was refused", () => {
       fireEvent.click(view.getByText(en.local_unlock_cta));
       await waitFor(() => expect(ports.length).toBe(before + 1), { timeout: 20_000 });
       await waitFor(() => expect(view.container.textContent).toContain(en.cip30_connected));
-      expect(view.queryByTestId("mainnet-blocked")).toBeNull();
+      // The effect that opens the port also clears the sentence, and React
+      // draws that one render later: on a slow machine "Connected" and the old
+      // sentence are both there for a moment.
+      await waitFor(() => expect(view.queryByTestId("mainnet-blocked")).toBeNull());
     } finally {
       w.network = 0;
     }
