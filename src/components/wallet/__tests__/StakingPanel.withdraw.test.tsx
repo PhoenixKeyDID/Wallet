@@ -11,6 +11,7 @@
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, cleanup, fireEvent, screen, waitFor, configure, act } from "@testing-library/react";
+import { advanceClock } from "./advanceClock";
 import i18next, { type i18n as I18n } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { type ReactNode, useState } from "react";
@@ -279,9 +280,7 @@ describe("StakingPanel withdraw door: rewards, no vote delegation", () => {
     // /tx_status has it in a block, but /account_info (another Koios instance)
     // still reads no DRep. Clearing on the hash alone brought Abstain back.
     m.fetchTxSeen.mockResolvedValue(true);
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     expect(m.fetchTxSeen).toHaveBeenCalledWith(NETWORK, TX_HASH);
     const readsAfterFirstTick = m.getStakeAccountState.mock.calls.length;
     expect(readsAfterFirstTick).toBeGreaterThanOrEqual(3); // mount, tick, re-read on the hit
@@ -289,18 +288,14 @@ describe("StakingPanel withdraw door: rewards, no vote delegation", () => {
     expect(abstainButton()).toBeNull();
     expect(screen.queryByText(en.withdraw_needs_drep)).toBeNull();
     // Still polling: the next tick asks again.
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     expect(m.getStakeAccountState.mock.calls.length).toBeGreaterThan(readsAfterFirstTick);
     expect(screen.getByText(en.vote_delegation_pending)).toBeTruthy();
     expect(abstainButton()).toBeNull();
 
     // The account read catches up: the record goes, withdraw opens.
     m.getStakeAccountState.mockResolvedValue(account(REWARDS, "drep_always_abstain"));
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     await waitFor(() => expect(screen.queryByText(en.vote_delegation_pending)).toBeNull());
     expect(withdrawButton()?.disabled).toBe(false);
   });
@@ -317,9 +312,7 @@ describe("StakingPanel withdraw door: rewards, no vote delegation", () => {
     expect(m.getStakeAccountState).toHaveBeenCalledTimes(1);
 
     m.getStakeAccountState.mockResolvedValue(account(REWARDS, "drep_always_abstain"));
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     expect(m.getStakeAccountState).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(withdrawButton()?.disabled).toBe(false));
     expect(screen.queryByText(en.vote_delegation_pending)).toBeNull();
@@ -402,9 +395,7 @@ describe("StakingPanel: a vote delegation in flight, over time and through a fai
     m.getStakeAccountState.mockResolvedValue(account(REWARDS, null));
     renderWithSentVote({ account: ACCOUNT, network: NETWORK, sentAt: Date.now(), txHash: TX_HASH, drepBefore: null });
     await screen.findByText(en.vote_delegation_pending);
-    await act(async () => {
-      vi.advanceTimersByTime(DELEGATION_UNSEEN_MS + 20_000);
-    });
+    await advanceClock(DELEGATION_UNSEEN_MS + 20_000);
     expect(await screen.findByText(startsLike("vote_delegation_unseen"))).toBeTruthy();
     expect(screen.queryByText(en.vote_delegation_pending)).toBeNull();
   });
@@ -519,9 +510,7 @@ describe("StakingPanel: a withdrawal just sent is held until the balance or the 
     await withdrawThroughUi(port);
     await screen.findByText(en.withdraw_sent_waiting);
     m.getStakeAccountState.mockResolvedValue(account(BigInt(0), "drep_always_abstain"));
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     expect(await screen.findByText(en.withdraw_no_rewards)).toBeTruthy();
     expect(screen.queryByText(en.withdraw_sent_waiting)).toBeNull();
     expect(withdrawButton()!.disabled).toBe(true);
@@ -539,15 +528,11 @@ describe("StakingPanel: a withdrawal just sent is held until the balance or the 
     await screen.findByText(en.withdraw_sent_waiting);
     // One tick short of the window: still held. The window is counted on the
     // monotonic clock (`performance.now()`), which only the ticks move.
-    await act(async () => {
-      vi.advanceTimersByTime(WITHDRAWAL_WATCH_LIMIT_MS - 40_000);
-    });
+    await advanceClock(WITHDRAWAL_WATCH_LIMIT_MS - 40_000);
     expect(screen.getByText(en.withdraw_sent_waiting)).toBeTruthy();
     expect(withdrawButton()).toBeNull();
     // Past it: the transaction can no longer land, so the balance on screen is real.
-    await act(async () => {
-      vi.advanceTimersByTime(40_000);
-    });
+    await advanceClock(40_000);
     await waitFor(() => expect(withdrawButton()?.disabled).toBe(false));
     expect(screen.queryByText(en.withdraw_sent_waiting)).toBeNull();
     // The record is handed back once, so the parent stops carrying it.
@@ -576,9 +561,7 @@ describe("StakingPanel: a withdrawal just sent is held until the balance or the 
 
     m.getStakeAccountState.mockResolvedValue(account(BigInt(0), "drep_always_abstain"));
     vi.setSystemTime(Date.now() + 1_000);
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     expect(await screen.findByText(en.withdraw_no_rewards)).toBeTruthy();
     expect(screen.queryByText(en.withdraw_sent_waiting)).toBeNull();
 
@@ -601,9 +584,7 @@ describe("#57: a held withdrawal, a re-read that fails, a balance that grows, an
     expect(screen.queryByText(en.stake_reread_failed)).toBeNull();
 
     m.getStakeAccountState.mockRejectedValue(new Error("indexer down"));
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     expect(await screen.findByText(en.stake_reread_failed)).toBeTruthy();
     // Still held: a failed read says nothing about the withdrawal.
     expect(screen.getByText(en.withdraw_sent_waiting)).toBeTruthy();
@@ -617,9 +598,7 @@ describe("#57: a held withdrawal, a re-read that fails, a balance that grows, an
     await withdrawThroughUi(port);
     await screen.findByText(en.withdraw_sent_waiting);
     m.getStakeAccountState.mockResolvedValue(account(REWARDS + BigInt(1_000_000), "drep_always_abstain"));
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     await waitFor(() => expect(withdrawButton()?.disabled).toBe(false));
     expect(screen.queryByText(en.withdraw_sent_waiting)).toBeNull();
   });
@@ -639,9 +618,7 @@ describe("#57: a held withdrawal, a re-read that fails, a balance that grows, an
     vi.setSystemTime(Date.now() - 3_600_000);
     // The next read, started after the step, answers with the balance gone.
     m.getStakeAccountState.mockResolvedValue(account(BigInt(0), "drep_always_abstain"));
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     expect(await screen.findByText(en.withdraw_no_rewards)).toBeTruthy();
     expect(screen.queryByText(en.withdraw_sent_waiting)).toBeNull();
   });
@@ -712,16 +689,12 @@ describe("#58: the timed re-read behind a vote delegation in flight", () => {
 
     // An answer of an unexpected shape throws inside the read; so does a dead indexer.
     m.getStakeAccountState.mockRejectedValue(new Error("Indexer response has no delegated_drep field"));
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     expect(await screen.findByText(en.stake_reread_failed)).toBeTruthy();
     expect(screen.getByText(en.vote_delegation_pending)).toBeTruthy();
 
     m.getStakeAccountState.mockResolvedValue(account(REWARDS, null));
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     await waitFor(() => expect(screen.queryByText(en.stake_reread_failed)).toBeNull());
     expect(screen.getByText(en.vote_delegation_pending)).toBeTruthy();
   });
@@ -754,9 +727,7 @@ describe("#57 review: a withdrawal looked up by hash, and reads ordered by count
   const PAST_UNSEEN_TICKS = DELEGATION_UNSEEN_MS / 20_000 + 1;
   const ticks = async (n: number) => {
     for (let i = 0; i < n; i += 1) {
-      await act(async () => {
-        vi.advanceTimersByTime(20_000);
-      });
+      await advanceClock(20_000);
     }
   };
 
@@ -885,9 +856,7 @@ describe("#72: the confirm re-check and the release while the panel stays open",
     // review screen stays up (it has no line of its own for the door), so the
     // state shows through what Confirm does with it.
     m.fetchTxSeen.mockResolvedValue(true);
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
 
     // Confirm behind the held door: refused, the review closed, nothing
     // signed, and the closed door's waiting line is what is left on screen.
@@ -914,17 +883,13 @@ describe("#72: the confirm re-check and the release while the panel stays open",
 
     // A read after the send shows the balance gone: the door opens.
     m.getStakeAccountState.mockResolvedValue(account(BigInt(0), "drep_always_abstain"));
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     expect(await screen.findByText(en.withdraw_no_rewards)).toBeTruthy();
     expect(screen.queryByText(en.withdraw_sent_waiting)).toBeNull();
 
     // The window closes with the panel still open: the record goes, handed
     // back once, so the parent stops carrying it.
-    await act(async () => {
-      vi.advanceTimersByTime(WITHDRAWAL_WATCH_LIMIT_MS);
-    });
+    await advanceClock(WITHDRAWAL_WATCH_LIMIT_MS);
     await waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
     expect(settled).toHaveBeenCalledWith(TX_HASH);
     expect(screen.queryByText(en.withdraw_sent_waiting)).toBeNull();
