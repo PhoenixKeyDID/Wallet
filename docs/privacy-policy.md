@@ -16,25 +16,30 @@ All of this stays in your browser profile. The extension does not sync or upload
   the wallet is unlocked, the decrypted key is held in memory only.
 - **Details of each wallet that are not secret, and are not encrypted**: the name you gave it, its first
   address, its network, when it was created, and the account number you last used.
-- **Two preferences**: which test network you chose (Preview or Preprod), and the currency for the
-  optional price display, if you chose one.
-- **Reminders about transactions you sent.** If the network did not confirm that it received a
-  transaction, the wallet keeps that transaction's ID until you say you have checked it, so that you are
-  warned before sending again. If you delegate your vote, the wallet keeps the transaction ID, your
-  staking address, the time, and your earlier and new choice of representative, so that it does not offer
-  you a second, paid delegation while the first is on its way. These records are not encrypted.
+- **One preference**: the currency for the optional price display, if you chose one.
+- **Reminders about transactions you sent from the wallet itself.** These are not encrypted. Each is filed
+  under the network and an identifier of your staking key.
+  - If the network did not confirm that it received a transaction, the wallet keeps that transaction's ID
+    until you say you have checked it, so that you are warned before sending again. For a transaction
+    requested by a website, this warning lasts only while the approval window is open.
+  - If you delegate your vote, the wallet keeps the transaction ID, your staking address, the time, and
+    your earlier and new choice of representative, so that it does not offer you a second, paid delegation
+    while the first is on its way. Once the delegation is on the blockchain, the wallet keeps your earlier
+    choice and the time. It uses that record for about two hours, but the record can stay stored longer.
 - **Sites you connected** (their web address only, such as `https://example.com`), kept in session
   storage, which Chrome clears when the browser closes.
 
-If you use "Export encrypted backup", the wallet writes an encrypted file to the place you choose.
+If you use "Export encrypted backup", the wallet writes a file to the place you choose. The
+recovery phrase in it is encrypted; the wallet's name is not, and is also part of the file name.
 
 ## 2. Who the extension contacts, and what they see
 
 - **Koios** (`api.koios.rest`, `preprod.koios.rest`, `preview.koios.rest`) — the public Cardano indexer
   used to read balances, history, staking and governance data and to broadcast transactions you sign.
-  Koios sees the addresses the wallet asks about and your IP address. The history screen asks about the
-  account's addresses together, so Koios can link them. Transactions you sign are public on the Cardano
-  blockchain once sent.
+  Koios sees the addresses the wallet asks about, what you type when you search for a stake pool or a
+  representative, and your IP address. Each time you unlock a wallet, it asks for the balance of all the
+  account's addresses together, so Koios can tell that they belong to the same person. Transactions you
+  send are public on the Cardano blockchain.
 - **CoinGecko** (`api.coingecko.com`) — only if you turn on a price currency, and only on mainnet. It is
   off by default. The request asks only for the ADA price in that currency; CoinGecko sees your IP
   address, not your addresses or amounts.
@@ -59,13 +64,16 @@ Wallet is installed. It learns nothing about your wallet unless you approve a co
 None. The extension contains no analytics, telemetry, advertising or tracking code, and its security
 policy limits its connections to the hosts listed in section 2.
 
-We do not sell user data, transfer it for unrelated purposes, or use it for creditworthiness or lending.
+Our use of user data complies with the
+[Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq),
+including the [Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use)
+requirements. We do not sell user data, transfer it for unrelated purposes, or use it for creditworthiness or lending.
 
 ## 4. How to delete your data
 
 - **Remove one saved wallet**: in the wallet list, choose Remove on a wallet that is not the one
   currently open. You are asked for its password and some of its recovery words. This deletes the
-  encrypted copy and the details stored with it, not the reminders and preferences from section 1.
+  encrypted copy and the details stored with it, not the reminders and the price currency from section 1.
   Without the recovery phrase, funds in that wallet cannot be recovered.
 - **Remove everything**: uninstall the extension (`chrome://extensions` → Phoenix Wallet → Remove).
   Chrome then deletes the extension's stored data. Make sure you have your recovery phrase first.
