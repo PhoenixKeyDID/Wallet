@@ -19,6 +19,7 @@
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, cleanup, fireEvent, screen, waitFor, configure, within, act } from "@testing-library/react";
+import { advanceClock } from "./advanceClock";
 import i18next, { type i18n as I18n } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import type { ReactNode } from "react";
@@ -299,12 +300,8 @@ describe("FIX-R2: a sent vote delegation found by its hash clears the line", () 
 
   /** Past the ten-minute "unseen" mark, in two steps: the first tick, then the rest. */
   async function passTenMinutes() {
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
-    await act(async () => {
-      vi.advanceTimersByTime(DELEGATION_UNSEEN_MS);
-    });
+    await advanceClock(20_000);
+    await advanceClock(DELEGATION_UNSEEN_MS);
   }
 
   it("(a) X → X: the DRep before is the target, the tx is in a block ⇒ no 'unseen' line", async () => {
@@ -344,9 +341,7 @@ describe("FIX-R2: a sent vote delegation found by its hash clears the line", () 
 
     // The read answers with the DRep: the hash hit is confirmed, the line goes.
     m.getVoteDelegationState.mockResolvedValue({ found: true, status: "registered", delegatedDRep: DREP });
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     await waitFor(() => expect(screen.queryByText(startsLike("vote_delegation_unseen"))).toBeNull());
     expect(screen.queryByText(en.gov_delegate_pending)).toBeNull();
   });
@@ -374,9 +369,7 @@ describe("FIX-R2: a sent vote delegation found by its hash clears the line", () 
     await delegateOnGovernance(port);
 
     m.fetchTxSeen.mockRejectedValue(new Error("koios down"));
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     expect(m.fetchTxSeen).toHaveBeenCalled();
     expect(await screen.findByText(en.gov_delegate_pending)).toBeTruthy();
   });
@@ -477,9 +470,7 @@ describe("FIX-R4: a found hash ends the record only when the account shows the s
 
     m.fetchTxSeen.mockResolvedValue(true);
     for (let i = 0; i < 3; i++) {
-      await act(async () => {
-        vi.advanceTimersByTime(20_000);
-      });
+      await advanceClock(20_000);
     }
     expect(m.fetchTxSeen).toHaveBeenCalledWith(NETWORK, "cd".repeat(32));
     // The account still reads X: not the choice sent. The record stays.
@@ -487,9 +478,7 @@ describe("FIX-R4: a found hash ends the record only when the account shows the s
     expect(window.localStorage.getItem(storageKey())).not.toBeNull();
 
     m.getVoteDelegationState.mockResolvedValue({ found: true, status: "registered", delegatedDRep: DREP });
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     await waitFor(() => expect(screen.queryByText(en.gov_delegate_pending)).toBeNull());
   });
 
@@ -648,9 +637,7 @@ describe("A released withdrawal record is let go, not just looked past", () => {
 
     // It lands: the re-read shows the balance gone.
     m.getStakeAccountState.mockResolvedValue(account(BigInt(0), "drep_always_abstain"));
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     expect(await screen.findByText(en.withdraw_no_rewards)).toBeTruthy();
 
     // Next epoch's rewards: another amount than the one withdrawn. (Exactly
@@ -684,9 +671,7 @@ describe("A released withdrawal record is let go, not just looked past", () => {
     await screen.findByText(en.withdraw_sent_waiting);
 
     m.getStakeAccountState.mockResolvedValue(account(BigInt(0), "drep_always_abstain"));
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     expect(await screen.findByText(en.withdraw_no_rewards)).toBeTruthy();
 
     // A lagging instance answers the next read with the balance withdrawn.
@@ -963,9 +948,7 @@ describe("#62: an account read older than the record does not end it", () => {
 
     // The indexer is back: the next tick reads again, and that read ends it.
     m.getStakeAccountState.mockResolvedValue(account(REWARDS, DREP));
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     await waitFor(() => expect(window.localStorage.getItem(storageKey())).toBeNull());
     expect(m.getStakeAccountState.mock.calls.length).toBe(readsAtOpen + 2);
     expect(screen.queryByText(en.stake_reread_failed)).toBeNull();
@@ -1027,9 +1010,7 @@ describe("#62: an account read older than the record does not end it", () => {
     // The indexer catches up. Something must still be asking: the hash, and
     // the re-read on the same tick, which now shows Y and ends the record.
     m.getStakeAccountState.mockResolvedValue(account(REWARDS, DREP));
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     await waitFor(() => expect(window.localStorage.getItem(storageKey())).toBeNull());
     expect(m.fetchTxSeen).toHaveBeenCalledWith(NETWORK, "cd".repeat(32));
     expect(screen.queryByText(en.vote_delegation_pending)).toBeNull();
@@ -1055,9 +1036,7 @@ describe("#62: an account read older than the record does not end it", () => {
     expect(await screen.findByText(en.vote_delegation_pending)).toBeTruthy();
 
     m.getStakeAccountState.mockRejectedValue(new Error("koios down"));
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     expect(await screen.findByText(en.stake_reread_failed)).toBeTruthy();
 
     // Removed there (landed): nothing is waiting here, so nothing to be stale about.
@@ -1093,10 +1072,7 @@ describe("#66: a choice sent back inside the lag is ended only by its hash", () 
     expect(await screen.findByText(en.gov_delegate_pending)).toBeTruthy();
   }
 
-  const tick = () =>
-    act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+  const tick = () => advanceClock(20_000);
 
   it("Governance: X → Y landed, X sent again; a lagging read of X keeps the record; the hash ends it", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
@@ -1184,10 +1160,7 @@ describe("#74: the send-back record, an unknown field, and a stale failure flag"
     act(() => {
       window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
     });
-  const tick = () =>
-    act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+  const tick = () => advanceClock(20_000);
 
   it("an unknown field does not remove the record: the up-to-date tab keeps its pending line", async () => {
     m.getStakeAccountState.mockResolvedValue(account(REWARDS, null));
