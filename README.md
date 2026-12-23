@@ -37,6 +37,7 @@ refers to (Wallet API v2, Rebirthme, DappConnector) are canonical in
 **Full specification & security model:** [`Specs/Phoenix Wallet-Feat.md`](<Specs/Phoenix Wallet-Feat.md>).
 
 **Security audit scope (browser extension):** [`Specs/extension-audit-scope.md`](Specs/extension-audit-scope.md).
+**Privacy policy (browser extension):** [`docs/privacy-policy.md`](docs/privacy-policy.md).
 **Contribution tiers (which paths an outside contributor may be paid to change):** [`docs/contribution-tiers.json`](docs/contribution-tiers.json). It stays in `docs/`, apart from the specs in `Specs/`, because the marketplace reads it at exactly that path.
 
 ## Design: where your keys live
