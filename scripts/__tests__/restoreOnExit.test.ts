@@ -107,8 +107,16 @@ function runAndSignal(
 }
 
 const EXIT: Record<string, number> = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
-const pgrep = (arg: string) =>
-  spawnSync("pgrep", ["-f", `sleep ${arg}`], { encoding: "utf8" }).stdout.trim();
+// `pgrep` exits 0 with matches, 1 with none, and higher when it could not look.
+// The last must not read as "no such process": on macOS under a UTF-8 locale it
+// gives up ("illegal byte sequence") as soon as any process on the machine has
+// bytes in its arguments that are not valid text. LC_ALL=C has no such bytes.
+const pgrepPattern = (pattern: string) => {
+  const r = spawnSync("pgrep", ["-f", pattern], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+  if (r.status !== 0 && r.status !== 1) throw new Error(`pgrep could not look: ${r.error?.message ?? r.stderr.trim()}`);
+  return r.stdout.trim();
+};
+const pgrep = (arg: string) => pgrepPattern(`sleep ${arg}`);
 // A signal is delivered at once but a process takes a moment to go; allow 1 s.
 const sleeping = async (arg: string) => {
   for (let i = 0; i < 20 && pgrep(arg) !== ""; i++) await new Promise((r) => setTimeout(r, 50));
@@ -182,7 +190,7 @@ describe("restoreOnExit", () => {
     const t0 = Date.now();
     while (pgrep(sleepFor) === "" && Date.now() - t0 < 10_000) await new Promise((r) => setTimeout(r, 50));
     expect(pgrep(sleepFor)).not.toBe("");
-    const shell = spawnSync("pgrep", ["-f", `^sh -c sleep ${sleepFor}`], { encoding: "utf8" }).stdout.trim();
+    const shell = pgrepPattern(`^sh -c sleep ${sleepFor}`);
     expect(shell).toMatch(/^\d+$/);
     process.kill(Number(shell), "SIGTERM");
     expect(await exited).toBe(0);

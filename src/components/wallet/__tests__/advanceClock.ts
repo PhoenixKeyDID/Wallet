@@ -13,6 +13,9 @@ import { unstable_LowPriority, unstable_scheduleCallback } from "scheduler";
  * exist yet, the tick was lost, and the test read one call where it expected
  * two. A low-priority task runs after every normal one queued before it, and
  * effects are normal.
+ *
+ * This has to be the copy of `scheduler` that react-dom uses. If an update ever
+ * installs two, the wait is on the wrong queue and `advanceClock.test.tsx` fails.
  */
 export async function advanceClock(ms: number): Promise<void> {
   await new Promise<void>((resolve) => {
