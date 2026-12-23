@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { useEffect } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { advanceClock } from "./advanceClock";
 
 const actEnv = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
 let before: boolean | undefined;
+let root: Root | undefined;
 
 beforeEach(() => {
   before = actEnv.IS_REACT_ACT_ENVIRONMENT;
@@ -16,6 +17,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  root?.unmount();
+  root = undefined;
   vi.useRealTimers();
   actEnv.IS_REACT_ACT_ENVIRONMENT = before;
 });
@@ -35,9 +38,8 @@ it("moves the clock only after an effect React had queued has set its interval",
     }, []);
     return null;
   }
-  const root = createRoot(document.createElement("div"));
+  root = createRoot(document.createElement("div"));
   root.render(<Ticker />);
   await advanceClock(1_000);
   expect(tick).toHaveBeenCalledTimes(1);
-  root.unmount();
 });
