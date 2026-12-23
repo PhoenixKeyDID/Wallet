@@ -11,7 +11,8 @@
  * a second, paid delegation.
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { render, cleanup, fireEvent, screen, waitFor, configure, act } from "@testing-library/react";
+import { render, cleanup, fireEvent, screen, waitFor, configure } from "@testing-library/react";
+import { advanceClock } from "./advanceClock";
 import i18next, { type i18n as I18n } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import type { ReactNode } from "react";
@@ -355,19 +356,13 @@ describe("StakingPanel: the re-read while waiting", () => {
     await screen.findByText(pendingText());
     expect(m.getStakeAccountState).toHaveBeenCalledTimes(1); // the mount read
 
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     expect(m.getStakeAccountState).toHaveBeenCalledTimes(2);
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     expect(m.getStakeAccountState).toHaveBeenCalledTimes(3);
 
     view.unmount();
-    await act(async () => {
-      vi.advanceTimersByTime(120_000);
-    });
+    await advanceClock(120_000);
     expect(m.getStakeAccountState).toHaveBeenCalledTimes(3);
   });
 
@@ -375,9 +370,7 @@ describe("StakingPanel: the re-read while waiting", () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     renderPanel({ sentDelegation: sentNow() });
     await screen.findByText(pendingText());
-    await act(async () => {
-      vi.advanceTimersByTime(DELEGATION_UNSEEN_MS + 20_000);
-    });
+    await advanceClock(DELEGATION_UNSEEN_MS + 20_000);
     expect(await screen.findByText(unseenText())).toBeTruthy();
     expect(screen.queryByText(pendingText())).toBeNull();
   });
@@ -397,9 +390,7 @@ describe("StakingPanel: the re-read while waiting", () => {
       delegatedPoolId: POOL,
       rewardsAvailable: BigInt(0),
     });
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     expect(m.getStakeAccountState).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(onDelegationSettled).toHaveBeenCalledTimes(1));
   });
@@ -410,9 +401,7 @@ describe("StakingPanel: the re-read while waiting", () => {
       sentDelegation: sentNow({ sentAt: Date.now() - DELEGATION_WATCH_LIMIT_MS - 1 }),
     });
     await screen.findByText(unseenText());
-    await act(async () => {
-      vi.advanceTimersByTime(120_000);
-    });
+    await advanceClock(120_000);
     expect(m.getStakeAccountState).toHaveBeenCalledTimes(1);
   });
 
@@ -424,9 +413,7 @@ describe("StakingPanel: the re-read while waiting", () => {
     // The waiting line stays up through the error: it is still true.
     expect(screen.getByText(pendingText())).toBeTruthy();
 
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     await waitFor(() => expect(screen.queryByText(en.stake_read_failed)).toBeNull());
     expect(screen.getByText(en.delegation_waiting)).toBeTruthy();
   });
@@ -435,9 +422,7 @@ describe("StakingPanel: the re-read while waiting", () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     renderPanel({ sentDelegation: null });
     await waitFor(() => expect(screen.getByText(en.not_delegated)).toBeTruthy());
-    await act(async () => {
-      vi.advanceTimersByTime(120_000);
-    });
+    await advanceClock(120_000);
     expect(m.getStakeAccountState).toHaveBeenCalledTimes(1);
   });
 });
@@ -472,16 +457,12 @@ describe("#58: the pool-delegation re-read does not swallow a failure", () => {
     expect(screen.queryByText(en.stake_reread_failed)).toBeNull();
 
     m.getStakeAccountState.mockRejectedValue(new Error("koios down"));
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     expect(await screen.findByText(en.stake_reread_failed)).toBeTruthy();
     expect(screen.getByText(pendingText())).toBeTruthy();
 
     m.getStakeAccountState.mockResolvedValue(good);
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
+    await advanceClock(20_000);
     await waitFor(() => expect(screen.queryByText(en.stake_reread_failed)).toBeNull());
     expect(screen.getByText(pendingText())).toBeTruthy();
   });

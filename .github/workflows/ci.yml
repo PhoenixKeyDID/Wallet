@@ -49,9 +49,12 @@ jobs:
     # on `main`), plus the repository setting that requires approval before
     # workflows from outside contributors run.
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","tiger","isolated"]') || 'ubuntu-latest' }}
-    # The whole suite takes a few minutes; a hung step should not hold the
-    # runner for GitHub's six-hour default.
-    timeout-minutes: 30
+    # The clock starts when a runner takes the job. On the self-hosted machine
+    # the job then waits in "Set up runner" for a slot it shares with other
+    # repositories; that wait has been measured at over 28 minutes, and a limit
+    # of 30 cancelled runs before the tests could finish. This limit leaves room
+    # for the queue. The step that can hang has its own, shorter one.
+    timeout-minutes: 120
     steps:
       # Actions are pinned to a commit, not a tag: a tag can be moved to point at
       # different code after it was reviewed, a commit hash cannot.
@@ -89,6 +92,8 @@ jobs:
       # (phoenix_address.rs) — a failure here means the browser derivation has
       # drifted from the canonical CLI derivation.
       - name: Test
+        # About two minutes when the machine is free.
+        timeout-minutes: 20
         run: bun run test
 
       - name: Locale parity
