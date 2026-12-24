@@ -1,6 +1,6 @@
 {
   "page_title": "Ví Phoenix",
-  "page_subtitle": "Ví Cardano tự-quản — khoá của bạn không bao giờ chạm vào trang này.",
+  "page_subtitle": "Ví Cardano tự-quản: kết nối ví bạn đã có, xem số dư, hoặc tạo ví ngay tại đây.",
   "dev_warning_title": "Bản thử nghiệm — chưa kiểm định an ninh",
   "dev_warning_body": "Xem số dư ở đây thì an toàn. Mọi thao tác ký giao dịch — gửi, staking và governance — đều đang thử nghiệm và chưa được kiểm định. Đừng dùng trang này để giữ hoặc khôi phục một ví có giá trị.",
   "no_seed_notice": "Trang này không bao giờ hỏi 12 hay 24 từ khôi phục của bạn. Ai hỏi những từ đó ở đây là kẻ lừa đảo.",
@@ -18,7 +18,7 @@
   "tokens_label": "Token gốc",
   "receive_label": "Địa chỉ nhận",
   "no_cip30_wallet_title": "Bạn chưa có ví Cardano trên trình duyệt này",
-  "web_no_create_notice": "Trang này không tạo ví mới. Muốn tạo ví Phoenix, hãy tải ứng dụng Phoenix. Nếu đã có ví trên điện thoại, dùng phần Chỉ xem hoặc Ví Phoenix bên trên.",
+  "web_no_create_notice": "Thẻ này kết nối tiện ích ví, mà trình duyệt chưa cài cái nào. Cài Lace bên dưới, hoặc mở Tạo ví ngay tại đây phía trên để tạo ví mới giữ trong trình duyệt này.",
   "install_lace_cta": "Cài ví Lace (miễn phí) →",
   "install_lace_hint": "Lace là tiện ích ví do đội Cardano làm.",
   "recheck_wallets": "Đã cài xong? Bấm để dò lại",

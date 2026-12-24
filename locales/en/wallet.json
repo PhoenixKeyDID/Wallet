@@ -1,6 +1,6 @@
 {
   "page_title": "Phoenix Wallet",
-  "page_subtitle": "A self-custody Cardano wallet — your keys never touch this page.",
+  "page_subtitle": "A self-custody Cardano wallet: connect one you already have, view a balance, or create one right here.",
   "dev_warning_title": "Beta — not audited",
   "dev_warning_body": "Viewing your balance here is safe. Anything that signs a transaction — sending, staking, and governance — is experimental and unaudited. Don't use this page to hold or recover a valuable wallet.",
   "no_seed_notice": "This page will never ask for your 12- or 24-word recovery phrase. Anyone asking for those words here is a scammer.",
@@ -18,7 +18,7 @@
   "tokens_label": "Native tokens",
   "receive_label": "Receive address",
   "no_cip30_wallet_title": "You don't have a Cardano wallet in this browser yet",
-  "web_no_create_notice": "This page does not create a new wallet. To create a Phoenix wallet, get the Phoenix app. If you already have one on your phone, use View balance or Phoenix wallet above.",
+  "web_no_create_notice": "This tab connects a wallet extension, and none is installed. Install Lace below, or open Create a wallet here above to make a new wallet kept in this browser.",
   "install_lace_cta": "Install the Lace wallet (free) →",
   "install_lace_hint": "Lace is a wallet extension built by the Cardano team.",
   "recheck_wallets": "Installed it? Tap to re-check",

@@ -1,6 +1,6 @@
 {
   "page_title": "Phoenix 钱包",
-  "page_subtitle": "自托管 Cardano 钱包 — 你的密钥永不接触本页面。",
+  "page_subtitle": "自托管 Cardano 钱包：连接你已有的钱包、查看余额，或在此直接创建。",
   "dev_warning_title": "测试版 — 未经审计",
   "dev_warning_body": "在此查看余额是安全的。任何需要签名的操作 —— 发送、质押和治理 —— 均为实验性功能，尚未经过审计。请勿用本页面保管或恢复重要钱包。",
   "no_seed_notice": "本页面绝不会要求你的 12 或 24 个助记词。在此索要这些词的人就是骗子。",
@@ -18,7 +18,7 @@
   "tokens_label": "原生代币",
   "receive_label": "接收地址",
   "no_cip30_wallet_title": "此浏览器中还没有 Cardano 钱包",
-  "web_no_create_notice": "本页面不会创建新钱包。要创建 Phoenix 钱包，请获取 Phoenix 应用。若你手机上已有钱包，请使用上方的“查看余额”或“Phoenix 钱包”。",
+  "web_no_create_notice": "此标签页用于连接钱包扩展，但尚未安装任何扩展。请在下方安装 Lace，或打开上方的“在此创建钱包”，创建一个保存在本浏览器中的新钱包。",
   "install_lace_cta": "安装 Lace 钱包（免费）→",
   "install_lace_hint": "Lace 是由 Cardano 团队开发的钱包扩展。",
   "recheck_wallets": "已安装好了？点击重新检测",
