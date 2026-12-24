@@ -22,10 +22,11 @@
 import { Buffer } from "buffer";
 import type { types as tyTypes } from "@stricahq/typhonjs";
 import type { BuiltTx } from "../cardano/tx";
-import { SubmitUncertainError } from "../cardano/tx";
+import { bodyNamesNetwork, SubmitUncertainError } from "../cardano/tx";
 import { isDefiniteRejection } from "../cardano/submitError";
 import type { Account } from "./derive";
 import { mainnetSpendingBlocked } from "../cardano/mainnetGate";
+import { toNetworkId, type PhoenixNetwork } from "../cardano/address";
 
 export class LocalSignError extends Error {
   constructor(
@@ -56,6 +57,33 @@ export function witnessesFor(built: BuiltTx, account: Account): tyTypes.VKeyWitn
       signature: prv.sign(bodyHash),
     };
   });
+}
+
+/**
+ * Refuse a body that would be valid on a chain other than the account's.
+ *
+ * One seed holds the same keys on every network; only the address header
+ * differs. The builders never write body field 15 (network id), so the only
+ * places a body names its chain are its output addresses — which the ledger
+ * checks against the chain it runs on. A body with no output names no chain.
+ * typhon produces one when the inputs cover the outputs and fee exactly, and
+ * when the change is both under 2 ADA and no more than the minimum UTxO plus
+ * the fee (it moves the whole remainder into the fee). A read source that hands back a mainnet UTxO
+ * ref against the preprod address with the same key hash can steer a
+ * delegation or vote into exactly that shape. Signed on preprod, it replays
+ * on mainnet: the inputs are spent as fee and the stake key's pool or DRep
+ * changes there.
+ *
+ * So the signer requires at least one Shelley-type output on the account's
+ * own network. The change output of every self-built body is one, so honest
+ * bodies pass; the cost is that a wallet too small to keep a change output
+ * gets a refusal instead of a transaction that spends its last ADA as fee.
+ *
+ * Preprod and preview share the testnet header, so this separates mainnet
+ * from the test chains and not the test chains from each other.
+ */
+export function assertBodyNamesNetwork(built: BuiltTx, network: PhoenixNetwork): void {
+  if (!bodyNamesNetwork(built, toNetworkId(network))) throw new LocalSignError("sign_body_names_no_network");
 }
 
 /** How the signed bytes reach the network. Injected so tests never touch it. */
@@ -89,6 +117,8 @@ export async function signAndSubmitLocal(
   if (mainnetSpendingBlocked(account.network)) {
     throw new LocalSignError("mainnet_spending_blocked");
   }
+
+  assertBodyNamesNetwork(built, account.network);
 
   for (const w of witnessesFor(built, account)) built.transaction.addWitness(w);
   const signed = built.transaction.buildTransaction();

@@ -235,10 +235,17 @@ describe("assertSameNetwork", () => {
   });
 });
 
+/**
+ * A body with one output on each address header, so the tests below reach the
+ * guard they are about rather than `bodyNamesNetwork`, which has its own.
+ */
+const outputsOnBothHeaders = () => [{ address: { getNetworkId: () => 0 } }, { address: { getNetworkId: () => 1 } }];
+
 describe("signAndSubmitCip30 — the guard sits before the signature", () => {
   const built = {
     transaction: {
       addWitness: vi.fn(),
+      getOutputs: outputsOnBothHeaders,
       buildTransaction: () => ({ payload: "signedcbor", hash: "h" }),
     },
     unsignedCbor: "unsignedcbor",
@@ -293,6 +300,7 @@ describe("signAndSubmitCip30 — \"did it go out?\" must never be left unanswere
   const built = {
     transaction: {
       addWitness: vi.fn(),
+      getOutputs: outputsOnBothHeaders,
       buildTransaction: () => ({ payload: "signedcbor", hash: "abc123" }),
     },
     unsignedCbor: "unsignedcbor",
@@ -324,5 +332,50 @@ describe("signAndSubmitCip30 — \"did it go out?\" must never be left unanswere
     const err = await signAndSubmitCip30(api, built, 0).catch((e: unknown) => e);
     expect(err).not.toBeInstanceOf(SubmitUncertainError);
     expect(api.submitTx).not.toHaveBeenCalled();
+  });
+});
+
+describe("signAndSubmitCip30 — a body that names no network is never sent to be signed", () => {
+  const withOutputs = (outputs: () => unknown[]) =>
+    ({
+      transaction: {
+        addWitness: vi.fn(),
+        getOutputs: outputs,
+        buildTransaction: () => ({ payload: "signedcbor", hash: "h" }),
+      },
+      unsignedCbor: "unsignedcbor",
+      hash: "h",
+      fee: "170000",
+    }) as unknown as BuiltTx;
+
+  /**
+   * The extension holds the same keys on every chain. A body with no output on
+   * the wallet's network is valid on all of them, so its preprod signature
+   * replays on mainnet. It must be refused before the wallet is asked.
+   */
+  it("refuses a body with no output at all", async () => {
+    const api = fullApi();
+    await expect(signAndSubmitCip30(api, withOutputs(() => []), 0)).rejects.toThrow("sign_body_names_no_network");
+    expect(api.signTx).not.toHaveBeenCalled();
+    expect(api.submitTx).not.toHaveBeenCalled();
+  });
+
+  it("refuses a testnet body whose only output is on mainnet", async () => {
+    const api = fullApi();
+    const built = withOutputs(() => [{ address: { getNetworkId: () => 1 } }]);
+    await expect(signAndSubmitCip30(api, built, 0)).rejects.toThrow("sign_body_names_no_network");
+    expect(api.signTx).not.toHaveBeenCalled();
+  });
+
+  it("refuses a Byron-only body, which names no header the check can read", async () => {
+    const api = fullApi();
+    await expect(signAndSubmitCip30(api, withOutputs(() => [{ address: {} }]), 0)).rejects.toThrow("sign_body_names_no_network");
+    expect(api.signTx).not.toHaveBeenCalled();
+  });
+
+  it("signs once one output is on the wallet's network", async () => {
+    const api = fullApi();
+    const built = withOutputs(() => [{ address: { getNetworkId: () => 1 } }, { address: { getNetworkId: () => 0 } }]);
+    await expect(signAndSubmitCip30(api, built, 0)).resolves.toBe("txhash");
   });
 });

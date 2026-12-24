@@ -304,6 +304,23 @@ export function requiredKeysFor(
   if (declaredNetwork !== undefined && Number(declaredNetwork) !== ledgerNetworkId) {
     throw new LocalSignError("sign_foreign_wrong_network", String(declaredNetwork));
   }
+  // A body that names no network is valid on every chain these keys live on:
+  // signed on preprod, it replays on mainnet, where its inputs are spent as
+  // fee. Field 15 names the chain; without it, at least one Shelley output on
+  // this wallet's network has to (`bodyNamesNetwork` is the same rule for the
+  // wallet's own bodies). Byron outputs name nothing here.
+  if (declaredNetwork === undefined) {
+    const outs = b.get(1);
+    const named =
+      Array.isArray(outs) &&
+      outs.some((o) => {
+        const addr = Array.isArray(o) ? o[0] : o instanceof Map ? o.get(0) : undefined;
+        if (!(addr instanceof Uint8Array) || addr.length === 0) return false;
+        const header = addr[0]!;
+        return header >> 4 !== 0x8 && (header & 0x0f) === ledgerNetworkId;
+      });
+    if (!named) throw new LocalSignError("sign_foreign_names_no_network");
+  }
 
   // Every certificate. A certificate does not move money on the screen, it
   // hands over a standing right — the stake to a pool, the vote to a DRep —

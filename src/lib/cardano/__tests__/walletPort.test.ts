@@ -304,7 +304,14 @@ describe("cip30Port — CIP-95 dRep key", () => {
 });
 
 describe("cip30Port — network narrowing before signing", () => {
-  const built = { unsignedCbor: "00", hash: "ff", fee: "0" } as unknown as BuiltTx;
+  // One testnet output, so the body names a network and these tests reach the
+  // network narrowing they are about rather than `bodyNamesNetwork`.
+  const built = {
+    transaction: { getOutputs: () => [{ address: { getNetworkId: () => 0 } }] },
+    unsignedCbor: "00",
+    hash: "ff",
+    fee: "0",
+  } as unknown as BuiltTx;
 
   it("accepts preview against a wallet reporting testnet", async () => {
     // Preview is PhoenixNetwork 2, and CIP-30 calls every testnet 0. Without

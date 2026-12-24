@@ -158,6 +158,22 @@ export type BuiltTx = {
   fee: string;
 };
 
+/**
+ * Does this self-built body name the chain whose address header is `header`
+ * (0 testnets, 1 mainnet)? The builders never write body field 15, so the
+ * only place such a body names a chain is an output address. A body with no
+ * Shelley output on that header is valid on every chain the same keys live on,
+ * and a signature over it replays from preprod to mainnet. Both signing
+ * chokepoints refuse it (`signAndSubmitLocal`, `signAndSubmitCip30`); bodies
+ * from a website are read from their bytes instead (`requiredKeysFor`).
+ */
+export function bodyNamesNetwork(built: BuiltTx, header: number): boolean {
+  return built.transaction.getOutputs().some((o) => {
+    const a = o.address as { getNetworkId?: () => number };
+    return typeof a.getNetworkId === "function" && a.getNetworkId() === header;
+  });
+}
+
 /** Build a simple payment (ADA + optional native tokens). Returns unsigned CBOR. */
 export function buildPaymentTx(req: SendRequest): BuiltTx {
   const output: Output = {
@@ -224,6 +240,10 @@ export async function signAndSubmitCip30(
   // straight in; if either numbering ever changes, this line must change with
   // it. The wallet has only been asked for its network id so far, never to sign.
   if (expectedNetworkId === 1 && mainnetSpendingBlocked(1)) throw new Error("mainnet_spending_blocked");
+  // The extension holds the same keys on every chain, so a body that names
+  // none is refused before it is asked to sign (`bodyNamesNetwork`). The CIP-30
+  // network id is the address header, so it is passed straight in.
+  if (!bodyNamesNetwork(built, expectedNetworkId)) throw new Error("sign_body_names_no_network");
   const witnessSetHex = await api.signTx(built.unsignedCbor, true);
   const witnesses = decodeVkeyWitnesses(witnessSetHex);
   // A wallet that returned from `signTx` without erroring has signed something.
