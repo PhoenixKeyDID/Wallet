@@ -46,8 +46,10 @@ import {
   DEFAULT_KDF,
   type Vault,
 } from "../vault";
-import { witnessesFor, signAndSubmitLocal, LocalSignError } from "../signer";
+import { bech32 } from "bech32";
+import { witnessesFor, signAndSubmitLocal, assertBodyNamesNetwork, LocalSignError } from "../signer";
 import { buildMultiSend, buildSendOutputs } from "../../cardano/send";
+import { buildDelegation } from "../../cardano/staking";
 import { SubmitUncertainError } from "../../cardano/tx";
 import { setMainnetSpending } from "../../cardano/mainnetGate";
 import { SubmitRejectedError } from "../../cardano/submitError";
@@ -374,9 +376,10 @@ function shelley(bech32Addr: string): tyTypes.ShelleyAddress {
   return tyUtils.getAddressFromString(bech32Addr) as tyTypes.ShelleyAddress;
 }
 
-async function walletWithFunds() {
+async function walletWithFunds(network: PhoenixNetwork = NETWORK) {
   const entropy = Uint8Array.from(Buffer.from(VECTORS[0].entropyHex, "hex"));
-  const account = await accountFromEntropy(entropy, 0, NETWORK);
+  const account = await accountFromEntropy(entropy, 0, network);
+  const payee = network === NETWORK ? PAYEE : baseAddress("cc".repeat(28), "dd".repeat(28), network);
   const inputs: tyTypes.Input[] = [
     {
       txId: "11".repeat(32),
@@ -387,7 +390,7 @@ async function walletWithFunds() {
     },
   ];
   const built = buildMultiSend({
-    outputs: buildSendOutputs([{ address: PAYEE, ada: "3", tokens: [] }], NETWORK),
+    outputs: buildSendOutputs([{ address: payee, ada: "3", tokens: [] }], network),
     inputs,
     changeAddress: shelley(account.internal[0]!.address),
     protocolParams: PROTOCOL_PARAMS,
@@ -437,8 +440,9 @@ describe("local signing", () => {
    * and this function must not reach the node on mainnet with the switch off.
    */
   it("refuses to sign on mainnet while the host has not turned mainnet spending on", async () => {
-    const { account, built } = await walletWithFunds();
-    const mainnet = { ...account, network: 1 as PhoenixNetwork };
+    // A real mainnet body: its outputs carry the mainnet header, so the only
+    // thing standing between it and a signature is the host's switch.
+    const { account: mainnet, built } = await walletWithFunds(1);
     let submits = 0;
     const submit = async () => {
       submits++;
@@ -453,6 +457,57 @@ describe("local signing", () => {
     } finally {
       setMainnetSpending(false);
     }
+  });
+
+  /**
+   * One seed, same keys on every chain. A body with no output names no chain
+   * (the builders never write field 15), so a preprod signature over it is a
+   * mainnet signature too. typhon builds such a body whenever the change is
+   * too small to carry its own change output: here a delegation funded by a 1 ADA input, the shape a read
+   * source that lies about UTxOs can steer a wallet into.
+   */
+  it("refuses to sign a body with no output on the account's network", async () => {
+    const entropy = Uint8Array.from(Buffer.from(VECTORS[0].entropyHex, "hex"));
+    const account = await accountFromEntropy(entropy, 0, NETWORK);
+    const built = buildDelegation({
+      rewardAddress: (tyUtils.getAddressFromString(account.rewardAddress) as { getHex(): string }).getHex(),
+      poolId: bech32.encode("pool", bech32.toWords(Buffer.alloc(28, 0xab)), 200),
+      needsRegistration: false,
+      inputs: [
+        {
+          txId: "22".repeat(32),
+          index: 0,
+          amount: new BigNumber("1000000"),
+          tokens: [],
+          address: shelley(account.external[0]!.address),
+        },
+      ],
+      changeAddress: shelley(account.internal[0]!.address),
+      protocolParams: PROTOCOL_PARAMS,
+      tip: 50_000_000,
+    });
+    // The attack shape is real, not hand-made: the builder itself left no output.
+    expect(built.transaction.getOutputs()).toHaveLength(0);
+    expect(built.transaction.getCertificates()).toHaveLength(1);
+
+    let submits = 0;
+    await expect(
+      signAndSubmitLocal(built, account, NETWORK, async () => {
+        submits++;
+        return "ff".repeat(32);
+      }),
+    ).rejects.toThrow("sign_body_names_no_network");
+    expect(submits).toBe(0);
+    expect(() => assertBodyNamesNetwork(built, NETWORK)).toThrow(LocalSignError);
+  });
+
+  it("refuses a body whose only outputs are on another network", async () => {
+    const { built } = await walletWithFunds();
+    // Every output of this preprod body carries the testnet header: it names
+    // preprod (and preview, which shares the header), and not mainnet.
+    expect(() => assertBodyNamesNetwork(built, 0)).not.toThrow();
+    expect(() => assertBodyNamesNetwork(built, 2)).not.toThrow();
+    expect(() => assertBodyNamesNetwork(built, 1)).toThrow("sign_body_names_no_network");
   });
 
   it("submits the signed bytes, which are longer than the unsigned ones", async () => {
