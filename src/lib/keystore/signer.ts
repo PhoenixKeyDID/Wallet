@@ -22,7 +22,7 @@
 import { Buffer } from "buffer";
 import type { types as tyTypes } from "@stricahq/typhonjs";
 import type { BuiltTx } from "../cardano/tx";
-import { SubmitUncertainError } from "../cardano/tx";
+import { bodyNamesNetwork, SubmitUncertainError } from "../cardano/tx";
 import { isDefiniteRejection } from "../cardano/submitError";
 import type { Account } from "./derive";
 import { mainnetSpendingBlocked } from "../cardano/mainnetGate";
@@ -65,9 +65,10 @@ export function witnessesFor(built: BuiltTx, account: Account): tyTypes.VKeyWitn
  * One seed holds the same keys on every network; only the address header
  * differs. The builders never write body field 15 (network id), so the only
  * places a body names its chain are its output addresses — which the ledger
- * checks against the chain it runs on. A body with no output names no chain:
- * typhon produces one whenever the change is under 2 ADA (it moves the whole
- * remainder into the fee), and a read source that hands back a mainnet UTxO
+ * checks against the chain it runs on. A body with no output names no chain.
+ * typhon produces one when the inputs cover the outputs and fee exactly, and
+ * when the change is both under 2 ADA and no more than the minimum UTxO plus
+ * the fee (it moves the whole remainder into the fee). A read source that hands back a mainnet UTxO
  * ref against the preprod address with the same key hash can steer a
  * delegation or vote into exactly that shape. Signed on preprod, it replays
  * on mainnet: the inputs are spent as fee and the stake key's pool or DRep
@@ -82,12 +83,7 @@ export function witnessesFor(built: BuiltTx, account: Account): tyTypes.VKeyWitn
  * from the test chains and not the test chains from each other.
  */
 export function assertBodyNamesNetwork(built: BuiltTx, network: PhoenixNetwork): void {
-  const header: number = toNetworkId(network);
-  const named = built.transaction.getOutputs().some((o) => {
-    const a = o.address as { getNetworkId?: () => number };
-    return typeof a.getNetworkId === "function" && a.getNetworkId() === header;
-  });
-  if (!named) throw new LocalSignError("sign_body_names_no_network");
+  if (!bodyNamesNetwork(built, toNetworkId(network))) throw new LocalSignError("sign_body_names_no_network");
 }
 
 /** How the signed bytes reach the network. Injected so tests never touch it. */

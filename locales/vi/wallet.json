@@ -382,6 +382,7 @@
   "sign_foreign_not_a_tx": "Đây không phải giao dịch ví này đọc được. Chưa ký gì.",
   "sign_foreign_unexpected_encoding": "Giao dịch được mã hoá theo cách ví này không tìm ra phần cần ký. Chưa ký gì.",
   "sign_foreign_wrong_network": "Giao dịch này thuộc mạng khác với ví. Chưa ký gì.",
+  "sign_foreign_names_no_network": "Giao dịch này không cho biết nó thuộc mạng nào: không có trường mạng và không có đầu ra nào trên mạng của ví. Chữ ký trên nó có thể bị dùng lại ở mạng khác. Chưa ký gì.",
   "sign_foreign_certificate": "Giao dịch này mang chứng chỉ (staking, bỏ phiếu hoặc đăng ký). Ví này không ký loại đó cho một trang web. Chưa ký gì.",
   "sign_foreign_mint": "Giao dịch này tạo số lượng 0 của một token, sổ cái không chấp nhận. Chưa ký gì.",
   "sign_foreign_mint_unconfirmed": "Giao dịch này tạo token, và chưa phải token nào cũng được xác nhận trên màn duyệt. Chưa ký gì.",

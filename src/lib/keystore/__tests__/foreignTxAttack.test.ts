@@ -392,3 +392,40 @@ describe("chứng chỉ giấu sau khoá map lặp không chính tắc", () => {
     expect(() => signForeignTx(txHex, a, view, false)).toThrow(/sign_foreign_duplicate_key/);
   });
 });
+
+describe("thân không gọi tên mạng — chữ ký preprod phát lại được ở mainnet", () => {
+  const OWN = "a1".repeat(32);
+  const ownView = (a: Account): WalletView => ({
+    ownAddressesHex: a.external.map((d) => addrHex(d.address)),
+    heldWithScript: new Map(),
+    held: new Map([[`${OWN}#0`, { address: a.external[0]!.address, lovelace: BigInt(1_000_000), assets: new Map() }]]),
+  });
+  /** Tiêu toàn bộ đầu vào của ví làm phí: không đầu ra, nên thân không nêu chuỗi nào. */
+  const spendAllAsFee = (extra: [number, unknown][] = []) =>
+    new Map<number, unknown>([
+      [0, [[Buffer.from(OWN, "hex"), 0]]],
+      [1, []],
+      [2, 1_000_000],
+      ...extra,
+    ]);
+
+  it("từ chối (sign_foreign_names_no_network) thân không đầu ra, không trường 15", async () => {
+    const a = await acct();
+    expect(() => signForeignTx(tx(spendAllAsFee()), a, ownView(a), false)).toThrow(/sign_foreign_names_no_network/);
+  });
+
+  it("từ chối khi đầu ra duy nhất nằm ở mạng khác (mainnet) và không có trường 15", async () => {
+    const a = await acct();
+    const mainnetPayee = baseAddress("ab".repeat(28), "cd".repeat(28), 1);
+    const body = spendAllAsFee([
+      [1, [[Buffer.from(addrHex(mainnetPayee), "hex"), 900_000]]],
+      [2, 100_000],
+    ]);
+    expect(() => signForeignTx(tx(body), a, ownView(a), false)).toThrow();
+  });
+
+  it("ký khi trường 15 nêu đúng mạng của ví, dù không có đầu ra", async () => {
+    const a = await acct();
+    expect(() => signForeignTx(tx(spendAllAsFee([[15, 0]])), a, ownView(a), false)).not.toThrow();
+  });
+});

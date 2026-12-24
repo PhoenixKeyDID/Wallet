@@ -382,6 +382,7 @@
   "sign_foreign_not_a_tx": "这不是此钱包能读取的交易。未签名。",
   "sign_foreign_unexpected_encoding": "该交易的编码方式使此钱包无法定位需签名的部分。未签名。",
   "sign_foreign_wrong_network": "该交易属于与此钱包不同的网络。未签名。",
+  "sign_foreign_names_no_network": "该交易没有说明属于哪个网络：既没有网络字段，也没有本钱包所在网络上的输出。对它的签名可能在其他网络上被重复使用。未签名。",
   "sign_foreign_certificate": "该交易包含证书(质押、投票或注册)。此钱包不会为网站签署此类交易。未签名。",
   "sign_foreign_mint": "该交易铸造数量为零的代币，账本不接受。未签名。",
   "sign_foreign_mint_unconfirmed": "该交易会铸造代币，但并非每个代币都已在审批界面上确认。未签名。",
