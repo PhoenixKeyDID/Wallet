@@ -414,7 +414,10 @@ describe("thân không gọi tên mạng — chữ ký preprod phát lại đư�
     expect(() => signForeignTx(tx(spendAllAsFee()), a, ownView(a), false)).toThrow(/sign_foreign_names_no_network/);
   });
 
-  it("từ chối khi đầu ra duy nhất nằm ở mạng khác (mainnet) và không có trường 15", async () => {
+  // Ca này do bộ tóm tắt màn duyệt chặn trước (đầu ra trả về địa chỉ mạng
+  // khác), không phải chốt mới: nó giữ cho thân "chỉ có đầu ra mạng khác"
+  // không lọt qua khe giữa hai chốt, nên chỉ khẳng định là bị từ chối.
+  it("vẫn từ chối khi đầu ra duy nhất nằm ở mạng khác (mainnet) và không có trường 15", async () => {
     const a = await acct();
     const mainnetPayee = baseAddress("ab".repeat(28), "cd".repeat(28), 1);
     const body = spendAllAsFee([
