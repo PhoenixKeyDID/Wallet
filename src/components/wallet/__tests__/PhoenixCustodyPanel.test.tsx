@@ -12,11 +12,16 @@ import i18next, { type i18n as I18n } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import en from "../../../../locales/en/wallet.json";
 
-const m = vi.hoisted(() => ({ all: vi.fn(), balance: vi.fn() }));
+const m = vi.hoisted(() => ({ all: vi.fn(), balance: vi.fn(), api: vi.fn() }));
 
 vi.mock("@/lib/wallet", async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   getAllWallets: () => m.all(),
+}));
+// The vault is read for real through the HTTP client, so its reply shape is under test.
+vi.mock("@/lib/api", async (orig) => ({
+  ...((await orig()) as Record<string, unknown>),
+  apiFetch: (path: string) => m.api(path),
 }));
 vi.mock("../ImportedWalletsPanel", () => ({ ImportedWalletsPanel: () => null }));
 vi.mock("../BalanceView", () => ({
@@ -26,7 +31,10 @@ vi.mock("../BalanceView", () => ({
   },
 }));
 
+import { ApiError } from "@/lib/api";
 import { PhoenixCustodyPanel } from "../PhoenixCustodyPanel";
+
+const noVault = () => new ApiError({ status: 404, code: "not_found", rawCode: 1351, message: "" });
 
 const ADDRESS = "addr1zcustody";
 let i18n: I18n;
@@ -41,6 +49,7 @@ beforeEach(async () => {
   });
   m.all.mockReset();
   m.balance.mockReset();
+  m.api.mockReset().mockRejectedValue(noVault());
 });
 afterEach(cleanup);
 
@@ -104,7 +113,7 @@ describe("PhoenixCustodyPanel — incomplete entries", () => {
     await screen.findByTestId("balance");
     expect(m.balance).toHaveBeenLastCalledWith({
       lovelace: BigInt("36000000000000001"),
-      assets: [{ unit: "lamp", policyId: "lamp", assetNameHex: "4c414d50", quantity: BigInt(2) }],
+      assets: [{ unit: "lamp", policyId: "lamp", assetNameHex: "4c414d50", quantity: BigInt(2), decimals: 6 }],
       network: 1,
       address: ADDRESS,
       showReceive: true,
@@ -127,5 +136,82 @@ describe("PhoenixCustodyPanel — incomplete entries", () => {
     resolveWith(null);
     await screen.findByText(en.phoenix_no_backend);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("PhoenixCustodyPanel — LAMP in the Wakeme vault", () => {
+  const wallet = { addresses: { fixed: ADDRESS }, balances: { lovelace: "5", lamp: "0" } };
+
+  it.each([
+    ["nothing pending", { owned_lamp: 1500000, conditional_lamp: 1001000000, pending_settle: null }, "1001 LAMP"],
+    [
+      "days not yet settled",
+      { owned_lamp: "1500000", conditional_lamp: "9", pending_settle: { effective_conditional_lamp: "1001000000" } },
+      "1001 LAMP",
+    ],
+  ])("%s: shows both amounts in LAMP, apart from the balance", async (_name, vault, locked) => {
+    m.api.mockResolvedValue(vault);
+    resolveWith(wallet);
+    await screen.findByText(en.vault_title);
+    expect(m.api).toHaveBeenCalledWith("/wakeme/vault/did%3Aphoenix%3Apreprod%3A7f3a");
+    expect(screen.getByText(en.vault_locked).nextElementSibling?.textContent).toBe(locked);
+    expect(screen.getByText(en.vault_owned).nextElementSibling?.textContent).toBe("1.5 LAMP");
+    expect(m.balance).toHaveBeenLastCalledWith(
+      expect.objectContaining({ assets: [expect.objectContaining({ unit: "lamp", quantity: BigInt(0) })] }),
+    );
+  });
+
+  it("a vault that never answers does not hold the balance back", async () => {
+    m.api.mockReturnValue(new Promise(() => {}));
+    resolveWith(wallet);
+    await screen.findByTestId("balance");
+    expect(screen.queryByText(en.vault_title)).toBeNull();
+  });
+
+  it("no vault: shows no line about it", async () => {
+    resolveWith(wallet);
+    await screen.findByTestId("balance");
+    expect(screen.queryByText(en.vault_title)).toBeNull();
+    expect(screen.queryByText(en.vault_unread)).toBeNull();
+  });
+
+  it.each([
+    ["another 404", new ApiError({ status: 404, code: "not_found", rawCode: 2002, message: "" })],
+    ["that code without the 404", new ApiError({ status: 500, code: "http_500", rawCode: 1351, message: "" })],
+    ["no reply", new ApiError({ status: 0, code: "network_error", message: "" })],
+  ])("%s: says the vault was not read, and keeps the balance", async (_name, err) => {
+    m.api.mockRejectedValue(err);
+    resolveWith(wallet);
+    await screen.findByText(en.vault_unread);
+    expect(screen.getByTestId("balance")).toBeTruthy();
+    expect(screen.queryByText(en.vault_title)).toBeNull();
+  });
+
+  it.each([
+    ["empty", undefined],
+    ["no owned amount", { conditional_lamp: 1 }],
+    ["a fractional amount", { owned_lamp: 1, conditional_lamp: 1.5 }],
+    ["a pending settlement without its figure", { owned_lamp: 1, conditional_lamp: 1, pending_settle: {} }],
+  ])("a reply that is %s: says the vault was not read, never 0", async (_name, reply) => {
+    m.api.mockResolvedValue(reply);
+    resolveWith(wallet);
+    await screen.findByText(en.vault_unread);
+    expect(screen.queryByText(en.vault_title)).toBeNull();
+  });
+});
+
+describe("AssetList", () => {
+  it("divides by 10^6 only where the caller vouches for the token", async () => {
+    const { AssetList } = await vi.importActual<typeof import("../BalanceView")>("../BalanceView");
+    const row = { policyId: "lamp", assetNameHex: "4c414d50", quantity: BigInt(1001000000) };
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <AssetList assets={[{ ...row, unit: "a", decimals: 6 }, { ...row, unit: "b" }]} />
+      </I18nextProvider>,
+    );
+    expect([...container.querySelectorAll("li > span:last-child")].map((e) => e.textContent)).toEqual([
+      "1001",
+      "1001000000",
+    ]);
   });
 });

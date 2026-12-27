@@ -208,6 +208,7 @@ Each fund-moving feature is **two-step**: build an unsigned transaction → show
 ### 5.6 Phoenix custody view
 
 - Given a DID, shows the custody script address and its public balance. View-only in v1 (§3). The address is read from the backend; the UI notes it should be verified before sending anything large to it.
+- Shows the LAMP in the DID's Wakeme vault on its own card: still locked, and already owned. The vault is a script UTxO this wallet cannot spend, so it is never added to the balance. No vault shows nothing; a read that fails says so, and never shows 0.
 
 ### 5.7 `/night` — Midnight NIGHT redemption
 

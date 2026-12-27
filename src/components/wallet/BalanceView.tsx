@@ -8,7 +8,17 @@ import { formatAda, assetNameOnly, policyIdShort, type PhoenixNetwork } from "@/
 import { FiatValue } from "./FiatValue";
 import { UNREAD_FIGURE } from "./moneyNotice";
 
-export type DisplayAsset = { unit: string; policyId: string; assetNameHex: string; quantity: bigint };
+export type DisplayAsset = {
+  unit: string;
+  policyId: string;
+  assetNameHex: string;
+  quantity: bigint;
+  /**
+   * Set only where the token is known by more than its name, which anyone can
+   * mint. Without it the row shows the on-chain quantity as it is.
+   */
+  decimals?: 6;
+};
 
 /**
  * Presentational balance card: ADA + native tokens, optional receive address + QR.
@@ -132,7 +142,7 @@ export function AssetList({ assets, badges = false }: { assets: DisplayAsset[]; 
               {policyIdShort(a.policyId)}
             </span>
           </span>
-          <span className="mono text-text-dim">{a.quantity.toString()}</span>
+          <span className="mono text-text-dim">{a.decimals === 6 ? formatAda(a.quantity) : a.quantity.toString()}</span>
         </li>
       ))}
     </ul>

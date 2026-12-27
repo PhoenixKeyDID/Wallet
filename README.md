@@ -21,7 +21,7 @@ simply importing the frontend's modules.
 |---|---|
 | This module: Cardano core, wallet UI, its own spec in `Specs/` | **`PhoenixKeyDID/Wallet`** (here) |
 | Mounting it in the web app: routes, design tokens, i18n registration, session wiring | `PhoenixKeyDID/PhoenixKey-Frontend` |
-| Backend endpoints it reads (`/wallet/{did}/all`) | `PhoenixKeyDID/PhoenixKey-Database` |
+| Backend endpoints it reads (`/wallet/{did}/all`, `/wakeme/vault/{did}`) | `PhoenixKeyDID/PhoenixKey-Database` |
 | Canonical protocol specs (`PhoenixKey-*.md`) | `PhoenixKeyDID/PhoenixKey-Specs` |
 
 `Specs/Phoenix Wallet-Feat.md` is this module's own spec and security model and
@@ -276,7 +276,7 @@ session at all — they never touch the Phoenix backend.
 
 ```bash
 bun install
-bun run test          # 2189 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
+bun run test          # 2201 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
 bun run typecheck
 bun run check:locales # 4 languages × 2 namespaces must stay in step
 bun run check:i18n-keys # every key the code asks for has a string — locale parity cannot see a key missing from all four
