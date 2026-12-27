@@ -85,7 +85,7 @@ describe("PhoenixCustodyPanel — incomplete entries", () => {
     // Parsed from the wire text, as the client does: JSON.parse turns 36000000000000001 into
     // 36000000000000000, so the panel cannot tell a rounded number from a true one past 2^53.
     ["lovelace a JSON number past 2^53", JSON.parse('{"balances":{"lovelace":36000000000000001}}')],
-    ["RING under both names with two figures", { balances: { lovelace: "5", ring: "7", carp: "8" } }],
+    ["RING not a quantity", { balances: { lovelace: "5", lamp: "1", ring: "x" } }],
     ["a token a JSON number past 2^53", JSON.parse('{"balances":{"lovelace":"5","lamp":9007199254740993}}')],
   ])("%s: shows the address, never a zero balance", async (_name, part) => {
     resolveWith({ addresses: { fixed: ADDRESS }, ...part });
@@ -95,25 +95,26 @@ describe("PhoenixCustodyPanel — incomplete entries", () => {
   });
 
   it.each([
-    ["the old key", { carp: "7" }],
-    ["the new key", { ring: "7" }],
-    ["both keys, one figure", { ring: "7", carp: "7" }],
-  ])("RING sent under %s is shown once, as RING", async (_name, keys) => {
-    resolveWith({ addresses: { fixed: ADDRESS }, balances: { lovelace: "5", ...keys } });
-    await screen.findByTestId("balance");
-    expect(m.balance).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        assets: [{ unit: "ring", policyId: "ring", assetNameHex: "52494e47", quantity: BigInt(7) }],
-      }),
-    );
+    ["RING missing", { lamp: "0" }, "RING"],
+    ["RING null", { lamp: "0", ring: null }, "RING"],
+    ["LAMP missing", { ring: "0" }, "LAMP"],
+    ["both missing", {}, "LAMP, RING"],
+  ])("%s: names it as not read, and keeps the rest of the balance", async (_name, tokens, named) => {
+    resolveWith({ addresses: { fixed: ADDRESS }, balances: { lovelace: "5", ...tokens } });
+    await screen.findByText(en.custody_tokens_unread.replace("{{tokens}}", named));
+    const { assets } = m.balance.mock.lastCall![0] as { assets: { unit: string }[] };
+    expect(assets.map((a) => a.unit)).toEqual(Object.keys(tokens).filter((k) => tokens[k as keyof typeof tokens] !== null));
   });
 
   it("a complete entry reaches the balance card unchanged", async () => {
-    resolveWith({ addresses: { fixed: ADDRESS }, balances: { lovelace: "36000000000000001", lamp: "2", carp: null } });
+    resolveWith({ addresses: { fixed: ADDRESS }, balances: { lovelace: "36000000000000001", lamp: "2", ring: "3" } });
     await screen.findByTestId("balance");
     expect(m.balance).toHaveBeenLastCalledWith({
       lovelace: BigInt("36000000000000001"),
-      assets: [{ unit: "lamp", policyId: "lamp", assetNameHex: "4c414d50", quantity: BigInt(2), decimals: 6 }],
+      assets: [
+        { unit: "lamp", policyId: "lamp", assetNameHex: "4c414d50", quantity: BigInt(2), decimals: 6 },
+        { unit: "ring", policyId: "ring", assetNameHex: "52494e47", quantity: BigInt(3), decimals: 9 },
+      ],
       network: 1,
       address: ADDRESS,
       showReceive: true,
@@ -140,7 +141,7 @@ describe("PhoenixCustodyPanel — incomplete entries", () => {
 });
 
 describe("PhoenixCustodyPanel — LAMP in the Wakeme vault", () => {
-  const wallet = { addresses: { fixed: ADDRESS }, balances: { lovelace: "5", lamp: "0" } };
+  const wallet = { addresses: { fixed: ADDRESS }, balances: { lovelace: "5", lamp: "0", ring: "0" } };
 
   it.each([
     ["nothing pending", { owned_lamp: 1500000, conditional_lamp: 1001000000, pending_settle: null }, "1001 LAMP"],
@@ -157,7 +158,7 @@ describe("PhoenixCustodyPanel — LAMP in the Wakeme vault", () => {
     expect(screen.getByText(en.vault_locked).nextElementSibling?.textContent).toBe(locked);
     expect(screen.getByText(en.vault_owned).nextElementSibling?.textContent).toBe("1.5 LAMP");
     expect(m.balance).toHaveBeenLastCalledWith(
-      expect.objectContaining({ assets: [expect.objectContaining({ unit: "lamp", quantity: BigInt(0) })] }),
+      expect.objectContaining({ assets: expect.arrayContaining([expect.objectContaining({ unit: "lamp", quantity: BigInt(0) })]) }),
     );
   });
 
@@ -201,17 +202,18 @@ describe("PhoenixCustodyPanel — LAMP in the Wakeme vault", () => {
 });
 
 describe("AssetList", () => {
-  it("divides by 10^6 only where the caller vouches for the token", async () => {
+  it("divides only where the caller vouches for the token", async () => {
     const { AssetList } = await vi.importActual<typeof import("../BalanceView")>("../BalanceView");
     const row = { policyId: "lamp", assetNameHex: "4c414d50", quantity: BigInt(1001000000) };
     const { container } = render(
       <I18nextProvider i18n={i18n}>
-        <AssetList assets={[{ ...row, unit: "a", decimals: 6 }, { ...row, unit: "b" }]} />
+        <AssetList assets={[{ ...row, unit: "a", decimals: 6 }, { ...row, unit: "b" }, { ...row, unit: "c", decimals: 9 }]} />
       </I18nextProvider>,
     );
     expect([...container.querySelectorAll("li > span:last-child")].map((e) => e.textContent)).toEqual([
       "1001",
       "1001000000",
+      "1.001",
     ]);
   });
 });

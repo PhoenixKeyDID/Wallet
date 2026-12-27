@@ -102,8 +102,9 @@ export function PhoenixCustodyPanel({ did }: Props) {
     policyId: unit,
     assetNameHex: Buffer.from(unit.toUpperCase()).toString("hex"),
     quantity,
-    // LAMP by the backend's own field, not by a name on chain: 10^6 OILDROP = 1 LAMP.
-    ...(unit === "lamp" ? { decimals: 6 as const } : {}),
+    // Known by the backend's own field, not by a name on chain:
+    // 10^6 OILDROP = 1 LAMP, 10^9 ringdrop = 1 RING.
+    decimals: unit === "lamp" ? (6 as const) : (9 as const),
   }));
 
   return (
@@ -171,6 +172,11 @@ export function PhoenixCustodyPanel({ did }: Props) {
           ) : (
             <p role="alert" className="text-xs text-amber-brand px-1">
               {custodyAddress ? t("custody_balance_unread") : t("custody_address_unread")}
+            </p>
+          )}
+          {custodyAddress && custody.balance && custody.balance.unread.length > 0 && (
+            <p role="alert" className="text-xs text-amber-brand px-1">
+              {t("custody_tokens_unread", { tokens: custody.balance.unread.join(", ").toUpperCase() })}
             </p>
           )}
           {custodyAddress && !custody.balance && (

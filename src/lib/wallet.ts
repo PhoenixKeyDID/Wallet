@@ -47,8 +47,6 @@ export type WalletEntry = {
     lovelace?: string | null;
     lamp?: string | null;
     ring?: string | null;
-    /** RING under the name it had before the rename; the backend still sends this key. */
-    carp?: string | null;
     [k: string]: string | null | undefined;
   } | null;
 };
@@ -56,16 +54,12 @@ export type WalletEntry = {
 /** What a custody entry says, with `null` for each part that cannot be read. */
 export type CustodyView = {
   address: string | null;
-  balance: { lovelace: bigint; assets: CustodyAsset[] } | null;
+  /** `unread` names the tokens the backend sent no figure for: not the same as 0. */
+  balance: { lovelace: bigint; assets: CustodyAsset[]; unread: CustodyToken[] } | null;
 };
 
-type CustodyAsset = { unit: "lamp" | "ring"; quantity: bigint };
-
-/** The keys each token may arrive under. */
-const TOKEN_KEYS = [
-  ["lamp", ["lamp"]],
-  ["ring", ["ring", "carp"]],
-] as const;
+type CustodyToken = "lamp" | "ring";
+type CustodyAsset = { unit: CustodyToken; quantity: bigint };
 
 /**
  * A non-negative whole quantity, or `null` — never a 0 standing in for "unknown".
@@ -91,16 +85,18 @@ export function readCustodyEntry(entry: WalletEntry): CustodyView {
   const lovelace = readQuantity(entry.balances?.lovelace);
   if (lovelace === null) return { address, balance: null };
   const assets: CustodyAsset[] = [];
-  for (const [unit, keys] of TOKEN_KEYS) {
-    const sent = keys.map((k) => entry.balances?.[k]).filter((v) => v != null).map(readQuantity);
-    const quantity = sent[0];
-    if (quantity === undefined) continue;
+  const unread: CustodyToken[] = [];
+  for (const unit of ["lamp", "ring"] as const) {
+    const sent = entry.balances?.[unit];
+    if (sent == null) {
+      unread.push(unit);
+      continue;
+    }
+    const quantity = readQuantity(sent);
     if (quantity === null) return { address, balance: null };
-    // Two names for one token that disagree: neither figure can be trusted.
-    if (sent.some((q) => q !== quantity)) return { address, balance: null };
     assets.push({ unit, quantity });
   }
-  return { address, balance: { lovelace, assets } };
+  return { address, balance: { lovelace, assets, unread } };
 }
 
 export type AllWalletsResponse = {
