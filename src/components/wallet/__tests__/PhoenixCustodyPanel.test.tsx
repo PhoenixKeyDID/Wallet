@@ -76,12 +76,27 @@ describe("PhoenixCustodyPanel — incomplete entries", () => {
     // Parsed from the wire text, as the client does: JSON.parse turns 36000000000000001 into
     // 36000000000000000, so the panel cannot tell a rounded number from a true one past 2^53.
     ["lovelace a JSON number past 2^53", JSON.parse('{"balances":{"lovelace":36000000000000001}}')],
+    ["RING under both names with two figures", { balances: { lovelace: "5", ring: "7", carp: "8" } }],
     ["a token a JSON number past 2^53", JSON.parse('{"balances":{"lovelace":"5","lamp":9007199254740993}}')],
   ])("%s: shows the address, never a zero balance", async (_name, part) => {
     resolveWith({ addresses: { fixed: ADDRESS }, ...part });
     await screen.findByText(en.custody_balance_unread);
     expect(screen.getByText(ADDRESS)).toBeTruthy();
     expect(screen.queryByTestId("balance")).toBeNull();
+  });
+
+  it.each([
+    ["the old key", { carp: "7" }],
+    ["the new key", { ring: "7" }],
+    ["both keys, one figure", { ring: "7", carp: "7" }],
+  ])("RING sent under %s is shown once, as RING", async (_name, keys) => {
+    resolveWith({ addresses: { fixed: ADDRESS }, balances: { lovelace: "5", ...keys } });
+    await screen.findByTestId("balance");
+    expect(m.balance).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        assets: [{ unit: "ring", policyId: "ring", assetNameHex: "52494e47", quantity: BigInt(7) }],
+      }),
+    );
   });
 
   it("a complete entry reaches the balance card unchanged", async () => {

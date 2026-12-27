@@ -203,16 +203,20 @@ describe("popup: an open wallet", () => {
     expect(screen.getByRole("button", { name: /Daily/ })).toBeTruthy();
   });
 
-  it("shows the balance large, the four actions and the bottom tabs — and not the page's tab row", async () => {
+  it("shows the balance large, Send and Receive, and the bottom tabs — and not the page's tab row", async () => {
     ctx.wallets = [wallet("w1", "Daily")];
     const view = await unlockFirst();
-    await screen.findByText("12.345678", { exact: false });
-    for (const name of [en.tab_send, en.tab_receive, en.tab_staking, en.tab_history]) {
-      expect(screen.getAllByRole("button", { name }).length).toBeGreaterThan(0);
-    }
+    // Whole ADA and the fraction are set in different sizes; the text is one number.
+    await waitFor(() => expect(view.container.querySelector(".pw-balance-figure")?.textContent).toBe("12.345678 ADA"));
+    expect([...view.container.querySelectorAll(".pw-actions button")].map((b) => b.textContent)).toEqual([
+      en.tab_send,
+      en.tab_receive,
+    ]);
     const nav = view.container.querySelector("nav");
-    expect(nav?.textContent).toContain(en.popup_nav_home);
-    expect(nav?.textContent).toContain(en.popup_nav_settings);
+    // Staking and Settings are reached from here only, so they have to be here.
+    for (const name of [en.popup_nav_home, en.tab_staking, en.popup_nav_settings]) {
+      expect(nav?.textContent).toContain(name);
+    }
     // The page layout's tab row carries an emoji per tab; the popup draws its own.
     expect(view.container.textContent).not.toContain("📤");
     // Still preparing (the change address never resolves here): the actions
