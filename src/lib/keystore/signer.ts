@@ -79,8 +79,8 @@ export function witnessesFor(built: BuiltTx, account: Account): tyTypes.VKeyWitn
  * differs. The builders never write body field 15 (network id), so this
  * looks for the chain in the output addresses — which the ledger checks
  * against the chain it runs on. (A reward account in a withdrawal names it
- * too; `bodyNamesNetwork` says why that is not counted.) A body with no output names no chain.
- * typhon produces one when the inputs cover the outputs and fee exactly, and
+ * too; `bodyNamesNetwork` says why that is not counted.) A body with no output
+ * is refused here. typhon produces one when the inputs cover the outputs and fee exactly, and
  * when the change is both under 2 ADA and no more than the minimum UTxO plus
  * the fee (it moves the whole remainder into the fee). A read source that hands back a mainnet UTxO
  * ref against the preprod address with the same key hash can steer a
