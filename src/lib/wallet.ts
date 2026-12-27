@@ -133,6 +133,9 @@ export async function getAllWallets(userDid: string): Promise<AllWalletsResponse
 /** Backend code for "this DID has no Wakeme vault"; it rides on HTTP 404. */
 const VAULT_NOT_FOUND_CODE = 1351;
 
+/** Why `pending_settle` is null for vaults before v6: they have no daily settlement. */
+const VAULT_WITHOUT_DAILY_SETTLE = "VAULT_NOT_V6";
+
 /**
  * LAMP of the DID's Wakeme vault, in OILDROP (10^6 = 1 LAMP). The vault sits at
  * a script address shared by every DID, so `/wallet/{did}/all` does not count it
@@ -164,10 +167,19 @@ export async function readWakemeVault(userDid: string): Promise<WakemeVaultRead>
   }
   const owned = readQuantity(vault?.owned_lamp);
   // The figure after the days still to settle on chain. `null` is the backend's
-  // "could not work it out", not "nothing to settle" (that is a reply of its own).
-  const pending = vault?.pending_settle as Record<string, unknown> | null | undefined;
-  const locked = readQuantity(pending ? pending.effective_conditional_lamp : vault?.conditional_lamp);
-  return owned === null || locked === null ? { kind: "unread" } : { kind: "ready", locked, owned, estimated: !pending };
+  // "could not work it out", not "nothing to settle" (that is a reply of its own),
+  // except for a vault that never settles daily: its figure is already the final one.
+  const pending = vault?.pending_settle;
+  let locked: bigint | null = null;
+  let estimated = false;
+  if (pending === null) {
+    locked = readQuantity(vault?.conditional_lamp);
+    const reason = vault?.pending_settle_unavailable as { code?: unknown } | null | undefined;
+    estimated = reason?.code !== VAULT_WITHOUT_DAILY_SETTLE;
+  } else if (typeof pending === "object") {
+    locked = readQuantity((pending as Record<string, unknown>).effective_conditional_lamp);
+  }
+  return owned === null || locked === null ? { kind: "unread" } : { kind: "ready", locked, owned, estimated };
 }
 
 // ---------------------------------------------------------------------------

@@ -146,6 +146,16 @@ describe("PhoenixCustodyPanel — LAMP in the Wakeme vault", () => {
   it.each([
     ["days that could not be worked out", { owned_lamp: 1500000, conditional_lamp: 1001000000, pending_settle: null }, true],
     [
+      "a thread that could not be read",
+      { owned_lamp: 1500000, conditional_lamp: 1001000000, pending_settle: null, pending_settle_unavailable: { code: "MAGIC_THREAD_UNREADABLE" } },
+      true,
+    ],
+    [
+      "a vault without daily settlement",
+      { owned_lamp: 1500000, conditional_lamp: 1001000000, pending_settle: null, pending_settle_unavailable: { code: "VAULT_NOT_V6" } },
+      false,
+    ],
+    [
       "days not yet settled",
       { owned_lamp: "1500000", conditional_lamp: "9", pending_settle: { effective_conditional_lamp: "1001000000" } },
       false,
@@ -191,8 +201,10 @@ describe("PhoenixCustodyPanel — LAMP in the Wakeme vault", () => {
 
   it.each([
     ["empty", undefined],
-    ["no owned amount", { conditional_lamp: 1 }],
-    ["a fractional amount", { owned_lamp: 1, conditional_lamp: 1.5 }],
+    ["no owned amount", { conditional_lamp: 1, pending_settle: null }],
+    ["a fractional amount", { owned_lamp: 1, conditional_lamp: 1.5, pending_settle: null }],
+    ["no pending settlement field", { owned_lamp: 1, conditional_lamp: 1 }],
+    ["a pending settlement of another shape", { owned_lamp: 1, conditional_lamp: 1, pending_settle: false }],
     ["a pending settlement without its figure", { owned_lamp: 1, conditional_lamp: 1, pending_settle: {} }],
   ])("a reply that is %s: says the vault was not read, never 0", async (_name, reply) => {
     m.api.mockResolvedValue(reply);
