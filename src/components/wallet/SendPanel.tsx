@@ -357,7 +357,7 @@ function SendPanelInner({ port, network, changeAddress, uncertainHash, onUncerta
             type="button"
             disabled={busy || !canBuild}
             onClick={build}
-            className="w-full p-3 rounded-brand border border-border-soft bg-bg1 hover:bg-bg2 text-sm disabled:opacity-50"
+            className="w-full p-3 rounded-brand bg-amber-brand text-sm font-medium text-bg0 disabled:opacity-50"
           >
             {busy ? t("building") : t("review")}
           </button>

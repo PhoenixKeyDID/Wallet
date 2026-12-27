@@ -1,7 +1,7 @@
 "use client";
 
 import "../../lib/node-globals";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Buffer } from "buffer";
 import { useTranslation } from "react-i18next";
 import { QRCodeSVG } from "qrcode.react";
@@ -59,10 +59,13 @@ type Ownership = "checking" | "match" | "mismatch" | "unknown" | null;
 export function ReceivePanel({
   port,
   network,
+  showOnOpen = false,
 }: {
   port: WalletPort;
   network: PhoenixNetwork;
   changeAddress: string;
+  /** Read the address as the screen opens. For the popup, whose wallet is unlocked in this page. */
+  showOnOpen?: boolean;
 }) {
   const { t } = useTranslation("wallet");
 
@@ -89,6 +92,12 @@ export function ReceivePanel({
       setLoadedOnce(true);
     }
   };
+
+  useEffect(() => {
+    if (showOnOpen) void loadWalletAddress();
+    // Once per wallet: `loadWalletAddress` is a new function every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [port, showOnOpen]);
 
   // ── Advanced: derive by acct_xvk + kind + index ──────────────────────────
   const [advOpen, setAdvOpen] = useState(false);
@@ -242,14 +251,18 @@ export function ReceivePanel({
             {loadingWallet ? t("loading") : t("show_my_address")}
           </button>
         ) : (
-          <button
-            type="button"
-            disabled={loadingWallet}
-            onClick={loadWalletAddress}
-            className="text-xs text-text-hint hover:text-text-dim disabled:opacity-50"
-          >
-            {loadingWallet ? t("loading") : t("refresh_address")}
-          </button>
+          // Opened by itself and got an address: nothing to refresh, the wallet
+          // is this page's own. Without one, the button is the way to try again.
+          !(showOnOpen && walletAddress) && (
+            <button
+              type="button"
+              disabled={loadingWallet}
+              onClick={loadWalletAddress}
+              className="text-xs text-text-hint hover:text-text-dim disabled:opacity-50"
+            >
+              {loadingWallet ? t("loading") : t("refresh_address")}
+            </button>
+          )
         )}
       </div>
 

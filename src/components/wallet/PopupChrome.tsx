@@ -11,7 +11,7 @@
  * Icons are inline SVG: the popup runs under `script-src 'self'` with no remote
  * fonts or images, and an icon font would be one more file to ship and audit.
  */
-import { useId, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { formatAda, type PhoenixNetwork } from "@/lib/cardano";
 import { FiatValue } from "./FiatValue";
@@ -66,31 +66,13 @@ export function Icon({ name }: { name: IconName }) {
   );
 }
 
-/** The phoenix mark: a flame-shaped wing in the brand amber. */
+/**
+ * The phoenix mark. The picture is the extension's own icon, set by the
+ * stylesheet (`.pw-mark` in popup.css): this file is shared source and has no
+ * path to a packaged image.
+ */
 export function PhoenixMark({ large = false }: { large?: boolean }) {
-  // One id per mark: the header and the welcome screen draw one each, and a
-  // `url(#…)` that two gradients answer to takes whichever comes first.
-  const fill = `pw-mark-fill-${useId().replace(/:/g, "")}`;
-  return (
-    <svg
-      className={large ? "pw-mark pw-mark-large" : "pw-mark"}
-      viewBox="0 0 32 32"
-      aria-hidden
-      focusable="false"
-    >
-      <defs>
-        <linearGradient id={fill} x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0" stopColor="#d9612b" />
-          <stop offset="1" stopColor="#f2c14e" />
-        </linearGradient>
-      </defs>
-      <rect width="32" height="32" rx="9" fill="#1e2128" />
-      <path
-        d="M16 5c1.6 3.4 5.8 5.6 6.4 10.2.5 4.2-2.4 8-6.4 8.8 2-1.8 2.4-4.4 1-6.4-.6 2-2 3-3.4 3.4.8-2.6-.4-4.6-2.2-5.8-.6 3.2-2.8 4.6-2.6 7.4C6.4 23.6 5 20 6 16.4 7.4 11.2 13 9.6 16 5Z"
-        fill={`url(#${fill})`}
-      />
-    </svg>
-  );
+  return <span className={large ? "pw-mark pw-mark-large" : "pw-mark"} aria-hidden />;
 }
 
 /**
@@ -120,8 +102,8 @@ export function NetworkBadge({ network }: { network: PhoenixNetwork }) {
 /**
  * Fixed top bar.
  *
- * `onLock` and `onSettings` are absent while nothing is unlocked: a Lock
- * button on a screen with nothing to lock reads as broken.
+ * `onLock` is absent while nothing is unlocked: a Lock button on a screen with
+ * nothing to lock reads as broken. Settings is in the tab bar, not here too.
  */
 export function PopupHeader({
   network,
@@ -129,14 +111,12 @@ export function PopupHeader({
   subtitle,
   onTitle,
   onLock,
-  onSettings,
 }: {
   network: PhoenixNetwork;
   title: string;
   subtitle?: string;
   onTitle?: () => void;
   onLock?: () => void;
-  onSettings?: () => void;
 }) {
   const { t } = useTranslation("wallet");
   const name = (
@@ -159,17 +139,6 @@ export function PopupHeader({
       {onLock && (
         <button type="button" className="pw-icon-btn" onClick={onLock} aria-label={t("local_lock_cta")} title={t("local_lock_cta")}>
           <Icon name="lock" />
-        </button>
-      )}
-      {onSettings && (
-        <button
-          type="button"
-          className="pw-icon-btn"
-          onClick={onSettings}
-          aria-label={t("popup_nav_settings")}
-          title={t("popup_nav_settings")}
-        >
-          <Icon name="settings" />
         </button>
       )}
     </header>
@@ -217,23 +186,23 @@ export function PopupTabBar({ view, onSelect }: { view: PopupView; onSelect: (v:
   );
 }
 
-/** A round action button with its label under it (Send · Receive · Staking · History). */
+/** One of the hero's two actions. `main` is the gold one. */
 export function ActionButton({
   icon,
   label,
   onClick,
+  main = false,
   disabled = false,
 }: {
   icon: IconName;
   label: string;
   onClick: () => void;
+  main?: boolean;
   disabled?: boolean;
 }) {
   return (
-    <button type="button" className="pw-action" onClick={onClick} disabled={disabled}>
-      <span className="pw-action-circle">
-        <Icon name={icon} />
-      </span>
+    <button type="button" className={main ? "pw-action pw-action-main" : "pw-action"} onClick={onClick} disabled={disabled}>
+      <Icon name={icon} />
       <span className="pw-action-label">{label}</span>
     </button>
   );
@@ -271,6 +240,26 @@ export function StepProgress({ labels, current }: { labels: string[]; current: n
 }
 
 /**
+ * `12480.35` as `12 480` large and `.35` small. The gaps are margins, not
+ * characters: the text stays exactly what `formatAda` returned.
+ */
+function BalanceDigits({ figure }: { figure: string }) {
+  const dot = figure.indexOf(".");
+  const whole = dot < 0 ? figure : figure.slice(0, dot);
+  const groups = whole.split(/(?=(?:\d{3})+$)/);
+  return (
+    <>
+      {groups.map((g, i) => (
+        <span key={i} className="pw-balance-group">
+          {g}
+        </span>
+      ))}
+      {dot >= 0 && <span className="pw-balance-fraction">{figure.slice(dot)}</span>}
+    </>
+  );
+}
+
+/**
  * The balance, large. While the read is in flight the figure is dimmed rather
  * than hidden — the line under it says why (`balanceStatus` in the panel).
  */
@@ -294,7 +283,7 @@ export function BalanceHero({
         className={settled ? "pw-balance-figure" : "pw-balance-figure pw-balance-pending"}
         data-settled={settled ? "true" : "false"}
       >
-        {settled ? formatAda(lovelace) : UNREAD_FIGURE} <span className="pw-balance-unit">ADA</span>
+        {settled ? <BalanceDigits figure={formatAda(lovelace)} /> : UNREAD_FIGURE} <span className="pw-balance-unit">ADA</span>
       </p>
       {/* FiatValue refuses to price a test network itself (see BalanceView). */}
       {settled && <FiatValue lovelace={lovelace} network={network} />}
