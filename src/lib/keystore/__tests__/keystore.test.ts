@@ -450,6 +450,8 @@ describe("local signing", () => {
     };
     await expect(signAndSubmitLocal(built, mainnet, 1, submit)).rejects.toThrow("mainnet_spending_blocked");
     expect(submits).toBe(0);
+    // A host calling the exported signer directly is held to the same switch.
+    expect(() => witnessesFor(built, mainnet)).toThrow("mainnet_spending_blocked");
     setMainnetSpending(true);
     try {
       await expect(signAndSubmitLocal(built, mainnet, 1, submit)).resolves.toBe("ff".repeat(32));
@@ -499,6 +501,8 @@ describe("local signing", () => {
     ).rejects.toThrow("sign_body_names_no_network");
     expect(submits).toBe(0);
     expect(() => assertBodyNamesNetwork(built, NETWORK)).toThrow(LocalSignError);
+    // The exported signer on its own refuses too, not only the submit path.
+    expect(() => witnessesFor(built, account)).toThrow("sign_body_names_no_network");
   });
 
   it("refuses a body whose only outputs are on another network", async () => {

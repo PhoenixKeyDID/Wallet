@@ -164,7 +164,7 @@ export type BuiltTx = {
  * only place such a body names a chain is an output address. A body with no
  * Shelley output on that header is valid on every chain the same keys live on,
  * and a signature over it replays from preprod to mainnet. Both signing
- * chokepoints refuse it (`signAndSubmitLocal`, `signAndSubmitCip30`); bodies
+ * chokepoints refuse it (`witnessesFor`, `signAndSubmitCip30`); bodies
  * from a website are read from their bytes instead (`requiredKeysFor`).
  */
 export function bodyNamesNetwork(built: BuiltTx, header: number): boolean {

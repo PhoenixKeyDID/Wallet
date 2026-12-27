@@ -41,8 +41,21 @@ export class LocalSignError extends Error {
 /**
  * Produce the vkey witnesses this transaction requires, using the account's
  * in-memory keys. Pure: it does not mutate the transaction.
+ *
+ * Exported, so a host with its own screen can call it without
+ * `signAndSubmitLocal`. Both refusals therefore live here, where the keys are
+ * used, and hold for every caller.
  */
 export function witnessesFor(built: BuiltTx, account: Account): tyTypes.VKeyWitness[] {
+  // The host's mainnet switch, enforced where the keys are used and not only
+  // on the three screens. A host that builds its own screen from the exported
+  // builders would otherwise sign on mainnet with the switch off.
+  if (mainnetSpendingBlocked(account.network)) {
+    throw new LocalSignError("mainnet_spending_blocked");
+  }
+
+  assertBodyNamesNetwork(built, account.network);
+
   const required = [...built.transaction.getRequiredWitnesses().keys()];
   if (required.length === 0) throw new LocalSignError("sign_no_required_witnesses");
 
@@ -110,16 +123,8 @@ export async function signAndSubmitLocal(
       `account=${account.network} expected=${expectedNetwork}`,
     );
   }
-  // The host's mainnet switch, enforced where the keys are used and not only
-  // on the three screens. A host that builds its own screen from the exported
-  // builders plus this function would otherwise sign on mainnet with the
-  // switch off. After the network check, so a mismatch is still named as one.
-  if (mainnetSpendingBlocked(account.network)) {
-    throw new LocalSignError("mainnet_spending_blocked");
-  }
-
-  assertBodyNamesNetwork(built, account.network);
-
+  // `witnessesFor` refuses a blocked mainnet and a body that names no network.
+  // It runs after the network check, so a mismatch is still named as one.
   for (const w of witnessesFor(built, account)) built.transaction.addWitness(w);
   const signed = built.transaction.buildTransaction();
 
