@@ -205,6 +205,9 @@ export function PhoenixCustodyPanel({ did }: Props) {
               <dd className="mono">{formatAda(vault.owned)} LAMP</dd>
             </div>
           </dl>
+          {vault.estimated && (
+            <p role="alert" className="text-xs text-amber-brand">{t("vault_estimated")}</p>
+          )}
           <p className="text-xs text-text-hint">{t("vault_note")}</p>
         </div>
       )}

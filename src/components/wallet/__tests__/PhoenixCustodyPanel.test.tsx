@@ -144,18 +144,19 @@ describe("PhoenixCustodyPanel — LAMP in the Wakeme vault", () => {
   const wallet = { addresses: { fixed: ADDRESS }, balances: { lovelace: "5", lamp: "0", ring: "0" } };
 
   it.each([
-    ["nothing pending", { owned_lamp: 1500000, conditional_lamp: 1001000000, pending_settle: null }, "1001 LAMP"],
+    ["days that could not be worked out", { owned_lamp: 1500000, conditional_lamp: 1001000000, pending_settle: null }, true],
     [
       "days not yet settled",
       { owned_lamp: "1500000", conditional_lamp: "9", pending_settle: { effective_conditional_lamp: "1001000000" } },
-      "1001 LAMP",
+      false,
     ],
-  ])("%s: shows both amounts in LAMP, apart from the balance", async (_name, vault, locked) => {
+  ])("%s: shows both amounts in LAMP, apart from the balance", async (_name, vault, estimated) => {
     m.api.mockResolvedValue(vault);
     resolveWith(wallet);
     await screen.findByText(en.vault_title);
     expect(m.api).toHaveBeenCalledWith("/wakeme/vault/did%3Aphoenix%3Apreprod%3A7f3a");
-    expect(screen.getByText(en.vault_locked).nextElementSibling?.textContent).toBe(locked);
+    expect(screen.getByText(en.vault_locked).nextElementSibling?.textContent).toBe("1001 LAMP");
+    expect(screen.queryByText(en.vault_estimated) !== null).toBe(estimated);
     expect(screen.getByText(en.vault_owned).nextElementSibling?.textContent).toBe("1.5 LAMP");
     expect(m.balance).toHaveBeenLastCalledWith(
       expect.objectContaining({ assets: expect.arrayContaining([expect.objectContaining({ unit: "lamp", quantity: BigInt(0) })]) }),

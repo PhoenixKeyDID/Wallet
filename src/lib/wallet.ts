@@ -134,13 +134,18 @@ export async function getAllWallets(userDid: string): Promise<AllWalletsResponse
 const VAULT_NOT_FOUND_CODE = 1351;
 
 /**
- * LAMP in the DID's Wakeme vault, in OILDROP (10^6 = 1 LAMP). The vault is a
- * script UTxO shared by every DID, so `/wallet/{did}/all` does not count it and
- * this wallet cannot spend it: it is shown apart and never added to a balance.
+ * LAMP of the DID's Wakeme vault, in OILDROP (10^6 = 1 LAMP). The vault sits at
+ * a script address shared by every DID, so `/wallet/{did}/all` does not count it
+ * and this wallet cannot spend it: it is shown apart, never added to a balance.
+ *
+ * `owned` only says whose it is, not where it is: older vaults keep it inside,
+ * vaults from v6 on have already paid it out to the owner's wallet, and the
+ * reply does not say which. `estimated` means the backend could not work out the
+ * days still to settle, so `locked` may be higher than what is really left.
  */
 export type WakemeVaultRead =
   | { kind: "none" }
-  | { kind: "ready"; locked: bigint; owned: bigint }
+  | { kind: "ready"; locked: bigint; owned: bigint; estimated: boolean }
   | { kind: "unread" };
 
 /**
@@ -158,10 +163,11 @@ export async function readWakemeVault(userDid: string): Promise<WakemeVaultRead>
     return { kind: none ? "none" : "unread" };
   }
   const owned = readQuantity(vault?.owned_lamp);
-  // With days still to settle on chain, the backend sends the figure after them.
+  // The figure after the days still to settle on chain. `null` is the backend's
+  // "could not work it out", not "nothing to settle" (that is a reply of its own).
   const pending = vault?.pending_settle as Record<string, unknown> | null | undefined;
   const locked = readQuantity(pending ? pending.effective_conditional_lamp : vault?.conditional_lamp);
-  return owned === null || locked === null ? { kind: "unread" } : { kind: "ready", locked, owned };
+  return owned === null || locked === null ? { kind: "unread" } : { kind: "ready", locked, owned, estimated: !pending };
 }
 
 // ---------------------------------------------------------------------------
