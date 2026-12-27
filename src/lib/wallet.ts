@@ -143,8 +143,8 @@ const VAULT_WITHOUT_DAILY_SETTLE = "VAULT_NOT_V6";
  *
  * `owned` only says whose it is, not where it is: older vaults keep it inside,
  * vaults from v6 on have already paid it out to the owner's wallet, and the
- * reply does not say which. `estimated` means the backend could not work out the
- * days still to settle, so `locked` may be higher than what is really left.
+ * reply does not say which. `estimated` means the backend could not work out some
+ * or all days still to settle, so `locked` may be higher than what is really left.
  */
 export type WakemeVaultRead =
   | { kind: "none" }
@@ -177,7 +177,10 @@ export async function readWakemeVault(userDid: string): Promise<WakemeVaultRead>
     const reason = vault?.pending_settle_unavailable as { code?: unknown } | null | undefined;
     estimated = reason?.code !== VAULT_WITHOUT_DAILY_SETTLE;
   } else if (typeof pending === "object") {
-    locked = readQuantity((pending as Record<string, unknown>).effective_conditional_lamp);
+    const settle = pending as Record<string, unknown>;
+    locked = readQuantity(settle.effective_conditional_lamp);
+    // Days waiting for a Repin are left out of that figure, so it may still drop.
+    estimated = settle.needs_repin !== false;
   }
   return owned === null || locked === null ? { kind: "unread" } : { kind: "ready", locked, owned, estimated };
 }

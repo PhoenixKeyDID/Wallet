@@ -157,8 +157,17 @@ describe("PhoenixCustodyPanel — LAMP in the Wakeme vault", () => {
     ],
     [
       "days not yet settled",
-      { owned_lamp: "1500000", conditional_lamp: "9", pending_settle: { effective_conditional_lamp: "1001000000" } },
+      { owned_lamp: "1500000", conditional_lamp: "9", pending_settle: { effective_conditional_lamp: "1001000000", needs_repin: false } },
       false,
+    ],
+    [
+      "days waiting for a repin",
+      {
+        owned_lamp: "1500000",
+        conditional_lamp: "9",
+        pending_settle: { effective_conditional_lamp: "1001000000", needs_repin: true, days_waiting_repin: 5 },
+      },
+      true,
     ],
   ])("%s: shows both amounts in LAMP, apart from the balance", async (_name, vault, estimated) => {
     m.api.mockResolvedValue(vault);
