@@ -1441,24 +1441,18 @@ export function LocalWalletPanel({
                   <CopyBtn value={primaryAddress(account)} />
                 </div>
                 <div className="pw-actions">
-                  <ActionButton icon="send" label={t("tab_send")} disabled={!ready} onClick={() => setPopupView("send")} />
+                  <ActionButton
+                    icon="send"
+                    label={t("tab_send")}
+                    main
+                    disabled={!ready}
+                    onClick={() => setPopupView("send")}
+                  />
                   <ActionButton
                     icon="receive"
                     label={t("tab_receive")}
                     disabled={!ready}
                     onClick={() => setPopupView("receive")}
-                  />
-                  <ActionButton
-                    icon="staking"
-                    label={t("tab_staking")}
-                    disabled={!ready}
-                    onClick={() => setPopupView("staking")}
-                  />
-                  <ActionButton
-                    icon="history"
-                    label={t("tab_history")}
-                    disabled={!ready}
-                    onClick={() => setPopupView("history")}
                   />
                 </div>
                 {!ready && <p className="pw-muted">{t("local_tabs_preparing")}</p>}
@@ -1468,7 +1462,7 @@ export function LocalWalletPanel({
               {assets.length > 0 && (
                 <section className="pw-card">
                   <h2 className="pw-section-title">{t("tokens_label")}</h2>
-                  <AssetList assets={assets} />
+                  <AssetList assets={assets} badges />
                 </section>
               )}
             </div>
@@ -1610,77 +1604,85 @@ export function LocalWalletPanel({
 
               {connectedSites && <ConnectedSitesCard sites={connectedSites} />}
 
-              <section className="pw-card">
-                <h2 className="pw-section-title">{t("network_label")}</h2>
-                <NetworkBadge network={account.network} />
-                <p className="pw-muted">{t("popup_network_switch_hint")}</p>
-                <label className="flex items-center gap-2 text-xs">
-                  <span className="text-text-hint">{t("popup_network_switch_label")}</span>
-                  <select
-                    className="rounded-brand border border-border-soft bg-bg1 px-2 py-1"
-                    aria-label={t("popup_network_switch_label")}
-                    value={switchNetTo ?? account.network}
-                    onChange={(e) => {
-                      setSwitchNetTo(Number(e.target.value) as PhoenixNetwork);
-                      setSwitchNetErr(null);
-                    }}
+              <details className="pw-card pw-fold">
+                <summary>
+                  <h2 className="pw-section-title">{t("network_label")}</h2>
+                  <NetworkBadge network={account.network} />
+                </summary>
+                <div className="pw-fold-body">
+                  <p className="pw-muted">{t("popup_network_switch_hint")}</p>
+                  <label className="flex items-center gap-2 text-xs">
+                    <span className="text-text-hint">{t("popup_network_switch_label")}</span>
+                    <select
+                      className="rounded-brand border border-border-soft bg-bg1 px-2 py-1"
+                      aria-label={t("popup_network_switch_label")}
+                      value={switchNetTo ?? account.network}
+                      onChange={(e) => {
+                        setSwitchNetTo(Number(e.target.value) as PhoenixNetwork);
+                        setSwitchNetErr(null);
+                      }}
+                    >
+                      <option value={0}>{t("network_preprod")}</option>
+                      <option value={2}>{t("network_preview")}</option>
+                      <option value={1}>{t("network_mainnet")}</option>
+                    </select>
+                  </label>
+                  {(switchNetTo ?? account.network) === 1 && (
+                    <p className="text-xs text-amber-brand">{t("local_mainnet_warning")}</p>
+                  )}
+                  <label className="flex items-center gap-2 text-xs">
+                    <span className="text-text-hint">{t("popup_network_switch_password")}</span>
+                    <input
+                      type="password"
+                      className="rounded-brand border border-border-soft bg-bg1 px-2 py-1"
+                      aria-label={t("popup_network_switch_password")}
+                      value={switchNetPw}
+                      onChange={(e) => {
+                        setSwitchNetPw(e.target.value);
+                        setSwitchNetErr(null);
+                      }}
+                    />
+                  </label>
+                  <button
+                    className="pw-btn pw-btn-small"
+                    disabled={
+                      busy || !switchNetPw || (switchNetTo ?? account.network) === account.network
+                    }
+                    onClick={() => void switchNetwork()}
                   >
-                    <option value={0}>{t("network_preprod")}</option>
-                    <option value={2}>{t("network_preview")}</option>
-                    <option value={1}>{t("network_mainnet")}</option>
-                  </select>
-                </label>
-                {(switchNetTo ?? account.network) === 1 && (
-                  <p className="text-xs text-amber-brand">{t("local_mainnet_warning")}</p>
-                )}
-                <label className="flex items-center gap-2 text-xs">
-                  <span className="text-text-hint">{t("popup_network_switch_password")}</span>
-                  <input
-                    type="password"
-                    className="rounded-brand border border-border-soft bg-bg1 px-2 py-1"
-                    aria-label={t("popup_network_switch_password")}
-                    value={switchNetPw}
-                    onChange={(e) => {
-                      setSwitchNetPw(e.target.value);
-                      setSwitchNetErr(null);
-                    }}
-                  />
-                </label>
-                <button
-                  className="pw-btn pw-btn-small"
-                  disabled={
-                    busy || !switchNetPw || (switchNetTo ?? account.network) === account.network
-                  }
-                  onClick={() => void switchNetwork()}
-                >
-                  {t("popup_network_switch_cta")}
-                </button>
-                {switchNetErr && (
-                  <p className="pw-error-text" role="alert">
-                    {switchNetErr}
-                  </p>
-                )}
-              </section>
-
-              {/* A card like the three above; the security controls inside it
-                  drop their own frame (`.pw-card > .rounded-brand` in popup.css). */}
-              <section className="pw-card">
-                <h2 className="pw-section-title">{t("popup_settings_security")}</h2>
-                {securityCard}
-                <div className="pw-notice pw-notice-open">
-                  <div className="pw-notice-body">
-                    {isExtensionContext() ? (
-                      <p>{t("local_risk_ext")}</p>
-                    ) : (
-                      <>
-                        <p>{t("local_risk_body")}</p>
-                        <p>{t("local_risk_web")}</p>
-                      </>
-                    )}
-                    <p>{t("popup_footer")}</p>
-                  </div>
+                    {t("popup_network_switch_cta")}
+                  </button>
+                  {switchNetErr && (
+                    <p className="pw-error-text" role="alert">
+                      {switchNetErr}
+                    </p>
+                  )}
                 </div>
-              </section>
+              </details>
+
+              {/* The security controls inside drop their own frame
+                  (`.pw-fold-body > .rounded-brand` in popup.css). */}
+              <details className="pw-card pw-fold">
+                <summary>
+                  <h2 className="pw-section-title">{t("popup_settings_security")}</h2>
+                </summary>
+                <div className="pw-fold-body">{securityCard}</div>
+              </details>
+
+              {/* Outside the folded cards: the risk text is always on screen here. */}
+              <div className="pw-notice pw-notice-open">
+                <div className="pw-notice-body">
+                  {isExtensionContext() ? (
+                    <p>{t("local_risk_ext")}</p>
+                  ) : (
+                    <>
+                      <p>{t("local_risk_body")}</p>
+                      <p>{t("local_risk_web")}</p>
+                    </>
+                  )}
+                  <p>{t("popup_footer")}</p>
+                </div>
+              </div>
             </div>
           )}
         </>
@@ -1822,7 +1824,6 @@ export function LocalWalletPanel({
           subtitle={account ? t("local_account_n", { n: accountIndex }) : undefined}
           onTitle={account ? () => setPopupView("settings") : undefined}
           onLock={account ? () => session.lock() : undefined}
-          onSettings={account ? () => setPopupView("settings") : undefined}
         />
         <main className="pw-body">{body}</main>
         {step === "open" && account && <PopupTabBar view={popupView} onSelect={setPopupView} />}

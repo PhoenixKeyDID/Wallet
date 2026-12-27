@@ -8,18 +8,23 @@
  * components serving both hosts instead of forking the UI.
  */
 :root {
-  --bg0: #0e0f12;
-  --bg1: #16181d;
-  --bg2: #1e2128;
-  --border-soft: #2a2f38;
+  /* Taken from the logo: deep teal behind, phoenix gold in front. */
+  --bg0: #0a1417;
+  --bg1: #111f23;
+  --bg2: #1a2c31;
+  --border-soft: #22373c;
   --border-amber: #d99a2b;
-  --amber: #e0a836;
-  --text: #e8eaed;
-  --text-dim: #b6bcc6;
-  --text-hint: #7e8794;
+  --amber: #f0b548;
+  --text: #edf3f2;
+  --text-dim: #b7c6c7;
+  --text-hint: #869a9d;
+  /* The one gold surface: main buttons, both themes, always with dark text on it. */
+  --gold: linear-gradient(135deg, #f9d57a, #eda13f);
+  --on-gold: #231703;
+  --welcome-sky: rgba(29, 110, 112, .45);
   --danger: #ff6b6b;
   --danger-bg: #2a1618;
-  --teal: #2dd4bf;
+  --teal: #35d6bd;
   --violet: #a78bfa;
   --border-teal: color-mix(in srgb, var(--teal) 40%, transparent);
   /*
@@ -28,23 +33,24 @@
    * (welcome) · 34 (balance). Primary controls (buttons in the body,
    * inputs, tabs) are `--control-h` tall; small icon and inline buttons are 40px.
    */
-  --radius-card: 16px;
-  --radius-control: 12px;
+  --radius-card: 18px;
+  --radius-control: 14px;
   --control-h: 44px;
   --control-h-large: 48px;
   --focus-ring: 0 0 0 3px color-mix(in srgb, var(--amber) 35%, transparent);
 }
 @media (prefers-color-scheme: light) {
   :root {
-    --bg0: #ffffff;
-    --bg1: #f7f8fa;
-    --bg2: #eef0f4;
-    --border-soft: #d9dde3;
+    --bg0: #f6f5f0;
+    --bg1: #ffffff;
+    --bg2: #eceae1;
+    --border-soft: #e0ddd1;
     --border-amber: #b8801d;
-    --amber: #9a6a12;
-    --text: #14161a;
-    --text-dim: #444a54;
-    --text-hint: #6b7280;
+    --amber: #8a5a0c;
+    --welcome-sky: rgba(29, 110, 112, .12);
+    --text: #122024;
+    --text-dim: #3f4f53;
+    --text-hint: #566467;
     --danger: #b3261e;
     --danger-bg: #fdeceb;
     --teal: #0f766e;
@@ -264,13 +270,26 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   align-items: center;
   gap: 4px;
   min-height: 56px;
-  padding: 8px 8px 8px 12px;
-  border-bottom: 1px solid var(--border-soft);
-  background: var(--bg1);
+  padding: 8px 10px 4px 16px;
   flex-shrink: 0;
 }
-.pw-mark { width: 28px; height: 28px; flex-shrink: 0; display: block; }
-.pw-mark-large { width: 64px; height: 64px; }
+/* The packaged extension icon itself, so the mark cannot drift from the logo.
+   Oversized: the icon file has a clear margin around the disc. */
+.pw-mark {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  display: block;
+  border-radius: 50%;
+  background: url("../icon128.png") center / 134% 134% no-repeat;
+}
+.pw-mark-large {
+  width: 104px;
+  height: 104px;
+  box-shadow: 0 6px 48px color-mix(in srgb, #f0b548 42%, transparent);
+}
+/* The welcome screens already show it large. */
+.pw-app:has(.pw-welcome-hero) .pw-head .pw-mark { display: none; }
 .pw-head-name {
   display: flex;
   flex-direction: column;
@@ -311,9 +330,8 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 8px;
+  padding: 5px 10px;
   border-radius: 999px;
-  border: 1px solid currentColor;
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
@@ -331,12 +349,22 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 16px 16px 20px;
+  padding: 10px 16px 20px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-soft) transparent;
 }
 .pw-body > * + * { margin-top: 12px; }
+/* The shared panels space their blocks with `space-y-*`; the browser's own
+   paragraph margins on top of that read as holes. Zero specificity, so any
+   spacing class still wins. */
+:where(.pw-body) :where(p, ul, h2, h3) { margin: 0; }
+/* Governance's four sections: an even grid, not a ragged second row. */
+.pw-body .space-y-4 > .space-y-3 > .flex-wrap:first-child { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pw-body .space-y-4 > .space-y-3 > .flex-wrap:first-child > button { justify-self: stretch; width: auto; justify-content: center; }
+.pw-body > .space-y-4:empty + * { margin-top: 0; }
 .pw-body input, .pw-body select, .pw-body textarea { max-width: 100%; }
-.pw-body .rounded-brand { border-radius: 14px; }
-.pw-body .p-5 { padding: 14px; }
+.pw-body .rounded-brand { border-radius: var(--radius-control); }
+.pw-body .p-5 { padding: 16px; border-radius: var(--radius-card); }
 .pw-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 
 .pw-tabbar {
@@ -345,7 +373,7 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   border-top: 1px solid var(--border-soft);
   background: var(--bg1);
   flex-shrink: 0;
-  padding: 4px 4px 6px;
+  padding: 6px 6px 8px;
 }
 .pw-tab {
   display: flex;
@@ -360,8 +388,11 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   border-radius: 10px;
   color: var(--text-hint);
 }
-.pw-tab:hover { color: var(--text-dim); background: var(--bg2); }
-.pw-tab-active { color: var(--amber); }
+.pw-tab .pw-icon { box-sizing: content-box; padding: 4px 13px; border-radius: 999px; }
+.pw-tab:hover { color: var(--text-dim); }
+.pw-tab:hover .pw-icon { background: var(--bg2); }
+.pw-tab-active, .pw-tab-active:hover { color: var(--amber); }
+.pw-tab-active .pw-icon, .pw-tab-active:hover .pw-icon { background: color-mix(in srgb, var(--amber) 18%, transparent); }
 .pw-tab-active .pw-tab-label { font-weight: 650; }
 .pw-tab-label {
   font-size: 11px;
@@ -371,33 +402,66 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   white-space: nowrap;
 }
 
-/* Home */
+/*
+ * Home. The hero is a card in the logo's own colours, the same in both themes,
+ * so it restates the text tokens for the dark surface it sits on instead of
+ * taking the page's.
+ */
 .pw-hero {
+  --text: #f4f8f7;
+  --text-dim: #c9dad9;
+  --text-hint: #b4cac9;
+  --amber: #f8cb6c;
+  --bg1: rgba(255, 255, 255, .08);
+  --bg2: rgba(255, 255, 255, .14);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 18px 14px 16px;
-  border-radius: 16px;
-  border: 1px solid var(--border-soft);
-  background:
-    radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--amber) 16%, transparent), transparent 70%),
-    var(--bg1);
-  text-align: center;
+  align-items: stretch;
+  gap: 16px;
+  padding: 20px 18px 18px;
+  border-radius: 22px;
+  color: var(--text);
+  background: linear-gradient(150deg, #17575a 0%, #0f3a40 48%, #0b262c 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .09), 0 12px 30px -14px rgba(4, 30, 34, .7);
   min-width: 0;
 }
-.pw-balance { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; max-width: 100%; }
+/* Ember light from the top corner, and the phoenix faint behind it. */
+.pw-hero::before, .pw-hero::after { content: ""; position: absolute; z-index: -1; pointer-events: none; border-radius: 50%; }
+.pw-hero::before {
+  top: -130px;
+  right: -90px;
+  width: 300px;
+  height: 300px;
+  background: radial-gradient(closest-side, rgba(248, 184, 80, .55), rgba(233, 116, 58, .18) 55%, transparent);
+}
+.pw-hero::after {
+  top: -14px;
+  right: -22px;
+  width: 128px;
+  height: 128px;
+  opacity: .3;
+  background: url("../icon128.png") center / 100% 100% no-repeat;
+}
+.pw-balance { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; max-width: 100%; }
 .pw-balance p { margin: 0; }
-.pw-balance-label { font-size: 11px; color: var(--text-hint); text-transform: uppercase; letter-spacing: .08em; }
+.pw-balance-label { font-size: 13px; color: var(--text-dim); }
 .pw-balance-figure {
-  font-size: 34px;
+  font-size: 36px;
   line-height: 1.15;
   font-weight: 700;
+  letter-spacing: -.02em;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
-.pw-balance-pending { opacity: .45; }
-.pw-balance-unit { font-size: 16px; font-weight: 600; color: var(--text-dim); }
+.pw-balance-pending { opacity: .5; }
+/* A gap, not a comma or a point: those two swap meaning between languages, and
+   the figure must read, and copy, as the same number in all of them. */
+.pw-balance-group + .pw-balance-group { margin-left: .16em; }
+.pw-balance-fraction { font-size: 22px; font-weight: 600; color: var(--text-dim); }
+.pw-balance-unit { font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--amber); }
 .pw-address {
   display: flex;
   align-items: center;
@@ -406,79 +470,110 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   min-width: 0;
   padding: 2px 2px 2px 14px;
   border-radius: 999px;
-  background: var(--bg2);
+  background: rgba(0, 0, 0, .24);
 }
 /* The copy button is the reason the pill exists: a full-size round target. */
 .pw-body .pw-address > button.text-xs.text-text-hint {
+  width: 40px;
   min-width: 40px;
   min-height: 40px;
   justify-content: center;
-  padding: 0 12px;
+  padding: 0;
   border: 0;
-  border-radius: 999px;
-  background: var(--bg1);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--amber);
+  font-size: 16px;
 }
+.pw-body .pw-address > button.text-xs.text-text-hint:hover { background: var(--bg2); }
 .pw-address-text {
-  font-size: 11px;
+  flex: 1 1 auto;
+  font-size: 12px;
   color: var(--text-dim);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.pw-actions {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  width: 100%;
-}
+.pw-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; }
 .pw-action {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 8px;
   min-width: 0;
+  min-height: var(--control-h-large);
+  padding: 8px 12px;
   border: 0;
-  padding: 2px;
+  border-radius: 999px;
+  background: var(--bg2);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 650;
 }
-.pw-action-circle {
+.pw-action:hover:not(:disabled) { background: rgba(255, 255, 255, .22); }
+.pw-action-main, .pw-action-main:hover:not(:disabled) { background: var(--gold); color: var(--on-gold); }
+.pw-action-main:hover:not(:disabled) { filter: brightness(1.06); }
+.pw-action-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A token's round badge. The colour comes from the policy id, but it is
+   decoration, not proof: a policy id with the same colour is cheap to make.
+   Only the policy id printed beside the name tells two tokens apart. */
+.pw-token-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
-  background: var(--amber);
-  color: var(--bg0);
+  flex-shrink: 0;
+  background: linear-gradient(135deg, hsl(var(--token-hue) 62% 48%), hsl(calc(var(--token-hue) + 38) 62% 34%));
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
 }
-.pw-action:hover:not(:disabled) .pw-action-circle { filter: brightness(1.1); }
-.pw-action-label {
-  font-size: 11px;
-  color: var(--text-dim);
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.pw-token-main { margin-left: 12px; margin-right: auto; }
+.pw-card .pw-token-row { padding: 9px 0; }
 
 .pw-card {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px;
-  border-radius: 14px;
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
   border: 1px solid var(--border-soft);
   background: var(--bg1);
   min-width: 0;
 }
-.pw-section-title {
-  margin: 0;
-  font-size: 11px;
-  font-weight: 650;
-  color: var(--text-hint);
-  text-transform: uppercase;
-  letter-spacing: .08em;
+.pw-section-title { margin: 0; font-size: 14px; font-weight: 650; color: var(--text); }
+/* A settings card that opens on demand: its forms are used once in a while. */
+.pw-fold { display: block; padding: 0; }
+.pw-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 6px 16px;
+  border-radius: var(--radius-card);
+  cursor: pointer;
+  list-style: none;
 }
+.pw-fold > summary::-webkit-details-marker { display: none; }
+.pw-fold > summary > .pw-section-title { flex: 1 1 auto; }
+.pw-fold > summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin: 0 3px 4px;
+  border-right: 2px solid var(--text-hint);
+  border-bottom: 2px solid var(--text-hint);
+  transform: rotate(45deg);
+}
+.pw-fold[open] > summary::after { transform: rotate(225deg); margin: 4px 3px 0; }
+.pw-fold-body { display: flex; flex-direction: column; gap: 10px; padding: 2px 16px 16px; }
+.pw-fold-body > .rounded-brand.border.bg-bg1 { border: 0; background: none; padding: 0; border-radius: 0; }
+/* A label beside its control: the control takes what is left, never more. */
+.pw-body label.flex:has(> select, > input[type="password"]) > :is(select, input) { flex: 1 1 0; min-width: 0; }
 .pw-muted { margin: 0; font-size: 12px; color: var(--text-hint); overflow-wrap: anywhere; }
 .pw-warn { margin: 0; font-size: 12px; color: var(--amber); }
 .pw-fineprint { margin: 0; font-size: 11px; color: var(--text-hint); text-align: center; }
@@ -493,10 +588,10 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
-  border-radius: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
   background: var(--bg0);
-  border: 1px solid var(--border-soft);
+  border: 1px solid transparent;
 }
 .pw-list-main { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
 .pw-list-title { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -516,8 +611,8 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   font-size: 11px;
   padding: 2px 8px;
   border-radius: 999px;
-  color: var(--amber);
-  border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent);
+  color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 14%, transparent);
   white-space: nowrap;
 }
 
@@ -536,12 +631,15 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   font-weight: 600;
 }
 .pw-btn:hover:not(:disabled) { border-color: var(--border-amber); background: var(--bg1); }
-.pw-btn-primary {
-  background: var(--amber);
-  border-color: var(--amber);
-  color: var(--bg0);
+/* Gold is the screen's main action, in the wallet's own buttons and in the
+   shared panels' (`bg-amber-brand`). */
+.pw-btn-primary, .pw-btn-primary:hover:not(:disabled), button.bg-amber-brand {
+  border-color: transparent;
+  background: var(--gold);
+  color: var(--on-gold);
 }
-.pw-btn-primary:hover:not(:disabled) { background: var(--amber); filter: brightness(1.08); }
+.pw-btn-primary:hover:not(:disabled), button.bg-amber-brand:hover:not(:disabled) { filter: brightness(1.06); }
+.pw-btn-primary:not(:disabled) { box-shadow: 0 8px 22px -10px #eda13f; }
 /* Full-width buttons are the screen's main choices: one height, one radius. */
 .pw-btn-block { width: 100%; min-height: var(--control-h-large); font-size: 15px; }
 .pw-btn-small { min-height: 40px; padding: 6px 14px; font-size: 13px; border-radius: 10px; flex-shrink: 0; }
@@ -627,6 +725,7 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   background: var(--bg1);
   color: var(--text-dim);
   font-size: 13px;
+  font-weight: 550;
   font-family: inherit;
   letter-spacing: normal;
   text-transform: none;
@@ -641,11 +740,30 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
 .pw-body button.text-xs.text-teal-brand:disabled { opacity: .45; cursor: default; }
 .pw-body p.mono.uppercase.tracking-wider {
   font-family: inherit;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 650;
-  letter-spacing: .08em;
-  color: var(--text-hint);
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text);
 }
+/*
+ * One frame per thing. A panel's root card (Send) and a panel's opening
+ * paragraph (Receive, Activity) are the screen, not a box on it, so they lose
+ * their frame; the cards that hold data keep theirs.
+ */
+.pw-body > .space-y-4 > .rounded-brand.border.bg-bg1,
+.pw-body .space-y-4 > .rounded-brand.border.bg-bg1:has(> p.text-text-dim:first-child + button:last-child),
+.pw-body .space-y-4 > .rounded-brand.border.bg-bg1:has(> p.text-text-dim:only-child) {
+  border: 0;
+  background: none;
+  padding: 0;
+  border-radius: 0;
+}
+.pw-body .space-y-4 > .rounded-brand-sm.border.bg-bg0 { padding: 14px; border-radius: var(--radius-card); background: var(--bg1); }
+/* "Forgot password?" is a way out, not a third button. */
+.pw-body button.text-xs.text-text-hint.underline { border-color: transparent; background: none; }
+/* A list row that opens (Activity) is a button without a button's look. */
+.pw-body li > button.w-full { border: 0; padding: 0; }
 
 /*
  * Welcome, unlock. Two groups: the hero (mark, title, one line) and the
@@ -660,16 +778,23 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   gap: 24px;
   min-height: 100%;
 }
+/* Gold light behind the logo, over the whole frame. */
+.pw-app:has(.pw-welcome) {
+  background:
+    radial-gradient(85% 46% at 50% 17%, color-mix(in srgb, #f0b548 20%, transparent), transparent),
+    radial-gradient(120% 60% at 50% 0%, var(--welcome-sky), transparent),
+    var(--bg0);
+}
 .pw-welcome-hero {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding-top: 12px;
+  padding-top: 20px;
   text-align: center;
 }
-.pw-welcome-hero .pw-mark-large { margin-bottom: 8px; }
-.pw-welcome-title { margin: 0; font-size: 22px; line-height: 1.25; font-weight: 700; }
+.pw-welcome-hero .pw-mark-large { margin-bottom: 20px; }
+.pw-welcome-title { margin: 0; font-size: 26px; letter-spacing: -.02em; line-height: 1.25; font-weight: 700; }
 .pw-welcome-tagline { margin: 0; font-size: 14px; color: var(--text-dim); text-align: center; overflow-wrap: anywhere; }
 .pw-welcome-actions {
   display: flex;
@@ -704,9 +829,8 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
 /* The risk notice: one line, expandable; in Settings it is always open. */
 .pw-notice {
   width: 100%;
-  border-radius: 12px;
-  border: 1px solid color-mix(in srgb, var(--amber) 40%, transparent);
-  background: color-mix(in srgb, var(--amber) 7%, var(--bg1));
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--amber) 9%, transparent);
   font-size: 12px;
   text-align: left;
 }
@@ -733,7 +857,7 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
 .pw-steps-caption { margin: 0; font-size: 12px; color: var(--text-hint); }
 .pw-steps-bar { display: flex; gap: 6px; }
 .pw-step { flex: 1 1 0; height: 4px; border-radius: 2px; background: var(--border-soft); }
-.pw-step-done { background: var(--amber); }
+.pw-step-done { background: var(--gold); }
 
 /*
  * Create / restore steps (`pw-flow`). The step components are shared with the
@@ -775,9 +899,6 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
 /* Wrap, never ellipsis: a recovery word with its end cut off is a wrong word. */
 .pw-flow ol.grid > li { font-size: 14px; overflow-wrap: anywhere; }
 
-/* A card inside a popup card (Settings › Security) drops its own frame. */
-.pw-card > .rounded-brand.border.bg-bg1 { border: 0; background: none; padding: 0; border-radius: 0; }
-
 /* The test-network reminder on Home: a calm note, not a form field. */
 .pw-body p[role="note"].border-amber-brand\/40 {
   padding: 8px 12px;
@@ -785,6 +906,23 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   background: color-mix(in srgb, var(--amber) 8%, transparent);
   text-align: center;
 }
+
+/*
+ * Motion. Small, and only for people who have not asked their system for less:
+ * a screen settles in, the hero's light drifts, a pressed button gives. Nothing
+ * waits on an animation, and no figure or address moves once it is on screen.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .pw-stack, .pw-welcome-hero, .pw-welcome-actions { animation: pw-rise .28s ease-out backwards; }
+  .pw-welcome-actions { animation-delay: .06s; }
+  .pw-stack .pw-stack { animation: none; }
+  .pw-hero::before { animation: pw-ember 9s ease-in-out infinite alternate; }
+  .pw-btn, .pw-action, .pw-icon-btn, .pw-tab, .pw-tab .pw-icon { transition: background .15s, color .15s, filter .15s, transform .12s; }
+  .pw-btn:active:not(:disabled), .pw-action:active:not(:disabled) { transform: scale(.97); }
+}
+/* Movement only, no fade: the text is readable from the first frame. */
+@keyframes pw-rise { from { transform: translateY(10px); } }
+@keyframes pw-ember { from { transform: none; opacity: .8; } to { transform: translate(-46px, 26px) scale(1.12); opacity: 1; } }
 
 /*
  * The approval window.
@@ -887,11 +1025,11 @@ body.approve-page {
 }
 .approve-actions button:hover:not(:disabled) { border-color: var(--border-amber); background: var(--bg1); }
 .approve-actions .approve-primary {
-  background: var(--amber);
-  border-color: var(--amber);
-  color: var(--bg0);
+  background: var(--gold);
+  border-color: transparent;
+  color: var(--on-gold);
 }
-.approve-actions .approve-primary:hover:not(:disabled) { background: var(--amber); filter: brightness(1.08); }
+.approve-actions .approve-primary:hover:not(:disabled) { background: var(--gold); filter: brightness(1.06); }
 /* Text fields and the wallet picker. A checkbox keeps its own size: stretched
    to the row's width it stops looking like something to tick. */
 .approve input:not([type="checkbox"]), .approve select {
@@ -914,9 +1052,9 @@ body.approve-page {
   min-height: var(--control-h-large);
   padding: 10px;
   border-radius: var(--radius-control);
-  border: 1px solid var(--amber);
-  background: var(--amber);
-  color: var(--bg0);
+  border: 1px solid transparent;
+  background: var(--gold);
+  color: var(--on-gold);
   font-size: 15px;
   font-weight: 600;
 }

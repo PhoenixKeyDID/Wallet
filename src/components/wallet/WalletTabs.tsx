@@ -471,7 +471,7 @@ export function WalletTabs({
       )}
 
       {activeTab === "send" && <SendPanel {...moneyProps} />}
-      {activeTab === "receive" && <ReceivePanel {...panelProps} />}
+      {activeTab === "receive" && <ReceivePanel {...panelProps} showOnOpen={layout === "popup"} />}
       {activeTab === "history" && <HistoryPanel {...panelProps} />}
       {activeTab === "staking" && (
         <StakingPanel

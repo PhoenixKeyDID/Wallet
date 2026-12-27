@@ -154,6 +154,9 @@ describe("recovery phrase screen", () => {
     // of the components that hold them (see FORWARDS).
     "extension/src/popup.tsx#App: \"popup\"",
     "src/components/wallet/LocalWalletPanel.tsx#LocalWalletPanel: \"popup\"",
+    // That layout name compared with a constant: true or false, telling the
+    // receive screen whether to read the address as it opens.
+    "src/components/wallet/WalletTabs.tsx#WalletTabs: layout === \"popup\"",
     // The sites the user let connect: a list of web origins and the call that
     // revokes one, read from the extension's session storage. An origin is a
     // site's address, never a key, a phrase or a password. It reaches the copy
@@ -221,6 +224,8 @@ describe("recovery phrase screen", () => {
     "src/components/wallet/ReceivePanel.tsx#AddressCard: address",
     "src/components/wallet/ReceivePanel.tsx#ReceivePanel: network",
     "src/components/wallet/ReceivePanel.tsx#ReceivePanel: port",
+    // True or false: whether the address the button copies is read on opening.
+    "src/components/wallet/ReceivePanel.tsx#ReceivePanel: showOnOpen",
     "src/components/wallet/ReviewOutput.tsx#ReviewOutput: output",
     "src/components/wallet/SendPanel.tsx#SendPanel: changeAddress",
     "src/components/wallet/SendPanel.tsx#SendPanel: network",

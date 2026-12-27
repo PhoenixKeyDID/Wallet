@@ -381,8 +381,8 @@ const MUTANTS = [
   {
     name: "the popup's open risk notice shows the web page's risk paragraphs again",
     file: PANEL,
-    from: '                    {isExtensionContext() ? (\n                      <p>{t("local_risk_ext")}</p>',
-    to: '                    {false ? (\n                      <p>{t("local_risk_ext")}</p>',
+    from: '                  {isExtensionContext() ? (\n                    <p>{t("local_risk_ext")}</p>',
+    to: '                  {false ? (\n                    <p>{t("local_risk_ext")}</p>',
   },
   {
     name: "the popup's 'Back to Account 0' on Home sets the field and stays put",

@@ -1,7 +1,7 @@
 "use client";
 
 import "../../lib/node-globals";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Buffer } from "buffer";
 import { useTranslation } from "react-i18next";
 import { QRCodeSVG } from "qrcode.react";
@@ -59,10 +59,13 @@ type Ownership = "checking" | "match" | "mismatch" | "unknown" | null;
 export function ReceivePanel({
   port,
   network,
+  showOnOpen = false,
 }: {
   port: WalletPort;
   network: PhoenixNetwork;
   changeAddress: string;
+  /** Read the address as the screen opens. For the popup, whose wallet is unlocked in this page. */
+  showOnOpen?: boolean;
 }) {
   const { t } = useTranslation("wallet");
 
@@ -71,10 +74,16 @@ export function ReceivePanel({
   const [loadingWallet, setLoadingWallet] = useState(false);
   const [loadedOnce, setLoadedOnce] = useState(false);
 
+  // Which read the screen belongs to. An answer from an earlier read, or from
+  // the wallet shown before this one, is dropped.
+  const addressRun = useRef(0);
+
   const loadWalletAddress = async () => {
+    const run = ++addressRun.current;
     setLoadingWallet(true);
     try {
       const hex = await port.getReceiveAddressHex();
+      if (run !== addressRun.current) return;
       if (!hex) {
         setWalletAddress(null);
       } else {
@@ -82,13 +91,29 @@ export function ReceivePanel({
         setWalletAddress(addr.getBech32());
       }
     } catch (err) {
+      if (run !== addressRun.current) return;
       toastApiError(err);
       setWalletAddress(null);
     } finally {
-      setLoadingWallet(false);
-      setLoadedOnce(true);
+      if (run === addressRun.current) {
+        setLoadingWallet(false);
+        setLoadedOnce(true);
+      }
     }
   };
+
+  useEffect(() => {
+    // Another wallet: its predecessor's address must not stay on screen.
+    setWalletAddress(null);
+    setLoadedOnce(false);
+    setLoadingWallet(false);
+    if (showOnOpen) void loadWalletAddress();
+    return () => {
+      addressRun.current++;
+    };
+    // Once per wallet: `loadWalletAddress` is a new function every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [port, showOnOpen]);
 
   // ── Advanced: derive by acct_xvk + kind + index ──────────────────────────
   const [advOpen, setAdvOpen] = useState(false);
@@ -242,6 +267,8 @@ export function ReceivePanel({
             {loadingWallet ? t("loading") : t("show_my_address")}
           </button>
         ) : (
+          // Kept beside an address too: once that one has been paid, a new read
+          // gives the next unused one.
           <button
             type="button"
             disabled={loadingWallet}

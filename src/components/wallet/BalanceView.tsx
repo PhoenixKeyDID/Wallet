@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { QRCodeCanvas } from "qrcode.react";
 import { CopyBtn } from "@/components/CopyBtn";
@@ -93,18 +94,37 @@ export function BalanceView({
  * rows under its own balance figure without a second copy of the markup — the
  * policy-id line below is a safety property, and a copy is where it would be
  * dropped "to save space".
+ *
+ * `badges` adds a round initial per row, coloured from the policy id; the
+ * popup asks for it, and has the styles for it.
  */
-export function AssetList({ assets }: { assets: DisplayAsset[] }) {
+export function AssetList({ assets, badges = false }: { assets: DisplayAsset[]; badges?: boolean }) {
   return (
     <ul className="divide-y divide-border-soft">
       {assets.map((a) => (
-        <li key={a.unit} className="flex items-center justify-between py-1.5 text-sm">
+        <li
+          key={a.unit}
+          className={
+            badges
+              ? "pw-token-row flex items-center justify-between text-sm"
+              : "flex items-center justify-between py-1.5 text-sm"
+          }
+        >
+          {badges && (
+            <span
+              className="pw-token-badge"
+              style={{ "--token-hue": parseInt(a.policyId.slice(0, 4), 16) % 360 } as CSSProperties}
+              aria-hidden
+            >
+              {[...assetNameOnly(a.assetNameHex)][0]?.toUpperCase()}
+            </span>
+          )}
           {/* The name is attacker-chosen: minting a token called "ADA",
               or one whose name matches a token the user already holds,
               costs nothing. Only the policy id distinguishes them, so it
               is shown next to every name rather than hidden in a
               tooltip — a tooltip does not exist on a phone. */}
-          <span className="max-w-[60%] min-w-0">
+          <span className={badges ? "pw-token-main max-w-[60%] min-w-0" : "max-w-[60%] min-w-0"}>
             <span className="mono block truncate" title={a.unit}>
               {assetNameOnly(a.assetNameHex)}
             </span>
