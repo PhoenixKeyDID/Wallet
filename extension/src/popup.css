@@ -751,7 +751,7 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
  * paragraph (Receive, Activity) are the screen, not a box on it, so they lose
  * their frame; the cards that hold data keep theirs.
  */
-.pw-body > .space-y-4 > .rounded-brand.border.bg-bg1,
+.pw-body > .space-y-4 > .space-y-4.rounded-brand.border.bg-bg1,
 .pw-body .space-y-4 > .rounded-brand.border.bg-bg1:has(> p.text-text-dim:first-child + button:last-child),
 .pw-body .space-y-4 > .rounded-brand.border.bg-bg1:has(> p.text-text-dim:only-child) {
   border: 0;
