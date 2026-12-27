@@ -516,8 +516,9 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
 .pw-action-main:hover:not(:disabled) { filter: brightness(1.06); }
 .pw-action-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* A token's round badge. The colour comes from the policy id, never the name:
-   two tokens that both call themselves "ADA" do not get the same colour. */
+/* A token's round badge. The colour comes from the policy id, but it is
+   decoration, not proof: a policy id with the same colour is cheap to make.
+   Only the policy id printed beside the name tells two tokens apart. */
 .pw-token-badge {
   display: inline-flex;
   align-items: center;
@@ -897,9 +898,6 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
 }
 /* Wrap, never ellipsis: a recovery word with its end cut off is a wrong word. */
 .pw-flow ol.grid > li { font-size: 14px; overflow-wrap: anywhere; }
-
-/* A card inside a popup card (Settings › Security) drops its own frame. */
-.pw-card > .rounded-brand.border.bg-bg1 { border: 0; background: none; padding: 0; border-radius: 0; }
 
 /* The test-network reminder on Home: a calm note, not a form field. */
 .pw-body p[role="note"].border-amber-brand\/40 {

@@ -74,10 +74,16 @@ export function ReceivePanel({
   const [loadingWallet, setLoadingWallet] = useState(false);
   const [loadedOnce, setLoadedOnce] = useState(false);
 
+  // Which read the screen belongs to. An answer from an earlier read, or from
+  // the wallet shown before this one, is dropped.
+  const addressRun = useRef(0);
+
   const loadWalletAddress = async () => {
+    const run = ++addressRun.current;
     setLoadingWallet(true);
     try {
       const hex = await port.getReceiveAddressHex();
+      if (run !== addressRun.current) return;
       if (!hex) {
         setWalletAddress(null);
       } else {
@@ -85,16 +91,26 @@ export function ReceivePanel({
         setWalletAddress(addr.getBech32());
       }
     } catch (err) {
+      if (run !== addressRun.current) return;
       toastApiError(err);
       setWalletAddress(null);
     } finally {
-      setLoadingWallet(false);
-      setLoadedOnce(true);
+      if (run === addressRun.current) {
+        setLoadingWallet(false);
+        setLoadedOnce(true);
+      }
     }
   };
 
   useEffect(() => {
+    // Another wallet: its predecessor's address must not stay on screen.
+    setWalletAddress(null);
+    setLoadedOnce(false);
+    setLoadingWallet(false);
     if (showOnOpen) void loadWalletAddress();
+    return () => {
+      addressRun.current++;
+    };
     // Once per wallet: `loadWalletAddress` is a new function every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [port, showOnOpen]);
@@ -251,18 +267,16 @@ export function ReceivePanel({
             {loadingWallet ? t("loading") : t("show_my_address")}
           </button>
         ) : (
-          // Opened by itself and got an address: nothing to refresh, the wallet
-          // is this page's own. Without one, the button is the way to try again.
-          !(showOnOpen && walletAddress) && (
-            <button
-              type="button"
-              disabled={loadingWallet}
-              onClick={loadWalletAddress}
-              className="text-xs text-text-hint hover:text-text-dim disabled:opacity-50"
-            >
-              {loadingWallet ? t("loading") : t("refresh_address")}
-            </button>
-          )
+          // Kept beside an address too: once that one has been paid, a new read
+          // gives the next unused one.
+          <button
+            type="button"
+            disabled={loadingWallet}
+            onClick={loadWalletAddress}
+            className="text-xs text-text-hint hover:text-text-dim disabled:opacity-50"
+          >
+            {loadingWallet ? t("loading") : t("refresh_address")}
+          </button>
         )}
       </div>
 
