@@ -161,9 +161,9 @@ Nothing else turns it on — no build variable, no stored setting, no prop. A
 string such as `"true"` read from an environment variable leaves it off.
 Preprod and Preview are never blocked. The switch is also enforced where the
 transaction is signed: `signAndSubmit` on either port (`signAndSubmitLocal`,
-`signAndSubmitCip30`) refuses mainnet with `mainnet_spending_blocked` while it
-is off, so a host that builds its own screen from the exported builders is held
-to the same rule.
+`signAndSubmitCip30`) and the exported `witnessesFor` refuse mainnet with
+`mainnet_spending_blocked` while it is off, so a host that builds its own screen
+from the exported builders is held to the same rule.
 
 **Where the chain is read from.** By default, Koios — which a **browser cannot
 use**: measured 2026-09-08, all three Koios hosts answer the preflight with
@@ -186,19 +186,21 @@ VITE_CHAIN_BASE_PREPROD=https://<your endpoint>/api/v0          # Vite, incl. th
 VITE_BLOCKFROST_PROJECT_ID_PREPROD=<key>   # only if that endpoint meters by a project_id header
 ```
 
-For example, the platform's own Preprod gateway (Cnode) speaks this dialect.
-Reads without a key run under a small anonymous quota and answer 429 past it;
-a `project_id` header lifts the quota and is required for submit:
+For Preprod, the platform's endpoint is the VeData API, which uses this dialect:
+base `https://preprod-api.vedata.io/api/v0/preprod` (the last segment is part of
+the base), key in the `project_id` header, created at https://vedata.io/keys.
+Measured 2026-12-27: a call with no key answers 403, and a preflight answers 405,
+so a page cannot call it from the browser. Call it from your server and keep the
+key there: put a proxy in front that forwards the path and adds the header, and
+point the wallet at the proxy, with no key in the build:
 
 ```bash
-VITE_CHAIN_BASE_PREPROD=https://cnode-preprod.lampnet.cloud/api/v0
-VITE_BLOCKFROST_PROJECT_ID_PREPROD=<gateway token>
+NEXT_PUBLIC_CHAIN_BASE_PREPROD=https://<your proxy>/api/v0   # or VITE_…, incl. the extension
 ```
 
-That gateway does not send CORS headers yet (a preflight answers 405), so a
-page cannot call it straight from the browser: a web build needs a same-origin
-proxy in front of it. The extension is not affected, because the build declares
-the base's host in the manifest's host permissions.
+The proxy sees every address the wallet looks up, and the receive screen names
+its host. This wallet has not yet been run end to end against the VeData API.
+VeData does not serve Mainnet yet.
 
 **A key always needs a base.** Setting `…_BLOCKFROST_PROJECT_ID_<NETWORK>`
 without `…_CHAIN_BASE_<NETWORK>` is refused, not resolved to a vendor host:
@@ -228,10 +230,9 @@ behaviour. A `project_id` compiled into a browser bundle is **public** — anyon
 who opens the page or unpacks the extension can read it. That is not a storage
 mistake, it is what using a keyed endpoint from a browser costs.
 
-The dialect is Blockfrost's REST API, which is what this platform's own chain
-access already speaks — Cnode runs Dolos, and Dolos serves a Blockfrost-compatible
-face from nodes the platform operates. That is the intended endpoint: no third
-party, and no key for reads. Byte-level parity between a given Dolos build and Blockfrost's
+The dialect is Blockfrost's REST API, which Dolos also serves. A Dolos endpoint
+you run yourself needs no third party and no key for reads; the VeData API above
+does need its key. Byte-level parity between a given Dolos build and Blockfrost's
 documented shapes is **not verified here** and must not be assumed — see
 `src/lib/cardano/blockfrost.ts`.
 
@@ -276,7 +277,7 @@ session at all — they never touch the Phoenix backend.
 
 ```bash
 bun install
-bun run test          # 2192 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
+bun run test          # 2198 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
 bun run typecheck
 bun run check:locales # 4 languages × 2 namespaces must stay in step
 bun run check:i18n-keys # every key the code asks for has a string — locale parity cannot see a key missing from all four

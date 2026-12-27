@@ -41,8 +41,21 @@ export class LocalSignError extends Error {
 /**
  * Produce the vkey witnesses this transaction requires, using the account's
  * in-memory keys. Pure: it does not mutate the transaction.
+ *
+ * Exported, so a host with its own screen can call it without
+ * `signAndSubmitLocal`. Both refusals therefore live here, where the keys are
+ * used, and hold for every caller.
  */
 export function witnessesFor(built: BuiltTx, account: Account): tyTypes.VKeyWitness[] {
+  // The host's mainnet switch, enforced where the keys are used and not only
+  // on the three screens. A host that builds its own screen from the exported
+  // builders would otherwise sign on mainnet with the switch off.
+  if (mainnetSpendingBlocked(account.network)) {
+    throw new LocalSignError("mainnet_spending_blocked");
+  }
+
+  assertBodyNamesNetwork(built, account.network);
+
   const required = [...built.transaction.getRequiredWitnesses().keys()];
   if (required.length === 0) throw new LocalSignError("sign_no_required_witnesses");
 
@@ -63,10 +76,11 @@ export function witnessesFor(built: BuiltTx, account: Account): tyTypes.VKeyWitn
  * Refuse a body that would be valid on a chain other than the account's.
  *
  * One seed holds the same keys on every network; only the address header
- * differs. The builders never write body field 15 (network id), so the only
- * places a body names its chain are its output addresses — which the ledger
- * checks against the chain it runs on. A body with no output names no chain.
- * typhon produces one when the inputs cover the outputs and fee exactly, and
+ * differs. The builders never write body field 15 (network id), so this
+ * looks for the chain in the output addresses — which the ledger checks
+ * against the chain it runs on. (A reward account in a withdrawal names it
+ * too; `bodyNamesNetwork` says why that is not counted.) A body with no output
+ * on the account's network is refused here. typhon produces one when the inputs cover the outputs and fee exactly, and
  * when the change is both under 2 ADA and no more than the minimum UTxO plus
  * the fee (it moves the whole remainder into the fee). A read source that hands back a mainnet UTxO
  * ref against the preprod address with the same key hash can steer a
@@ -110,16 +124,8 @@ export async function signAndSubmitLocal(
       `account=${account.network} expected=${expectedNetwork}`,
     );
   }
-  // The host's mainnet switch, enforced where the keys are used and not only
-  // on the three screens. A host that builds its own screen from the exported
-  // builders plus this function would otherwise sign on mainnet with the
-  // switch off. After the network check, so a mismatch is still named as one.
-  if (mainnetSpendingBlocked(account.network)) {
-    throw new LocalSignError("mainnet_spending_blocked");
-  }
-
-  assertBodyNamesNetwork(built, account.network);
-
+  // `witnessesFor` refuses a blocked mainnet and a body that names no network.
+  // It runs after the network check, so a mismatch is still named as one.
   for (const w of witnessesFor(built, account)) built.transaction.addWitness(w);
   const signed = built.transaction.buildTransaction();
 
