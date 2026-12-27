@@ -46,6 +46,8 @@ export type WalletEntry = {
   balances?: {
     lovelace?: string | null;
     lamp?: string | null;
+    ring?: string | null;
+    /** RING under the name it had before the rename; the backend still sends this key. */
     carp?: string | null;
     [k: string]: string | null | undefined;
   } | null;
@@ -54,8 +56,16 @@ export type WalletEntry = {
 /** What a custody entry says, with `null` for each part that cannot be read. */
 export type CustodyView = {
   address: string | null;
-  balance: { lovelace: bigint; assets: { unit: "lamp" | "carp"; quantity: bigint }[] } | null;
+  balance: { lovelace: bigint; assets: CustodyAsset[] } | null;
 };
+
+type CustodyAsset = { unit: "lamp" | "ring"; quantity: bigint };
+
+/** The keys each token may arrive under. */
+const TOKEN_KEYS = [
+  ["lamp", ["lamp"]],
+  ["ring", ["ring", "carp"]],
+] as const;
 
 /**
  * A non-negative whole quantity, or `null` — never a 0 standing in for "unknown".
@@ -80,12 +90,14 @@ export function readCustodyEntry(entry: WalletEntry): CustodyView {
 
   const lovelace = readQuantity(entry.balances?.lovelace);
   if (lovelace === null) return { address, balance: null };
-  const assets: { unit: "lamp" | "carp"; quantity: bigint }[] = [];
-  for (const unit of ["lamp", "carp"] as const) {
-    const raw = entry.balances?.[unit];
-    if (raw == null) continue;
-    const quantity = readQuantity(raw);
+  const assets: CustodyAsset[] = [];
+  for (const [unit, keys] of TOKEN_KEYS) {
+    const sent = keys.map((k) => entry.balances?.[k]).filter((v) => v != null).map(readQuantity);
+    const quantity = sent[0];
+    if (quantity === undefined) continue;
     if (quantity === null) return { address, balance: null };
+    // Two names for one token that disagree: neither figure can be trusted.
+    if (sent.some((q) => q !== quantity)) return { address, balance: null };
     assets.push({ unit, quantity });
   }
   return { address, balance: { lovelace, assets } };
