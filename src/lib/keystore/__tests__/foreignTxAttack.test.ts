@@ -475,6 +475,15 @@ describe("thân không gọi tên mạng — chữ ký preprod phát lại đư�
     expect(() => signForeignTx(tx(body), a, ownView(a), false)).not.toThrow();
   });
 
+  it("ký thân không đầu ra khi trường 16 viết dạng map và nằm ở mạng của ví", async () => {
+    const a = await acct();
+    const body = spendAllAsFee([
+      [13, [[Buffer.from(OWN, "hex"), 0]]],
+      [16, new Map<number, unknown>([[0, Buffer.from(addrHex(a.external[0]!.address), "hex")], [1, 900_000]])],
+    ]);
+    expect(() => signForeignTx(tx(body), a, ownView(a), false)).not.toThrow();
+  });
+
   it("từ chối khi địa chỉ trả thế chấp (trường 16) nằm ở mainnet", async () => {
     const a = await acct();
     const body = collateralReturnTo(baseAddress("ab".repeat(28), "cd".repeat(28), 1));

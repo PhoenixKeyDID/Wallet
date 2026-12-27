@@ -4297,7 +4297,7 @@ const MUTANTS = [
     name: "names-network: a withdrawal's reward account no longer names the network",
     file: SIGN_FOREIGN,
     from: "      (rewards instanceof Map && [...rewards.keys()].some(onOwnNetwork));",
-    to: "      (false && rewards instanceof Map && [...rewards.keys()].some(onOwnNetwork)); /* MUT_NAMES_NETWORK_REWARD */",
+    to: "      (rewards instanceof Map && [...rewards.keys()].some(() => false)); /* MUT_NAMES_NETWORK_REWARD */",
     marker: "MUT_NAMES_NETWORK_REWARD",
   },
   {

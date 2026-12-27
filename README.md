@@ -230,10 +230,9 @@ behaviour. A `project_id` compiled into a browser bundle is **public** — anyon
 who opens the page or unpacks the extension can read it. That is not a storage
 mistake, it is what using a keyed endpoint from a browser costs.
 
-The dialect is Blockfrost's REST API, which is what this platform's own chain
-access already speaks — Cnode runs Dolos, and Dolos serves a Blockfrost-compatible
-face from nodes the platform operates. That is the intended endpoint: no third
-party, and no key for reads. Byte-level parity between a given Dolos build and Blockfrost's
+The dialect is Blockfrost's REST API, which Dolos also serves. A Dolos endpoint
+you run yourself needs no third party and no key for reads; the VeData API above
+does need its key. Byte-level parity between a given Dolos build and Blockfrost's
 documented shapes is **not verified here** and must not be assumed — see
 `src/lib/cardano/blockfrost.ts`.
 
@@ -278,7 +277,7 @@ session at all — they never touch the Phoenix backend.
 
 ```bash
 bun install
-bun run test          # 2197 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
+bun run test          # 2198 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
 bun run typecheck
 bun run check:locales # 4 languages × 2 namespaces must stay in step
 bun run check:i18n-keys # every key the code asks for has a string — locale parity cannot see a key missing from all four
