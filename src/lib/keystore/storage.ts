@@ -75,6 +75,12 @@ export interface VaultStore {
   list(): Promise<StoredWallet[]>;
   get(id: string): Promise<StoredWallet | undefined>;
   put(w: StoredWallet): Promise<void>;
+  /**
+   * Read one record and write what `change` makes of it, with nothing else able
+   * to write in between. `undefined` from `change` leaves the record as it is.
+   * Resolves to whether something was written.
+   */
+  edit(id: string, change: (now: StoredWallet | undefined) => StoredWallet | undefined): Promise<boolean>;
   remove(id: string): Promise<void>;
 }
 
@@ -165,6 +171,18 @@ function chromeStore(): VaultStore {
         await area.set({ [CHROME_KEY]: map });
       });
     },
+    async edit(id, change) {
+      let written = false;
+      await exclusively(async () => {
+        const map = await all();
+        const next = change(map[id]);
+        if (!next) return;
+        map[id] = next;
+        await area.set({ [CHROME_KEY]: map });
+        written = true;
+      });
+      return written;
+    },
     async remove(id) {
       await exclusively(async () => {
         const map = await all();
@@ -190,7 +208,7 @@ function openDb(): Promise<IDBDatabase> {
 }
 
 /**
- * One request in one transaction, settled by the TRANSACTION, not the request.
+ * One transaction, settled by the TRANSACTION, not the request.
  *
  * A request's `success` only means the store accepted it into a transaction
  * that has not committed yet. The commit can still fail — quota exceeded, the
@@ -246,6 +264,20 @@ function idbStore(): VaultStore {
     list: () => tx<StoredWallet[]>("readonly", (s) => s.getAll() as IDBRequest<StoredWallet[]>),
     get: (id) => tx<StoredWallet | undefined>("readonly", (s) => s.get(id)),
     put: (w) => tx("readwrite", (s) => s.put(w)).then(() => undefined),
+    edit: (id, change) => {
+      let written = false;
+      return tx("readwrite", (s) => {
+        const read: IDBRequest<StoredWallet | undefined> = s.get(id);
+        // Still inside the transaction, so no other window writes in between.
+        read.addEventListener("success", () => {
+          const next = change(read.result);
+          if (!next) return;
+          s.put(next);
+          written = true;
+        });
+        return read;
+      }).then(() => written);
+    },
     remove: (id) => tx("readwrite", (s) => s.delete(id)).then(() => undefined),
   };
 }
@@ -263,6 +295,11 @@ function memoryStore(): VaultStore {
     },
     async put(w) {
       map.set(w.id, w);
+    },
+    async edit(id, change) {
+      const next = change(map.get(id));
+      if (next) map.set(id, next);
+      return next !== undefined;
     },
     async remove(id) {
       map.delete(id);

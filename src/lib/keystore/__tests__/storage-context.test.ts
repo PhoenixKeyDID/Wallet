@@ -121,6 +121,14 @@ describe("two saves at once", () => {
     expect(await ids()).toEqual(["b", "c"]);
   });
 
+  it("two edits that each add the same wallet: one writes, the other finds it there", async () => {
+    vi.stubGlobal("navigator", undefined);
+    restore = withGlobals("chrome-extension:", { storage: { local: slowArea() } });
+    const add = () => vaultStore().edit("a", (now) => (now ? undefined : record("a")));
+    expect(await Promise.all([add(), add()])).toEqual([true, false]);
+    expect(await ids()).toEqual(["a"]);
+  });
+
   it("the turn is taken through the browser's lock, which other windows see too", async () => {
     const held: string[] = [];
     const request = async (name: string, write: () => Promise<void>) => {

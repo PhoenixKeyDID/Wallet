@@ -17,6 +17,7 @@ type FakeReq = {
   error?: unknown;
   onsuccess?: () => void;
   onerror?: () => void;
+  addEventListener?: (type: "success", heard: () => void) => void;
 };
 
 function fakeIndexedDB(outcome: Outcome) {
@@ -50,8 +51,12 @@ function fakeIndexedDB(outcome: Outcome) {
               delete: (k: string) => request(() => (data.delete(k), undefined)),
             }),
           };
+          // A transaction commits once every request made in it has been answered.
+          let open = 0;
           const request = (op: () => unknown) => {
-            const r: FakeReq = {};
+            const listeners: (() => void)[] = [];
+            const r: FakeReq = { addEventListener: (_type, heard) => listeners.push(heard) };
+            open += 1;
             setTimeout(() => {
               if (outcome === "request-error") {
                 // Spec order (IndexedDB §5.10 then §5.5): the error event
@@ -67,6 +72,9 @@ function fakeIndexedDB(outcome: Outcome) {
               }
               r.result = op();
               r.onsuccess?.();
+              for (const heard of listeners) heard();
+              open -= 1;
+              if (open > 0) return;
               // The commit is a separate, later step.
               setTimeout(() => {
                 if (outcome === "abort") {
@@ -133,6 +141,23 @@ describe("idb vault store", () => {
     await expect(store.get("w1")).resolves.toEqual(wallet);
     await expect(store.list()).resolves.toEqual([wallet]);
     expect(f.closed).toEqual([1, 2, 3]);
+  });
+
+  it("an edit reads and writes in one transaction, and says whether it wrote", async () => {
+    const f = fakeIndexedDB("complete");
+    vi.stubGlobal("indexedDB", f.indexedDB);
+    const store = vaultStore();
+    const ifNew = (label: string) => store.edit("w1", (now) => (now ? undefined : ({ id: "w1", label } as StoredWallet)));
+    await expect(ifNew("first")).resolves.toBe(true);
+    await expect(ifNew("second")).resolves.toBe(false);
+    expect(f.opened()).toBe(2);
+    await expect(store.get("w1")).resolves.toMatchObject({ label: "first" });
+  });
+
+  it("an edit whose commit aborts rejects", async () => {
+    const f = fakeIndexedDB("abort");
+    vi.stubGlobal("indexedDB", f.indexedDB);
+    await expect(vaultStore().edit("w1", () => wallet)).rejects.toThrow("QuotaExceededError");
   });
 
   it("a remove whose commit aborts rejects", async () => {

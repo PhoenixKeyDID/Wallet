@@ -45,10 +45,10 @@ export type PhoenixAccountActions = {
   backup: "none" | "stale" | "current" | null;
   /** `other`: turned on by a DID that is not the one signed in. */
   didUnlock: "on" | "other" | "off";
-  /** Ask the account whether it still has the copy. Rejects when it cannot say. */
-  copyHeld(): Promise<boolean>;
+  /** Ask the account whether it still has the copy this device saved. Rejects when it cannot say. */
+  copyHeld(): Promise<"held" | "replaced" | "gone">;
   /** Each resolves to `null`, or to the sentence that says why it did not happen. */
-  saveBackup(): Promise<string | null>;
+  saveBackup(signal: AbortSignal): Promise<string | null>;
   enableDid(
     password: string,
     signal: AbortSignal,
@@ -59,11 +59,14 @@ export type PhoenixAccountActions = {
 
 export function PhoenixAccountCard({ backup, didUnlock, copyHeld, saveBackup, enableDid, disableDid }: PhoenixAccountActions) {
   const { t } = useTranslation("wallet");
+  // Apart: an account that never answers a save must not hold "Turn off" shut.
+  const [saving, setSaving] = useState<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   const [pw, setPw] = useState("");
   const [waiting, setWaiting] = useState(false);
   const [shown, setShown] = useState<PhoneRequest | null>(null);
-  const [error, setError] = useState<{ at: "backup" | "did"; text: string } | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [didError, setDidError] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
 
   // Locking unmounts this card. A request still open on the phone ends with it.
@@ -72,52 +75,58 @@ export function PhoenixAccountCard({ backup, didUnlock, copyHeld, saveBackup, en
   // This device only remembers saving. The account may have lost the copy since,
   // so the card says it is there only once the account says so.
   const copied = backup === "current" || backup === "stale";
-  const [held, setHeld] = useState<"asking" | "yes" | "no" | "unknown">("asking");
+  const [held, setHeld] = useState<"asking" | "held" | "replaced" | "gone" | "unknown">("asking");
+  // Set once this card has read a saved copy back. That beats what the list says,
+  // which may lag behind, and which was perhaps asked before the save.
+  const readBack = useRef(false);
   const latest = useRef(copyHeld);
   latest.current = copyHeld;
   useEffect(() => {
-    if (!copied) return;
+    if (!copied || readBack.current) return;
     let gone = false;
+    const answer = (now: typeof held) => {
+      if (!gone && !readBack.current) setHeld(now);
+    };
     setHeld("asking");
-    latest.current().then(
-      (yes) => !gone && setHeld(yes ? "yes" : "no"),
-      (e) => {
-        console.error("[wallet] account copy not checked:", e);
-        if (!gone) setHeld("unknown");
-      },
-    );
+    latest.current().then(answer, (e) => {
+      console.error("[wallet] account copy not checked:", e);
+      answer("unknown");
+    });
     return () => {
       gone = true;
     };
   }, [copied]);
   const copy = !copied
     ? "none"
-    : held === "yes"
+    : held === "held"
       ? backup
-      : ({ asking: "checking", no: "missing", unknown: "unchecked" } as const)[held];
+      : ({ asking: "checking", replaced: "replaced", gone: "missing", unknown: "unchecked" } as const)[held];
 
-  const save = () =>
-    run("backup", async () => {
-      const text = await saveBackup();
-      // Read back a moment ago, which is a better answer than the list's.
-      if (text === null) setHeld("yes");
-      return text;
-    });
+  const save = async () => {
+    const ctl = new AbortController();
+    setSaving(ctl);
+    setSaveError(null);
+    const text = await saveBackup(ctl.signal);
+    setSaving(null);
+    if (ctl.signal.aborted) return;
+    if (text !== null) return setSaveError(text);
+    readBack.current = true;
+    setHeld("held");
+  };
 
-  const run = async (at: "backup" | "did", work: () => Promise<string | null>) => {
+  const run = async (work: () => Promise<string | null>) => {
     if (busy) return;
     setBusy(true);
-    setError(null);
+    setDidError(null);
     try {
-      const text = await work();
-      if (text) setError({ at, text });
+      setDidError(await work());
     } finally {
       setBusy(false);
     }
   };
 
   const enable = () =>
-    run("did", async () => {
+    run(async () => {
       const ctl = new AbortController();
       request.current = ctl;
       setWaiting(true);
@@ -131,10 +140,10 @@ export function PhoenixAccountCard({ backup, didUnlock, copyHeld, saveBackup, en
       }
     });
 
-  const errorAt = (at: "backup" | "did") =>
-    error?.at === at && (
+  const alert = (text: string | null) =>
+    text && (
       <p className="text-xs text-amber-brand" role="alert">
-        {error.text}
+        {text}
       </p>
     );
 
@@ -146,10 +155,17 @@ export function PhoenixAccountCard({ backup, didUnlock, copyHeld, saveBackup, en
         <div className="space-y-2">
           <p className="text-xs text-text-dim">{t(`account_backup_${copy}`)}</p>
           <p className="text-xs text-text-hint">{t("account_backup_note")}</p>
-          <button className={btnCls} disabled={busy} onClick={() => void save()}>
-            {t(copy === "none" ? "account_backup_cta" : "account_backup_again")}
-          </button>
-          {errorAt("backup")}
+          <div className="flex flex-wrap gap-2">
+            <button className={btnCls} disabled={saving !== null} onClick={() => void save()}>
+              {t(copy === "none" ? "account_backup_cta" : "account_backup_again")}
+            </button>
+            {saving && (
+              <button className={btnCls} onClick={() => saving.abort()}>
+                {t("local_cancel")}
+              </button>
+            )}
+          </div>
+          {alert(saveError)}
         </div>
       )}
 
@@ -158,7 +174,7 @@ export function PhoenixAccountCard({ backup, didUnlock, copyHeld, saveBackup, en
         {didUnlock !== "off" ? (
           <>
             <p className="text-xs text-text-dim">{t(didUnlock === "on" ? "did_unlock_on" : "did_unlock_other")}</p>
-            <button className={btnCls} disabled={busy} onClick={() => void run("did", disableDid)}>
+            <button className={btnCls} disabled={busy} onClick={() => void run(disableDid)}>
               {t("did_unlock_disable")}
             </button>
           </>
@@ -181,7 +197,7 @@ export function PhoenixAccountCard({ backup, didUnlock, copyHeld, saveBackup, en
             </button>
           </>
         )}
-        {errorAt("did")}
+        {alert(didError)}
       </div>
     </div>
   );

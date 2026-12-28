@@ -25,10 +25,16 @@ slot.
 - The wallet says "a locked copy is in your account" only after `save` **and** a
   `load` that returned the same text. Changing the password, the account index or
   the network makes the copy `stale`.
-- Each time the card is drawn it asks `list()` whether the account still has the
-  copy. Gone, it says so and offers to save again. No answer, it says the copy
-  could not be checked.
-- Fetching adds wallets this device lacks. It never replaces one that is here. A
+- Each saving has a random name, `rev`, made here. Each time the card is drawn it
+  asks `list()` whether the account still has the copy, and under which `rev`.
+  Gone, or another `rev` because another device saved over it, it says which and
+  offers to save again. No answer, it says the copy could not be checked. What
+  the card itself has just read back beats a list that lags.
+- Saving and fetching wait as long as the host does, because it may be asking the
+  owner. Each has a Cancel, and neither holds up the password or the DID switch.
+  Another DID signing in ends a fetch.
+- Fetching adds wallets this device lacks. It never replaces one that is here,
+  even one that arrived while its copy was loading. A
   copy that cannot be read, or whose vault could not open with any password, is
   skipped and counted; the others still arrive.
 - A fetched wallet that never opened here can be removed without its password,
@@ -66,7 +72,7 @@ has to release one, much as it grants a session key.
 ### On one phone
 
 Leaving for the app hides the page, and a hidden page locks the wallet. Opening
-still works: the key waits up to three minutes for the page to come back.
+still works: the key waits up to three minutes, by the clock, for the page to come back.
 **Turning it on does not**: the lock closes the wallet and drops the request.
 Turn it on from a device other than the phone.
 
@@ -82,7 +88,8 @@ The wallet cannot check these.
 - The answer is sealed to a one-time public key of the page. The relay sees only
   sealed bytes, accepts them only from a session of the right DID, serves them
   once, and never receives the secret in the QR code.
-- The QR code is not a web address. The same-phone link is a verified app link.
+- The QR code is not a web address, and holds at most 2,953 bytes of UTF-8; the
+  wallet refuses a longer one. The same-phone link is a verified app link.
 - A request expires within 180 seconds. It is never pushed to a phone as a
   notification: only a person looking at the page can start one.
 - The app shows the page's origin and allows only origins on its list.
@@ -102,9 +109,12 @@ The wallet cannot check these.
 - Getting the account key back on a new device takes the owner's cold factor, not
   only a signed-in session. No child of that key is kept on the phone.
 - Then split it into shards, with a signed pointer to them.
-- `save` resolves once the copy is stored for good. `load` reads it from there,
-  not from a cache.
-- `list` names every copy the account holds now, and rejects when it cannot tell.
+- `save` stores the record and its `rev` together, and resolves once both are
+  stored for good. `load` reads from there, not from a cache.
+- `rev` says nothing about the wallet, so it may stay readable without the
+  account key. `list` must not need the owner's cold factor.
+- `list` names every copy the account holds now with its latest `rev`, and rejects
+  when it cannot tell.
   An empty answer means there is none. It is called each time the card is drawn.
 - When the account key is replaced, keep the old one readable or report the copy
   as missing.

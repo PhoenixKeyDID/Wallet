@@ -53,9 +53,9 @@ import {
   type StoredWallet,
 } from "@/lib/keystore/storage";
 import { newKeyRef, openDidSlot, sealDidSlot } from "@/lib/keystore/didSlot";
-import { backupMark, backupRecord, backupState, walletFromBackup } from "@/lib/keystore/accountBackup";
+import { backupMark, backupRecord, backupState, newCopyRev, walletFromBackup } from "@/lib/keystore/accountBackup";
 import { PhoenixAccountCard, PhoneApproval } from "./PhoenixAccountCard";
-import { askPhone, pageOnScreen, type PhoenixAccount, type PhoneRequest } from "./phoenixAccount";
+import { askPhone, copiesIn, pageOnScreen, untilAborted, type PhoenixAccount, type PhoneRequest } from "./phoenixAccount";
 import {
   WalletSession,
   DEFAULT_LOCK_TIMEOUT_MS,
@@ -621,15 +621,21 @@ export function LocalWalletPanel({
     const epoch = session.epoch();
     const target = onNetwork ?? (w.network as PhoenixNetwork);
     const entropy = typeof password === "string" ? await openVault(w.vault, password) : await password(w);
-    let acct;
+    let acct: Account | undefined;
     let provenAddress: string | null = null;
     try {
       acct = await accountFromEntropy(entropy, index, target, undefined, derivationOf(w));
       if (w.addressUnproven) {
         const first = index === 0 ? acct : await accountFromEntropy(entropy, 0, target, undefined, derivationOf(w));
-        provenAddress = primaryAddress(first);
-        if (first !== acct) first.wipe();
+        try {
+          provenAddress = primaryAddress(first);
+        } finally {
+          if (first !== acct) first.wipe();
+        }
       }
+    } catch (e) {
+      acct?.wipe();
+      throw e;
     } finally {
       // `finally`, not a plain next statement: a derivation that throws would
       // otherwise leave the seed — the one secret that regenerates every key
@@ -725,8 +731,18 @@ export function LocalWalletPanel({
   const phoneRequest = useRef<AbortController | null>(null);
   const [phoneShown, setPhoneShown] = useState<PhoneRequest | null>(null);
   const [phoneWaiting, setPhoneWaiting] = useState(false);
-  // Leaving, or another DID signing in, ends the request.
-  useEffect(() => () => phoneRequest.current?.abort(), [phoenixAccount?.did]);
+  /** The fetch of the account's copies, while one runs, and what it came to. */
+  const fetchRequest = useRef<AbortController | null>(null);
+  const [fetching, setFetching] = useState(false);
+  const [accountRestore, setAccountRestore] = useState<string | null>(null);
+  // Leaving, or another DID signing in, ends both.
+  useEffect(() => {
+    setAccountRestore(null);
+    return () => {
+      phoneRequest.current?.abort();
+      fetchRequest.current?.abort();
+    };
+  }, [phoenixAccount?.did]);
 
   /** Why it failed: the wallet's words, or the ones the host wrote for the owner. */
   const sentence = (e: unknown): string => {
@@ -817,11 +833,12 @@ export function LocalWalletPanel({
         } finally {
           entropy.fill(0);
         }
-        const now = await store.get(id);
         if (signal.aborted) return null;
         // Changed in another window meanwhile: that change ended DID opening.
-        if (!now || now.vault.ct !== w.vault.ct) return t("phoenix_account_failed");
-        await store.put({ ...now, didSlot });
+        const kept = await store.edit(id, (now) =>
+          now?.vault.ct === w.vault.ct ? { ...now, didSlot } : undefined,
+        );
+        if (!kept) return t("phoenix_account_failed");
       } finally {
         key.fill(0);
       }
@@ -834,10 +851,14 @@ export function LocalWalletPanel({
 
   const disableDid = async (): Promise<string | null> => {
     try {
-      const saved = activeId ? await store.get(activeId) : undefined;
-      if (!saved) throw { key: "local_wallet_missing" };
-      const { didSlot: _ended, ...now } = saved;
-      await store.put(now);
+      const ended =
+        activeId &&
+        (await store.edit(activeId, (saved) => {
+          if (!saved) return undefined;
+          const { didSlot: _ended, ...now } = saved;
+          return now;
+        }));
+      if (!ended) throw { key: "phoenix_account_failed" };
       await refresh();
       return null;
     } catch (e) {
@@ -845,74 +866,84 @@ export function LocalWalletPanel({
     }
   };
 
-  /** Copy the locked wallet to the account, and believe it only once read back. */
-  const saveBackup = async (): Promise<string | null> => {
+  /**
+   * Copy the locked wallet to the account, and believe it only once read back.
+   * `signal` ends the wait, not the host's work: a copy may still arrive there,
+   * and the account then names a `rev` this device did not note.
+   */
+  const saveBackup = async (signal: AbortSignal): Promise<string | null> => {
     try {
       const host = phoenixAccount?.backup;
       const w = activeId ? await store.get(activeId) : undefined;
       if (!phoenixAccount || !host || !w) throw { key: "phoenix_account_failed" };
       const record = backupRecord(w);
-      await host.save(w.id, record);
-      if ((await host.load(w.id)) !== record) throw { key: "account_backup_unconfirmed" };
-      const now = await store.get(w.id);
-      if (now) {
-        await store.put({ ...now, backup: backupMark(w, phoenixAccount.did) });
-      }
+      const rev = newCopyRev();
+      await untilAborted(signal, host.save({ id: w.id, rev, record }));
+      const readBack = await untilAborted(signal, host.load(w.id));
+      if (readBack !== record) throw { key: "account_backup_unconfirmed" };
+      const mark = backupMark(w, phoenixAccount.did, rev);
+      await store.edit(w.id, (now) => now && { ...now, backup: mark });
       await refresh();
       return null;
     } catch (e) {
-      return sentence(e);
+      return signal.aborted ? null : sentence(e);
     }
   };
 
-  /** Whether the account says it still holds this wallet's copy. */
-  const copyHeld = async (id: string): Promise<boolean> => {
-    const ids: unknown = await phoenixAccount?.backup?.list();
-    if (!Array.isArray(ids)) throw new Error("list() did not return an array");
-    return ids.includes(id);
+  /** Whether the account still holds the copy this device saved, by its `rev`. */
+  const copyHeld = async (w: StoredWallet): Promise<"held" | "replaced" | "gone"> => {
+    if (!phoenixAccount?.backup) throw new Error("no account storage");
+    const copy = (await copiesIn(phoenixAccount.backup)).find((c) => c.id === w.id);
+    if (!copy) return "gone";
+    return copy.rev === w.backup?.rev ? "held" : "replaced";
   };
-
-  const [accountRestore, setAccountRestore] = useState<string | null>(null);
 
   /**
    * Bring back every wallet the account holds and this device does not. They
    * arrive locked. A wallet already here is never replaced by its copy, and one
    * copy that cannot be read does not hide the others.
+   *
+   * The host may be waiting for the owner, for as long as they need. So nothing
+   * else on this screen waits with it, and the person can call it off.
    */
   const restoreFromAccount = async () => {
     const host = phoenixAccount?.backup;
-    if (!phoenixAccount || !host || busy) return;
-    setBusy(true);
+    if (!phoenixAccount || !host || fetching) return;
+    const { did } = phoenixAccount;
+    const ctl = new AbortController();
+    fetchRequest.current = ctl;
+    setFetching(true);
     setAccountRestore(null);
     let added = 0;
     let unread = 0;
     const said: string[] = [];
     try {
-      const ids = await host.list();
-      if (!Array.isArray(ids)) throw { key: "phoenix_account_failed" };
-      for (const id of ids) {
+      for (const { id, rev } of await untilAborted(ctl.signal, copiesIn(host))) {
         if (await store.get(id)) continue;
-        let w;
+        let w: StoredWallet;
         try {
-          w = walletFromBackup(await host.load(id));
+          w = walletFromBackup(await untilAborted(ctl.signal, host.load(id)));
           if (w.id !== id) throw { key: "backup_malformed" };
         } catch (e) {
+          if (ctl.signal.aborted) throw e;
           unread += 1;
           console.error("[wallet] account copy not read:", e);
           continue;
         }
-        await store.put({ ...w, backup: backupMark(w, phoenixAccount.did) });
+        // Looked at again as it is written: loading may have taken minutes.
+        const isNew = await store.edit(id, (now) => (now ? undefined : { ...w, backup: backupMark(w, did, rev) }));
+        if (!isNew) continue;
         added += 1;
+        await refresh();
       }
       if (added === 0 && unread === 0) said.push(t("account_restore_none"));
     } catch (e) {
-      said.push(sentence(e));
+      if (!ctl.signal.aborted) said.push(sentence(e));
     } finally {
       if (unread > 0) said.unshift(t("account_restore_unread", { n: unread }));
       if (added > 0) said.unshift(t("account_restore_done", { n: added }));
-      setAccountRestore(said.join(" "));
-      if (added > 0) await refresh();
-      setBusy(false);
+      setAccountRestore(said.join(" ") || null);
+      setFetching(false);
     }
   };
 
@@ -2240,11 +2271,18 @@ export function LocalWalletPanel({
           </div>
           {phoenixAccount?.backup && (
             <div className="space-y-2">
-              <button className={btnCls} disabled={busy} onClick={() => void restoreFromAccount()}>
-                {t("account_restore_cta")}
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button className={btnCls} disabled={fetching} onClick={() => void restoreFromAccount()}>
+                  {t("account_restore_cta")}
+                </button>
+                {fetching && (
+                  <button className={btnCls} onClick={() => fetchRequest.current?.abort()}>
+                    {t("local_cancel")}
+                  </button>
+                )}
+              </div>
               <p className="text-xs text-text-hint" role="status">
-                {accountRestore ?? t("account_restore_note")}
+                {fetching ? t("account_restore_waiting") : (accountRestore ?? t("account_restore_note"))}
               </p>
             </div>
           )}
@@ -2381,7 +2419,7 @@ export function LocalWalletPanel({
                   key={`${w.id} ${phoenixAccount.did}`}
                   backup={phoenixAccount.backup ? backupState(w, phoenixAccount.did) : null}
                   didUnlock={!w.didSlot ? "off" : w.didSlot.did === phoenixAccount.did ? "on" : "other"}
-                  copyHeld={() => copyHeld(w.id)}
+                  copyHeld={() => copyHeld(w)}
                   saveBackup={saveBackup}
                   enableDid={enableDid}
                   disableDid={disableDid}

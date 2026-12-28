@@ -8,11 +8,11 @@
  * typed keystore import in this file would widen check:keystore-boundary.
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { render, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, render, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import i18next from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import en from "../../../../locales/en/wallet.json";
-import type { PhoenixAccount } from "../phoenixAccount";
+import { pageOnScreen, type PhoenixAccount } from "../phoenixAccount";
 
 const { ADDRESS, PASSWORD, ID, records, opened, deriving } = vi.hoisted(() => ({
   ADDRESS: "addr_test1qtestaddressforphoenixaccount",
@@ -21,7 +21,7 @@ const { ADDRESS, PASSWORD, ID, records, opened, deriving } = vi.hoisted(() => ({
   records: new Map<string, Record<string, unknown>>(),
   opened: [] as string[],
   /** Lets a test hold a derivation open. */
-  deriving: { until: Promise.resolve() as Promise<void> },
+  deriving: { until: Promise.resolve() as Promise<void>, proofFails: false, wiped: 0 },
 }));
 
 vi.mock("@/lib/keystore/storage", async (orig) => {
@@ -33,6 +33,11 @@ vi.mock("@/lib/keystore/storage", async (orig) => {
       list: async () => [...records.values()],
       get: async (id: string) => records.get(id),
       put: async (w: Record<string, unknown>) => void records.set(w.id as string, w),
+      edit: async (id: string, change: (now?: Record<string, unknown>) => Record<string, unknown> | undefined) => {
+        const next = change(records.get(id));
+        if (next) records.set(id, next);
+        return next !== undefined;
+      },
       remove: async (id: string) => void records.delete(id),
     }),
   };
@@ -49,9 +54,12 @@ vi.mock("@/lib/keystore", async (orig) => {
     accountFromEntropy: async (entropy: Uint8Array, index: number, network: number) => {
       await deriving.until;
       opened.push([...entropy].join());
-      return { index, network, external: [{ address: ADDRESS }], internal: [], wipe: () => {} };
+      return { index, network, external: [{ address: ADDRESS }], internal: [], wipe: () => void (deriving.wiped += 1) };
     },
-    primaryAddress: () => ADDRESS,
+    primaryAddress: () => {
+      if (deriving.proofFails) throw new Error("no address");
+      return ADDRESS;
+    },
     allAddresses: () => [ADDRESS],
     localPort: () => ({ kind: "local" }),
     changeAddressHexFor: () => new Promise<string>(() => {}),
@@ -88,7 +96,7 @@ function wallet(): Record<string, unknown> {
 
 /** A host whose phone always approves, unless a test says otherwise. */
 function host(over: Partial<PhoenixAccount> = {}) {
-  const kept = new Map<string, string>();
+  const kept = new Map<string, { rev: string; record: string }>();
   const account: PhoenixAccount = {
     did: DID,
     requestUnlockKey: async ({ onRequest }) => {
@@ -96,9 +104,9 @@ function host(over: Partial<PhoenixAccount> = {}) {
       return new Uint8Array(32).fill(9);
     },
     backup: {
-      save: async (id, record) => void kept.set(id, record),
-      list: async () => [...kept.keys()],
-      load: async (id) => kept.get(id) ?? "",
+      save: async ({ id, rev, record }) => void kept.set(id, { rev, record }),
+      list: async () => [...kept].map(([id, { rev }]) => ({ id, rev })),
+      load: async (id) => kept.get(id)?.record ?? "",
     },
     ...over,
   };
@@ -125,6 +133,12 @@ const button = (name: string) => screen.findByRole("button", { name });
 const typePassword = (text: string) =>
   fireEvent.change(document.querySelector('input[type="password"]') as HTMLInputElement, { target: { value: text } });
 
+/** What the card itself reports; a toast from elsewhere is an alert too. */
+const cardAlert = () => within(screen.getByTestId("phoenix-account")).queryByRole("alert");
+
+/** Long enough for an answer already on its way to be drawn. */
+const settled = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+
 async function openWithPassword() {
   fireEvent.click(await button(en.local_unlock_cta));
   await waitFor(() => expect(document.querySelector('input[type="password"]')).not.toBeNull());
@@ -143,9 +157,12 @@ beforeEach(() => {
   records.clear();
   records.set(ID, wallet());
   opened.length = 0;
-  deriving.until = Promise.resolve();
+  Object.assign(deriving, { until: Promise.resolve(), proofFails: false, wiped: 0 });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe("without a Phoenix account", () => {
   it("draws nothing about it", async () => {
@@ -185,7 +202,7 @@ describe("the copy in the account", () => {
     await turnOn();
     fireEvent.click(await button(en.account_backup_cta));
     await screen.findByText(en.account_backup_current);
-    expect(kept.get(ID)).not.toContain("didSlot");
+    expect(kept.get(ID)?.record).not.toContain("didSlot");
   });
 
   it("comes back on a device that lacks it, and never replaces a wallet that is here", async () => {
@@ -213,7 +230,7 @@ describe("the copy in the account", () => {
 
 describe("the copy, when the account misbehaves", () => {
   const copies = (kept: Record<string, string>) =>
-    host({ backup: { save: async () => {}, list: async () => Object.keys(kept), load: async (id) => kept[id] } }).account;
+    host({ backup: { save: async () => {}, list: async () => Object.keys(kept).map((id) => ({ id, rev: "1" })), load: async (id) => kept[id] } }).account;
   const copyOf = (id: string, over: object = {}) =>
     JSON.stringify({ kind: "phoenix-wallet-backup", v: 1, ...wallet(), id, label: id, ...over });
   const [A, B, C] = ["a", "b", "c"].map((x) => x.repeat(16));
@@ -237,6 +254,107 @@ describe("the copy, when the account misbehaves", () => {
     fireEvent.click(await button(en.account_backup_again));
     await screen.findByText(en.account_backup_current);
     expect(kept.size).toBe(1);
+  });
+
+  it("says another device replaced it, and saving again takes it back", async () => {
+    const { account, kept } = await saved();
+    kept.set(ID, { ...kept.get(ID)!, rev: "from-another-device" });
+    await show(account);
+    await openWithPassword();
+    await screen.findByText(en.account_backup_replaced);
+    fireEvent.click(await button(en.account_backup_again));
+    await screen.findByText(en.account_backup_current);
+    expect(records.get(ID)?.backup).toMatchObject({ rev: kept.get(ID)?.rev });
+  });
+
+  it("believes what it read back over a list that lags", async () => {
+    const { account } = host();
+    await show({ ...account, backup: { ...account.backup!, list: async () => [] } });
+    await openWithPassword();
+    fireEvent.click(await button(en.account_backup_cta));
+    await screen.findByText(en.account_backup_current);
+    await settled();
+    await screen.findByText(en.account_backup_current);
+  });
+
+  it("can still turn the DID off while a save never ends, and stop waiting for it", async () => {
+    const { account } = host();
+    await show({ ...account, backup: { ...account.backup!, save: () => new Promise(() => {}) } });
+    await openWithPassword();
+    await turnOn();
+    fireEvent.click(await button(en.account_backup_cta));
+    fireEvent.click(await button(en.did_unlock_disable));
+    await button(en.did_unlock_enable);
+    fireEvent.click(await button(en.local_cancel));
+    await waitFor(async () => expect(((await button(en.account_backup_cta)) as HTMLButtonElement).disabled).toBe(false));
+    expect(cardAlert()).toBeNull();
+    expect(records.get(ID)?.backup).toBeUndefined();
+  });
+
+  /** A fetch of one copy whose text arrives when the test says so. */
+  function slowFetch() {
+    let arrive = (_text: string) => {};
+    const text = new Promise<string>((resolve) => (arrive = resolve));
+    const load = vi.fn(() => text);
+    const { account } = host({ backup: { save: async () => {}, list: async () => [{ id: A, rev: "1" }], load } });
+    return { account, load, arrive: () => arrive(copyOf(A)) };
+  }
+
+  it("never replaces a wallet that arrived while its copy was loading", async () => {
+    const { account, load, arrive } = slowFetch();
+    await show(account);
+    fireEvent.click(await button(en.account_restore_cta));
+    await waitFor(() => expect(load).toHaveBeenCalled());
+    records.set(A, { ...wallet(), id: A, label: "Newer here" });
+    arrive();
+    await screen.findByText(en.account_restore_none);
+    expect(records.get(A)?.label).toBe("Newer here");
+  });
+
+  it("opens a wallet by password while the account does not answer, and can call the fetch off", async () => {
+    const { account } = host();
+    await show({ ...account, backup: { ...account.backup!, list: () => new Promise(() => {}) } });
+    fireEvent.click(await button(en.account_restore_cta));
+    await screen.findByText(en.account_restore_waiting);
+    fireEvent.click(await button(en.local_cancel));
+    await screen.findByText(en.account_restore_note);
+    fireEvent.click(await button(en.account_restore_cta));
+    await screen.findByText(en.account_restore_waiting);
+    await openWithPassword();
+  });
+
+  it("stops fetching when another DID signs in", async () => {
+    const { account, load, arrive } = slowFetch();
+    const { rerender } = await show(account);
+    fireEvent.click(await button(en.account_restore_cta));
+    await waitFor(() => expect(load).toHaveBeenCalled());
+    rerender(<LocalWalletPanel phoenixAccount={host({ did: "did:prism:somebody-else" }).account} />);
+    arrive();
+    await settled();
+    expect([...records.keys()]).toEqual([ID]);
+    await screen.findByText(en.account_restore_note);
+  });
+
+  it("refuses a list that is not one", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { account } = host();
+    await show({ ...account, backup: { ...account.backup!, list: async () => [ID] as never } });
+    fireEvent.click(await button(en.account_restore_cta));
+    await screen.findByText(en.phoenix_account_failed);
+  });
+
+  it.each([0, 2])("wipes the keys when the real address cannot be derived (account %i)", async (accountIndex) => {
+    records.clear();
+    await show(copies({ [A]: copyOf(A, { accountIndex }) }));
+    fireEvent.click(await button(en.account_restore_cta));
+    fireEvent.click(await button(en.local_unlock_cta));
+    await waitFor(() => expect(document.querySelector('input[type="password"]')).not.toBeNull());
+    deriving.proofFails = true;
+    typePassword(PASSWORD);
+    fireEvent.click(await button(en.local_unlock_cta));
+    await waitFor(() => expect(opened).toHaveLength(accountIndex === 0 ? 1 : 2));
+    await waitFor(() => expect(deriving.wiped).toBe(opened.length));
+    expect(screen.queryByRole("button", { name: en.local_account_switch })).toBeNull();
   });
 
   it("does not claim a copy it could not check", async () => {
@@ -316,7 +434,7 @@ describe("opening with the DID", () => {
     await openWithPassword();
     typePassword("not the password");
     fireEvent.click(await button(en.did_unlock_enable));
-    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeNull());
+    await waitFor(() => expect(cardAlert()).not.toBeNull());
     expect(ask).not.toHaveBeenCalled();
     expect(records.get(ID)?.didSlot).toBeUndefined();
   });
@@ -430,6 +548,47 @@ describe("opening with the DID", () => {
     fireEvent.click(await button(en.did_unlock_disable));
     await button(en.did_unlock_enable);
     expect(records.get(ID)).not.toHaveProperty("didSlot");
+  });
+
+  it.each([
+    ["too long to draw", "x".repeat(2954)],
+    ["too long once encoded", "ệ".repeat(1000)],
+    ["empty", ""],
+    ["not text", undefined],
+  ])("refuses a code that is %s, and wipes the key that follows", async (_name, qr) => {
+    const key = new Uint8Array(32).fill(9);
+    let approve = () => {};
+    const late = new Promise<Uint8Array>((resolve) => (approve = () => resolve(key)));
+    await show(host({ requestUnlockKey: ({ onRequest }) => (onRequest({ qr: qr as string }), late) }).account);
+    await openWithPassword();
+    typePassword(PASSWORD);
+    fireEvent.click(await button(en.did_unlock_enable));
+    await screen.findByText(en.did_unlock_bad_code);
+    approve();
+    await waitFor(() => expect(key.every((b) => b === 0)).toBe(true));
+    expect(records.get(ID)?.didSlot).toBeUndefined();
+  });
+
+  it("draws the longest code a QR holds", async () => {
+    await show(host({ requestUnlockKey: ({ onRequest }) => (onRequest({ qr: "x".repeat(2953) }), new Promise(() => {})) }).account);
+    await openWithPassword();
+    typePassword(PASSWORD);
+    fireEvent.click(await button(en.did_unlock_enable));
+    await waitFor(() => expect(screen.getByTestId("phone-approval").querySelector("svg")).not.toBeNull());
+  });
+
+  it.each([
+    [2, true],
+    [60, false],
+  ])("back on the page after %i minutes with timers frozen: key still good is %s", async (minutes, good) => {
+    let seen: DocumentVisibilityState = "hidden";
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => seen);
+    const left = Date.now();
+    const back = pageOnScreen(new AbortController().signal);
+    vi.spyOn(Date, "now").mockReturnValue(left + minutes * 60_000);
+    seen = "visible";
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(await back).toBe(good);
   });
 
   it("names a key of the wrong type", async () => {

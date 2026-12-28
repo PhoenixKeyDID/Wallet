@@ -92,7 +92,7 @@ describe("account copy", () => {
 
   it("carries neither the DID slot nor the mark", async () => {
     const w = await stored({ addressUnproven: true });
-    w.backup = backupMark(w, "did:prism:owner");
+    w.backup = backupMark(w, "did:prism:owner", "1");
     w.didSlot = await sealDidSlot(entropy(), key(), where());
     const text = backupRecord(w);
     expect(text).not.toContain(w.didSlot.ct);
@@ -140,7 +140,7 @@ describe("account copy", () => {
   it("is stale once the password, account or network changed, and absent for another DID", async () => {
     const w = await stored();
     expect(backupState(w, "did:prism:owner")).toBe("none");
-    w.backup = backupMark(w, "did:prism:owner");
+    w.backup = backupMark(w, "did:prism:owner", "1");
     expect(backupState(w, "did:prism:owner")).toBe("current");
     expect(backupState(w, "did:prism:x")).toBe("none");
     expect(backupState({ ...w, vault: await sealVault(entropy(), PASSWORD) }, "did:prism:owner")).toBe("stale");

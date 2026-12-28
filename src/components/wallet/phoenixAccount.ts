@@ -24,6 +24,7 @@ const RETURN_WINDOW_MS = 3 * 60_000;
  */
 export function pageOnScreen(signal: AbortSignal): Promise<boolean> {
   if (document.visibilityState !== "hidden") return Promise.resolve(true);
+  const since = Date.now();
   return new Promise((resolve) => {
     const settle = (back: boolean) => {
       clearTimeout(timer);
@@ -32,7 +33,8 @@ export function pageOnScreen(signal: AbortSignal): Promise<boolean> {
       resolve(back);
     };
     const onChange = () => {
-      if (document.visibilityState !== "hidden") settle(true);
+      // The clock, not the timer: a phone freezes a hidden page, timers and all.
+      if (document.visibilityState !== "hidden") settle(Date.now() - since <= RETURN_WINDOW_MS);
     };
     const onAbort = () => settle(false);
     const timer = setTimeout(() => settle(false), RETURN_WINDOW_MS);
@@ -45,6 +47,7 @@ export type PhoneRequest = {
   /**
    * What the wallet draws as a QR code. Not a web address: a phone's own camera
    * would open one in a browser, and the page there could read the secret in it.
+   * At most 2,953 bytes, all that a QR code holds.
    */
   qr: string;
   /** A verified link into the app, for a page open on the phone itself. */
@@ -65,41 +68,76 @@ export type PhoenixAccount = {
   }): Promise<Uint8Array>;
   /** Copies kept in the account. Leave it out if this host cannot store them. */
   backup?: {
-    /** Store `record` under `id`, replacing an earlier one. Resolves once it is stored for good. */
-    save(id: string, record: string): Promise<void>;
-    /** The ids stored for this DID. */
-    list(): Promise<string[]>;
+    /**
+     * Store `record` under `id`, replacing an earlier one, with `rev` beside it.
+     * Both change together. Resolves once they are stored for good.
+     */
+    save(copy: { id: string; rev: string; record: string }): Promise<void>;
+    /** Every copy stored for this DID, with the `rev` it was last saved under. */
+    list(): Promise<{ id: string; rev: string }[]>;
     /** Read one back from where it is stored, not from a cache. */
     load(id: string): Promise<string>;
   };
 };
 
 const KEY_BYTES = 32;
+const QR_BYTES = 2953;
+
+/** The copies the account names. Throws when the answer is not a list of them. */
+export async function copiesIn(backup: NonNullable<PhoenixAccount["backup"]>) {
+  const copies = await backup.list();
+  if (!Array.isArray(copies) || !copies.every((c) => typeof c?.id === "string" && typeof c.rev === "string")) {
+    throw new Error("list() did not return [{ id, rev }]");
+  }
+  return copies;
+}
+
+/** `work`, or an `AbortError` the moment `signal` fires, whether or not `work` ever ends. */
+export function untilAborted<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(new DOMException("cancelled", "AbortError"));
+    if (signal.aborted) stop();
+    signal.addEventListener("abort", stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
 
 /**
  * Ask the phone for a key, and stop waiting the moment the person cancels,
- * whether or not the host heeds `signal`. A key that arrives after that is
- * wiped here, because nobody is left to do it.
+ * whether or not the host heeds `signal`, or the host shows a code that cannot
+ * be drawn. A key that arrives after that is wiped here, because nobody is left
+ * to do it.
  */
 export function askPhone(
   account: PhoenixAccount,
   { keyRef, signal, onRequest }: Parameters<PhoenixAccount["requestUnlockKey"]>[0],
 ): Promise<Uint8Array> {
   return new Promise((resolve, reject) => {
-    const stop = () => reject(new DOMException("cancelled", "AbortError"));
+    let ended = false;
+    const end = (why: unknown) => {
+      ended = true;
+      reject(why);
+    };
+    const stop = () => end(new DOMException("cancelled", "AbortError"));
     if (signal.aborted) return stop();
     signal.addEventListener("abort", stop, { once: true });
     const asked = account.requestUnlockKey({
       keyRef,
       signal,
       onRequest: (shown) => {
-        if (!signal.aborted) onRequest(shown);
+        if (ended) return;
+        const qr: unknown = shown?.qr;
+        // Drawing one that is too long throws, and takes the whole wallet down.
+        if (typeof qr !== "string" || !qr || new TextEncoder().encode(qr).length > QR_BYTES) {
+          return end({ key: "did_unlock_bad_code" });
+        }
+        onRequest(shown);
       },
     });
     Promise.resolve(asked)
       .then((key: unknown) => {
         if (!(key instanceof Uint8Array)) throw { key: "did_key_invalid" };
-        if (signal.aborted || key.length !== KEY_BYTES) {
+        if (ended || key.length !== KEY_BYTES) {
           key.fill(0);
           throw { key: "did_key_invalid" };
         }

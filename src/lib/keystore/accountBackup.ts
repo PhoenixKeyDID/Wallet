@@ -10,13 +10,15 @@
  * The host seals this text again for the account before it stores it, because
  * the address and the label in it would tie a DID to a wallet.
  */
-import { VaultError, vaultFromJson, vaultIsOpenable, type Vault } from "./vault";
+import { VaultError, toBase64, vaultFromJson, vaultIsOpenable, type Vault } from "./vault";
 import type { StoredWallet } from "./storage";
 
 /** What this device remembers about the copy it last saw stored and read back. */
 export type BackupMark = {
   did: string;
   at: string;
+  /** Which saving this was. The account names another one when a device replaced it. */
+  rev: string;
   /** `ct` of the vault that was copied; a new password makes a new one. */
   vaultCt: string;
   accountIndex: number;
@@ -24,10 +26,16 @@ export type BackupMark = {
   firstAddress: string;
 };
 
-/** What to remember once `w` is known to be in the account of `did`. */
-export function backupMark(w: StoredWallet, did: string): BackupMark {
+/** A fresh name for one saving of a copy. */
+export function newCopyRev(): string {
+  return toBase64(crypto.getRandomValues(new Uint8Array(16)));
+}
+
+/** What to remember once `w` is known to be in the account of `did` as `rev`. */
+export function backupMark(w: StoredWallet, did: string, rev: string): BackupMark {
   return {
     did,
+    rev,
     at: new Date().toISOString(),
     vaultCt: w.vault.ct,
     accountIndex: w.accountIndex ?? 0,
