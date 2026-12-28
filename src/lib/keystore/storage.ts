@@ -22,6 +22,8 @@
  */
 import type { Derivation } from "./derive";
 import type { Vault } from "./vault";
+import type { DidSlot } from "./didSlot";
+import type { BackupMark } from "./accountBackup";
 
 const DB_NAME = "phoenix-wallet";
 const STORE = "vaults";
@@ -53,6 +55,10 @@ export type StoredWallet = {
    * addresses other than the ones it was paid at. See `childKey` in `derive.ts`.
    */
   derivation?: "cip1852";
+  /** Present when the owner turned on opening with their Phoenix DID. */
+  didSlot?: DidSlot;
+  /** The copy in the owner's Phoenix account, once it was read back. */
+  backup?: BackupMark;
 };
 
 /** The derivation a saved wallet has to be opened with. */

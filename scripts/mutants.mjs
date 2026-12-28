@@ -119,6 +119,8 @@ const CHAIN_ENV = "src/lib/cardano/chainEnv.ts";
 const MAINNET_GATE = "src/lib/cardano/mainnetGate.ts";
 const DERIVE = "src/lib/keystore/derive.ts";
 const STORAGE = "src/lib/keystore/storage.ts";
+const DID_SLOT = "src/lib/keystore/didSlot.ts";
+const ACCOUNT_BACKUP = "src/lib/keystore/accountBackup.ts";
 const SESSION = "src/lib/keystore/session.ts";
 const TESTS = [
   // A build-time key with no base: refused, never sent to a vendor default.
@@ -207,6 +209,11 @@ const TESTS = [
   "src/lib/cardano/__tests__/hostile-page.test.ts",
   "src/lib/cardano/__tests__/epochParams.test.ts",
   "src/components/wallet/__tests__/SendPanel.scriptRecipient.test.tsx",
+  // The Phoenix account: the copy kept there, and opening with the DID.
+  "src/components/wallet/__tests__/LocalWalletPanel.phoenixAccount.test.tsx",
+  "src/lib/keystore/__tests__/phoenixAccount.test.ts",
+  // Where a web page may read Koios from.
+  "src/lib/cardano/__tests__/koiosBase.test.ts",
 ];
 
 /**
@@ -4616,7 +4623,62 @@ const MUTANTS = [
     to: "  return e instanceof Error ? e.message : String(e); /* MUT_APPROVE_UNLOCK_RAW */",
     marker: "MUT_APPROVE_UNLOCK_RAW",
   },
-
+  {
+    name: "phoenix-account: a copy counts as saved without reading it back",
+    file: PANEL,
+    from: "      if ((await host.load(w.id)) !== record) throw { key: \"account_backup_unconfirmed\" };",
+    to: "      void record; /* MUT_ACCOUNT_BACKUP_UNREAD */",
+    marker: "MUT_ACCOUNT_BACKUP_UNREAD",
+  },
+  {
+    name: "phoenix-account: fetching replaces a wallet that is here",
+    file: PANEL,
+    from: "        if (await store.get(id)) continue;",
+    to: "        /* MUT_ACCOUNT_RESTORE_OVERWRITES */",
+    marker: "MUT_ACCOUNT_RESTORE_OVERWRITES",
+  },
+  {
+    name: "phoenix-account: an approval after Cancel still opens the wallet",
+    file: PANEL,
+    from: "        const back = await pageOnScreen(ctl.signal);\n        if (ctl.signal.aborted) return;",
+    to: "        const back = await pageOnScreen(ctl.signal); /* MUT_DID_UNLOCK_AFTER_CANCEL */",
+    marker: "MUT_DID_UNLOCK_AFTER_CANCEL",
+  },
+  {
+    name: "phoenix-account: the phone is asked before the password is proved",
+    file: PANEL,
+    from: "      (await openVault(w.vault, password)).fill(0);\n      if (signal.aborted) return null;",
+    to: "      /* MUT_DID_ENABLE_UNPROVED */",
+    marker: "MUT_DID_ENABLE_UNPROVED",
+  },
+  {
+    name: "phoenix-account: a password change leaves DID opening on",
+    file: PANEL,
+    from: "      const { didSlot: _ended, ...now } = saved;\n      await store.put({ ...now, vault });",
+    to: "      const now = saved; /* MUT_DID_SLOT_SURVIVES_PASSWORD */\n      await store.put({ ...now, vault });",
+    marker: "MUT_DID_SLOT_SURVIVES_PASSWORD",
+  },
+  {
+    name: "phoenix-account: the slot is no longer bound to its wallet",
+    file: DID_SLOT,
+    from: "JSON.stringify([INFO, walletId, did, keyRef])",
+    to: "JSON.stringify([INFO, void walletId, did, keyRef]) /* MUT_DID_SLOT_WALLET_UNBOUND */",
+    marker: "MUT_DID_SLOT_WALLET_UNBOUND",
+  },
+  {
+    name: "phoenix-account: a wiped key seals a slot",
+    file: DID_SLOT,
+    from: "  if (unlockKey.every((b) => b === 0)) throw new VaultError(\"did_key_invalid\");",
+    to: "  /* MUT_DID_SLOT_ZERO_KEY */",
+    marker: "MUT_DID_SLOT_ZERO_KEY",
+  },
+  {
+    name: "phoenix-account: an old wallet comes back on the new derivation",
+    file: ACCOUNT_BACKUP,
+    from: "    derivation: w.derivation ?? \"library\",",
+    to: "    derivation: \"cip1852\", /* MUT_BACKUP_DERIVATION_LOST */",
+    marker: "MUT_BACKUP_DERIVATION_LOST",
+  },
 ];
 
 /**

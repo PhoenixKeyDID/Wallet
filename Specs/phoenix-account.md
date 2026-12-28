@@ -1,0 +1,116 @@
+# The wallet and the owner's Phoenix account
+
+Two optional features of the web wallet, drawn only when the host passes a
+`phoenixAccount` (`src/components/wallet/phoenixAccount.ts`):
+
+1. **A copy in the account.** After a wallet is created, its locked copy can be
+   kept in the owner's Phoenix account and fetched on another device.
+2. **Opening with the DID.** The owner approves on their phone instead of typing
+   the wallet password.
+
+The wallet works in full without either. The extension offers neither: it has no
+Phoenix session.
+
+## 1. The copy
+
+The copy (`src/lib/keystore/accountBackup.ts`) carries the **password vault as it
+is stored on the device**, still sealed under the wallet password, plus the
+address, label, network, account index and derivation. It never carries the DID
+slot.
+
+- The wallet password is not asked for and not sent.
+- Opening a fetched copy takes the password the wallet had when the copy was
+  made. A forgotten password is not recovered this way; the written recovery
+  phrase still is the only way back. The screen says so.
+- The wallet says "a locked copy is in your account" only after `save` **and** a
+  `load` that returned the same text. A password change makes the copy `stale`.
+- Fetching adds wallets this device lacks. It never replaces one that is here.
+
+This is separate from typing a recovery phrase, which stays closed for the reason
+in `src/components/wallet/phraseRestore.ts`.
+
+## 2. Opening with the DID
+
+The password vault stays, unchanged. Beside it the device stores a slot
+(`src/lib/keystore/didSlot.ts`): the same entropy under AES-256-GCM, with a key
+derived by HKDF-SHA-256 from 32 bytes the Phoenix app releases. The associated
+data binds wallet id, DID and `keyRef`.
+
+- Turning it on takes the wallet password first; the phone is asked only after.
+- The password always works, and is the way in when the phone is lost.
+- Changing the password or restoring from the phrase deletes the slot.
+- Showing the phrase, exporting, changing the password, removing the wallet and
+  switching account or network take the password, never the DID.
+
+A Phoenix session proves who the visitor is; it holds no key. That is why the app
+has to release one, much as it grants a session key.
+
+### On one phone
+
+Leaving for the app hides the page, and a hidden page locks the wallet. Opening
+still works: the key waits up to three minutes for the page to come back.
+**Turning it on does not**: the lock closes the wallet and drops the request.
+Turn it on from a device other than the phone.
+
+## 3. What the host and the SDK must guarantee
+
+The wallet cannot check these.
+
+**Asking for the key**
+
+- The app signs (`requestId`, the request context, the hash of the sealed answer)
+  with the DID key. The page verifies it against a key it did **not** get from
+  the relay. Otherwise whoever photographs the QR code installs a key of theirs.
+- The answer is sealed to a one-time public key of the page. The relay sees only
+  sealed bytes, accepts them only from a session of the right DID, serves them
+  once, and never receives the secret in the QR code.
+- The QR code is not a web address. The same-phone link is a verified app link.
+- A request expires within 180 seconds. It is never pushed to a phone as a
+  notification: only a person looking at the page can start one.
+- The app shows the page's origin and allows only origins on its list.
+- The key is a fixed function of (DID, `keyRef`, origin). Rotating a device key
+  must not change it, or every slot stops opening.
+
+**Keeping the copy**
+
+- Seal the record for the account before storing it. The address and the label in
+  it would tie a DID to a wallet.
+- Getting the account key back on a new device takes the owner's cold factor, not
+  only a signed-in session. No child of that key is kept on the phone.
+- Then split it into shards, with a signed pointer to them.
+- `save` resolves once the copy is stored for good. `load` reads it from there,
+  not from a cache.
+- When the account key is replaced, keep the old one readable or report the copy
+  as missing.
+
+## 4. Threat model
+
+| Question | Answer |
+|---|---|
+| Who holds the key to the vault? | The person, as a password. |
+| Who holds the key to the slot? | The Phoenix app, on the owner's phone. The page has it only while opening. |
+| Who sees the seed in the clear? | The page, while opening. Not the host's server, the relay, or the account storage. |
+| Who answers "is this the owner"? | The app: approval on the phone plus the DID signature, verified in the page. |
+| Who checks the copy? | The wallet, by reading it back; its vault checks itself when opened. |
+
+| Attack | Outcome |
+|---|---|
+| Relaying a QR code so the owner approves a stranger's request | For a copy: the stranger gets a vault still locked by the password. For the key: useless without the slot, which never leaves the device. |
+| Stealing the device's storage | The slot needs the app's key; the vault needs the password. |
+| Stealing the account storage | Sealed for the account, and inside it a vault locked by the password. A weak password can be guessed offline by whoever breaks the first layer. |
+| A malicious host page | Not defended. It can read what is typed and the opened keys, with or without these features. |
+
+### Limits to know
+
+- The slot holds the whole seed. "The DID opens the wallet but does not export
+  it" is a rule of the screens, not of the cryptography.
+- A slot already copied by an attacker is not revoked by turning the feature off
+  on the device. The app must refuse the `keyRef`, or the funds must move.
+- Anyone who can approve in the owner's Phoenix app and use this device can open
+  the wallet and spend from it.
+
+## 5. Status
+
+The wallet's side is built and tested against a stand-in host. No host passes a
+`phoenixAccount` yet: the app's approval screen, the relay and the SDK provider
+are not built.

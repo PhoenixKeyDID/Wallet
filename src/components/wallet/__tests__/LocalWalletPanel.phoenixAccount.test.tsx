@@ -1,0 +1,306 @@
+// @vitest-environment happy-dom
+/**
+ * The Phoenix account on the web panel: a copy counts only once it is read
+ * back, and the phone's key opens the wallet without a password.
+ *
+ * Storage is replaced by a Map and Argon2id by a stand-in; the DID slot and
+ * the backup record are the real ones. The overrides stay untyped, because a
+ * typed keystore import in this file would widen check:keystore-boundary.
+ */
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
+import { render, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import i18next from "i18next";
+import { I18nextProvider, initReactI18next } from "react-i18next";
+import en from "../../../../locales/en/wallet.json";
+import type { PhoenixAccount } from "../phoenixAccount";
+
+const { ADDRESS, PASSWORD, ID, records, opened } = vi.hoisted(() => ({
+  ADDRESS: "addr_test1qtestaddressforphoenixaccount",
+  PASSWORD: "correct horse battery staple",
+  ID: "0123456789abcdef",
+  records: new Map<string, Record<string, unknown>>(),
+  opened: [] as string[],
+}));
+
+vi.mock("@/lib/keystore/storage", async (orig) => {
+  const real = (await orig()) as Record<string, unknown>;
+  return {
+    ...real,
+    isExtensionContext: () => false,
+    vaultStore: () => ({
+      list: async () => [...records.values()],
+      get: async (id: string) => records.get(id),
+      put: async (w: Record<string, unknown>) => void records.set(w.id as string, w),
+      remove: async (id: string) => void records.delete(id),
+    }),
+  };
+});
+vi.mock("@/lib/keystore", async (orig) => {
+  const real = (await orig()) as Record<string, unknown>;
+  return {
+    ...real,
+    changeVaultPassword: async (v: Record<string, unknown>) => ({ ...v, ct: btoa("y".repeat(32)) }),
+    openVault: async (_v: unknown, password: string) => {
+      if (password !== PASSWORD) throw Object.assign(new Error("vault_wrong_password"), { key: "vault_wrong_password" });
+      return new Uint8Array(16).fill(7);
+    },
+    accountFromEntropy: async (entropy: Uint8Array, index: number, network: number) => {
+      opened.push([...entropy].join());
+      return { index, network, external: [{ address: ADDRESS }], internal: [], wipe: () => {} };
+    },
+    primaryAddress: () => ADDRESS,
+    allAddresses: () => [ADDRESS],
+    localPort: () => ({ kind: "local" }),
+    changeAddressHexFor: () => new Promise<string>(() => {}),
+  };
+});
+vi.mock("@/lib/cardano", async (orig) => {
+  const real = (await orig()) as Record<string, unknown>;
+  return { ...real, fetchAddressBalance: async () => ({ lovelace: BigInt(0), assets: [] }) };
+});
+
+import { LocalWalletPanel } from "../LocalWalletPanel";
+
+const DID = "did:prism:owner";
+const SEED = new Uint8Array(16).fill(7).join();
+
+function wallet(): Record<string, unknown> {
+  const b64 = (n: number) => btoa("x".repeat(n));
+  return {
+    id: ID,
+    label: "Test wallet",
+    vault: {
+      v: 1,
+      kdf: { alg: "argon2id", t: 2, m: 19456, p: 1, salt: b64(16) },
+      cipher: { alg: "AES-256-GCM", iv: b64(12) },
+      ct: b64(32),
+    },
+    firstAddress: ADDRESS,
+    network: 0,
+    createdAt: "2026-12-28T00:00:00.000Z",
+    accountIndex: 0,
+    derivation: "cip1852",
+  };
+}
+
+/** A host whose phone always approves, unless a test says otherwise. */
+function host(over: Partial<PhoenixAccount> = {}) {
+  const kept = new Map<string, string>();
+  const account: PhoenixAccount = {
+    did: DID,
+    requestUnlockKey: async ({ onRequest }) => {
+      onRequest({ qr: "phoenix-unlock-request" });
+      return new Uint8Array(32).fill(9);
+    },
+    backup: {
+      save: async (id, record) => void kept.set(id, record),
+      list: async () => [...kept.keys()],
+      load: async (id) => kept.get(id) ?? "",
+    },
+    ...over,
+  };
+  return { account, kept };
+}
+
+async function show(account?: PhoenixAccount) {
+  const i = i18next.createInstance();
+  await i.use(initReactI18next).init({
+    lng: "en",
+    defaultNS: "wallet",
+    ns: ["wallet"],
+    resources: { en: { wallet: en } },
+    interpolation: { escapeValue: false },
+  });
+  return render(
+    <I18nextProvider i18n={i}>
+      <LocalWalletPanel phoenixAccount={account} />
+    </I18nextProvider>,
+  );
+}
+
+const button = (name: string) => screen.findByRole("button", { name });
+const typePassword = (text: string) =>
+  fireEvent.change(document.querySelector('input[type="password"]') as HTMLInputElement, { target: { value: text } });
+
+async function openWithPassword() {
+  fireEvent.click(await button(en.local_unlock_cta));
+  await waitFor(() => expect(document.querySelector('input[type="password"]')).not.toBeNull());
+  typePassword(PASSWORD);
+  fireEvent.click(await button(en.local_unlock_cta));
+  await button(en.local_account_switch);
+}
+
+async function turnOn() {
+  typePassword(PASSWORD);
+  fireEvent.click(await button(en.did_unlock_enable));
+  await button(en.did_unlock_disable);
+}
+
+beforeEach(() => {
+  records.clear();
+  records.set(ID, wallet());
+  opened.length = 0;
+});
+afterEach(cleanup);
+
+describe("without a Phoenix account", () => {
+  it("draws nothing about it", async () => {
+    await show();
+    await openWithPassword();
+    expect(screen.queryByTestId("phoenix-account")).toBeNull();
+  });
+});
+
+describe("the copy in the account", () => {
+  it("is marked only after reading back the same text", async () => {
+    const { account, kept } = host();
+    await show(account);
+    await openWithPassword();
+    fireEvent.click(await button(en.account_backup_cta));
+    await screen.findByText(en.account_backup_current);
+    expect(kept.size).toBe(1);
+    expect(records.get(ID)?.backup).toMatchObject({ did: DID });
+  });
+
+  it("is not believed when what comes back differs", async () => {
+    const { account } = host({
+      backup: { save: async () => {}, list: async () => [], load: async () => "{}" },
+    });
+    await show(account);
+    await openWithPassword();
+    fireEvent.click(await button(en.account_backup_cta));
+    await screen.findByText(en.account_backup_unconfirmed);
+    expect(records.get(ID)?.backup).toBeUndefined();
+    expect(screen.queryByText(en.account_backup_current)).toBeNull();
+  });
+
+  it("never carries the DID slot", async () => {
+    const { account, kept } = host();
+    await show(account);
+    await openWithPassword();
+    await turnOn();
+    fireEvent.click(await button(en.account_backup_cta));
+    await screen.findByText(en.account_backup_current);
+    expect(kept.get(ID)).not.toContain("didSlot");
+  });
+
+  it("comes back on a device that lacks it, and never replaces a wallet that is here", async () => {
+    const { account } = host();
+    const first = await show(account);
+    await openWithPassword();
+    fireEvent.click(await button(en.account_backup_cta));
+    await screen.findByText(en.account_backup_current);
+    first.unmount();
+
+    records.set(ID, { ...wallet(), label: "Newer here" });
+    const second = await show(account);
+    fireEvent.click(await button(en.account_restore_cta));
+    await screen.findByText(en.account_restore_none);
+    expect(records.get(ID)?.label).toBe("Newer here");
+    second.unmount();
+
+    records.clear();
+    await show(account);
+    fireEvent.click(await button(en.account_restore_cta));
+    await waitFor(() => expect(records.get(ID)?.label).toBe("Test wallet"));
+    expect(opened).toHaveLength(1);
+  });
+});
+
+describe("opening with the DID", () => {
+  it("opens with the phone's key and no password", async () => {
+    const { account } = host();
+    const first = await show(account);
+    await openWithPassword();
+    await turnOn();
+    first.unmount();
+
+    await show(account);
+    fireEvent.click(await button(en.local_unlock_cta));
+    fireEvent.click(await button(en.did_unlock_cta));
+    await button(en.local_account_switch);
+    expect(opened).toEqual([SEED, SEED]);
+  });
+
+  it("does not ask the phone before the password is proved", async () => {
+    const ask = vi.fn(host().account.requestUnlockKey);
+    await show(host({ requestUnlockKey: ask }).account);
+    await openWithPassword();
+    typePassword("not the password");
+    fireEvent.click(await button(en.did_unlock_enable));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeNull());
+    expect(ask).not.toHaveBeenCalled();
+    expect(records.get(ID)?.didSlot).toBeUndefined();
+  });
+
+  it("stays shut on another key", async () => {
+    const first = await show(host().account);
+    await openWithPassword();
+    await turnOn();
+    first.unmount();
+
+    await show(host({ requestUnlockKey: async () => new Uint8Array(32).fill(8) }).account);
+    fireEvent.click(await button(en.local_unlock_cta));
+    fireEvent.click(await button(en.did_unlock_cta));
+    // The button returns once the attempt is over.
+    await waitFor(async () => expect(((await button(en.did_unlock_cta)) as HTMLButtonElement).disabled).toBe(false));
+    expect(opened).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: en.local_account_switch })).toBeNull();
+  });
+
+  it("is not offered to another DID", async () => {
+    const first = await show(host().account);
+    await openWithPassword();
+    await turnOn();
+    first.unmount();
+
+    await show(host({ did: "did:prism:somebody-else" }).account);
+    fireEvent.click(await button(en.local_unlock_cta));
+    expect(screen.queryByRole("button", { name: en.did_unlock_cta })).toBeNull();
+  });
+
+  it("ignores an approval that arrives after Cancel", async () => {
+    const first = await show(host().account);
+    await openWithPassword();
+    await turnOn();
+    first.unmount();
+
+    let approve: (key: Uint8Array) => void = () => {};
+    const late = new Promise<Uint8Array>((resolve) => (approve = resolve));
+    await show(host({ requestUnlockKey: () => late }).account);
+    fireEvent.click(await button(en.local_unlock_cta));
+    fireEvent.click(await button(en.did_unlock_cta));
+    const waiting = await screen.findByTestId("phone-approval");
+    fireEvent.click(waiting.querySelector("button") as HTMLButtonElement);
+    const key = new Uint8Array(32).fill(9);
+    approve(key);
+    await waitFor(() => expect(key.every((b) => b === 0)).toBe(true));
+    expect(opened).toHaveLength(1);
+  });
+
+  it("ends when the password changes, and the account copy turns stale", async () => {
+    await show(host().account);
+    await openWithPassword();
+    await turnOn();
+    fireEvent.click(await button(en.account_backup_cta));
+    await screen.findByText(en.account_backup_current);
+    const type = (label: string, text: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value: text } });
+    type(en.local_change_password_current, PASSWORD);
+    type(en.local_change_password_new, "another long passphrase");
+    type(en.local_change_password_again, "another long passphrase");
+    fireEvent.click(await button(en.local_change_password_cta));
+    await screen.findByText(en.account_backup_stale);
+    expect(records.get(ID)).not.toHaveProperty("didSlot");
+    await button(en.did_unlock_enable);
+  });
+
+  it("can be turned off", async () => {
+    await show(host().account);
+    await openWithPassword();
+    await turnOn();
+    fireEvent.click(await button(en.did_unlock_disable));
+    await button(en.did_unlock_enable);
+    expect(records.get(ID)).not.toHaveProperty("didSlot");
+  });
+});
