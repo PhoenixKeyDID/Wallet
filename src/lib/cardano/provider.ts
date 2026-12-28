@@ -110,7 +110,7 @@ export class KoiosBaseMissingError extends Error {
     super(
       `No Koios endpoint this page can read. A browser discards replies from the public Koios ` +
         `hosts, so set ${koiosRootVariables(network)} to a proxy on this site (for example ` +
-        `/koios/preprod) or to a server that allows cross-origin reads.`,
+        `/koios-api/preprod) or to a server that allows cross-origin reads.`,
     );
     this.name = "KoiosBaseMissingError";
   }
