@@ -24,7 +24,10 @@ import { i18n } from "./i18n";
 import { LocalWalletPanel } from "../../src/components/wallet/LocalWalletPanel";
 import type { ConnectedSites } from "../../src/components/wallet/ConnectedSitesCard";
 import { connectedSitesOver, type RuntimeMessenger, type SessionArea, type StorageEvents } from "../background/grants";
+import { appearance, startAppearance } from "./appearance";
 import "./popup.css";
+
+startAppearance();
 
 /**
  * The sites the worker has granted, for Settings to list and revoke. Read
@@ -53,7 +56,7 @@ const connectedSites = connectedSitesOf();
  * they are on screen before a wallet exists and in Settings after.
  */
 function App() {
-  return <LocalWalletPanel layout="popup" connectedSites={connectedSites} />;
+  return <LocalWalletPanel layout="popup" connectedSites={connectedSites} appearance={appearance} />;
 }
 
 const el = document.getElementById("root");

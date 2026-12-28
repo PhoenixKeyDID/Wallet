@@ -71,7 +71,10 @@ import {
   type ApiError,
 } from "./rpc/protocol";
 import { DECISION_SETTLE_MS, RECONNECT_MIN_MS } from "./timing";
+import { startAppearance } from "./appearance";
 import "./popup.css";
+
+startAppearance();
 
 /** `id` is the worker's: unguessable, and only answerable on this window's port. */
 type Incoming = { type: "request"; id: string; origin: string; method: string; params: unknown[] };

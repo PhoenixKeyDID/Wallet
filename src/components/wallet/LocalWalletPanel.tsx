@@ -75,6 +75,7 @@ import {
   type PopupView,
 } from "./PopupChrome";
 import { nextAccountIndex } from "./delegationFeedback";
+import { AppearanceCard, type Appearance } from "./AppearanceCard";
 import { ConnectedSitesCard, type ConnectedSites } from "./ConnectedSitesCard";
 
 type Step = "list" | "words" | "confirm" | "password" | "restore" | "unlock" | "open";
@@ -119,11 +120,15 @@ const primaryCls =
  * (the extension popup passes the worker's grants). Given, the popup's Settings
  * lists them under Saved wallets with a Disconnect button each; not given, that
  * section is not drawn. This module never reads the browser's storage itself.
+ *
+ * `appearance`: the host's light/dark choice. Given, the popup's Settings offers
+ * it; not given (the web page, which has its own theme), it is not drawn.
  */
 export function LocalWalletPanel({
   layout = "page",
   connectedSites,
-}: { layout?: "page" | "popup"; connectedSites?: ConnectedSites } = {}) {
+  appearance,
+}: { layout?: "page" | "popup"; connectedSites?: ConnectedSites; appearance?: Appearance } = {}) {
   const { t } = useTranslation("wallet");
   // Default to preprod, not mainnet. This mode is unaudited and holds the key
   // in the page; the safe default is the network where a mistake costs nothing,
@@ -1620,6 +1625,8 @@ export function LocalWalletPanel({
               </section>
 
               {connectedSites && <ConnectedSitesCard sites={connectedSites} />}
+
+              {appearance && <AppearanceCard appearance={appearance} />}
 
               <details className="pw-card pw-fold">
                 <summary>
