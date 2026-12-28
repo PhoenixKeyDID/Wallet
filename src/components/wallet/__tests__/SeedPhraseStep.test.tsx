@@ -163,6 +163,10 @@ describe("recovery phrase screen", () => {
     // buttons only because it is a prop of the panel that holds them.
     "extension/src/popup.tsx#App: connectedSites",
     "extension/src/popup.tsx#App: connectedSites reads what code outside the component keeps",
+    // The look the user picked — "light", "dark" or "system" — and the call that
+    // changes it. Same route as the sites above: a prop of the panel, no more.
+    "extension/src/popup.tsx#App: appearance",
+    "extension/src/popup.tsx#App: appearance reads what code outside the component keeps",
     // The tab the popup shows, derived from its own screen state — one of a
     // fixed set of screen names (`WalletTab`), or null for home/settings.
     "src/components/wallet/LocalWalletPanel.tsx#LocalWalletPanel: openTab",
@@ -214,6 +218,8 @@ describe("recovery phrase screen", () => {
     // answer, so it counts as derived from the port and what it was asked with.
     "src/components/wallet/HistoryPanel.tsx#HistoryPanel: network",
     "src/components/wallet/HistoryPanel.tsx#HistoryPanel: port",
+    // The look the user picked and the call that changes it; never copied.
+    "src/components/wallet/LocalWalletPanel.tsx#LocalWalletPanel: appearance",
     // The sites the user let connect (web origins) and the call that revokes
     // one; a prop of the panel beside the copy buttons, never copied by them.
     "src/components/wallet/LocalWalletPanel.tsx#LocalWalletPanel: connectedSites",

@@ -8,24 +8,29 @@
  * components serving both hosts instead of forking the UI.
  */
 :root {
-  /* Taken from the logo: deep teal behind, phoenix gold in front. */
-  --bg0: #0a1417;
-  --bg1: #111f23;
-  --bg2: #1a2c31;
-  --border-soft: #22373c;
-  --border-amber: #d99a2b;
-  --amber: #f0b548;
-  --text: #edf3f2;
-  --text-dim: #b7c6c7;
-  --text-hint: #869a9d;
+  color-scheme: light;
+  /* Taken from the logo: teal and phoenix gold, on warm paper. */
+  --bg0: #f8f6ef;
+  --bg1: #ffffff;
+  --bg2: #ece9dd;
+  --field: #ffffff;
+  --border-soft: #e4dfd0;
+  --border-amber: #b8801d;
+  --amber: #8a5a0c;
+  --text: #122024;
+  --text-dim: #3f4f53;
+  --text-hint: #566467;
   /* The one gold surface: main buttons, both themes, always with dark text on it. */
-  --gold: linear-gradient(135deg, #f9d57a, #eda13f);
+  --gold: linear-gradient(135deg, #ffdc7c, #f2a53c);
   --on-gold: #231703;
-  --welcome-sky: rgba(29, 110, 112, .45);
-  --danger: #ff6b6b;
-  --danger-bg: #2a1618;
-  --teal: #35d6bd;
-  --violet: #a78bfa;
+  /* The page's own light: teal from above, a little gold beside it. */
+  --sky: #cfeae6;
+  --glow: #ffe3a6;
+  --danger: #b3261e;
+  --danger-bg: #fdeceb;
+  --teal: #0f766e;
+  --violet: #6d28d9;
+  --card-shadow: 0 1px 2px rgba(18, 48, 52, .05), 0 8px 22px -14px rgba(18, 48, 52, .28);
   --border-teal: color-mix(in srgb, var(--teal) 40%, transparent);
   /*
    * The popup's scale. Spacing steps are 4 · 8 · 12 · 16 · 24; type steps are
@@ -39,23 +44,27 @@
   --control-h-large: 48px;
   --focus-ring: 0 0 0 3px color-mix(in srgb, var(--amber) 35%, transparent);
 }
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg0: #f6f5f0;
-    --bg1: #ffffff;
-    --bg2: #eceae1;
-    --border-soft: #e0ddd1;
-    --border-amber: #b8801d;
-    --amber: #8a5a0c;
-    --welcome-sky: rgba(29, 110, 112, .12);
-    --text: #122024;
-    --text-dim: #3f4f53;
-    --text-hint: #566467;
-    --danger: #b3261e;
-    --danger-bg: #fdeceb;
-    --teal: #0f766e;
-    --violet: #6d28d9;
-  }
+/* Set by `appearance.ts` from the choice in Settings. Teal at dusk, not black:
+   a card has to stand off the page, and the page off the card. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg0: #14292f;
+  --bg1: #1e3a42;
+  --bg2: #2a4c55;
+  --field: #10232a;
+  --border-soft: #33565f;
+  --border-amber: #d99a2b;
+  --amber: #f6c05a;
+  --text: #f3f8f7;
+  --text-dim: #cbdadb;
+  --text-hint: #a9bec0;
+  --sky: #1f5a60;
+  --glow: #5d5233;
+  --danger: #ff8f8a;
+  --danger-bg: #43262a;
+  --teal: #4fe0c9;
+  --violet: #c0adff;
+  --card-shadow: 0 10px 24px -16px rgba(0, 0, 0, .6);
 }
 
 * { box-sizing: border-box; }
@@ -131,7 +140,7 @@ body {
 .mono, code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 
 input, textarea, select, button { font: inherit; color: inherit; }
-input, textarea, select { background: var(--bg0); border: 1px solid var(--border-soft); }
+input, textarea, select { background: var(--field); border: 1px solid var(--border-soft); }
 input:focus, textarea:focus, select:focus { border-color: var(--border-amber); outline: none; }
 /* Keyboard focus is always visible: a ring on fields, an outline on everything else. */
 input:focus-visible, textarea:focus-visible, select:focus-visible { box-shadow: var(--focus-ring); }
@@ -263,7 +272,10 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   height: 600px;
   max-height: 100vh;
   overflow: hidden;
-  background: var(--bg0);
+  background:
+    radial-gradient(70% 34% at 100% 0%, var(--glow), transparent),
+    radial-gradient(110% 46% at 20% 0%, var(--sky), transparent),
+    var(--bg0);
 }
 .pw-head {
   display: flex;
@@ -409,9 +421,9 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
  */
 .pw-hero {
   --text: #f4f8f7;
-  --text-dim: #c9dad9;
-  --text-hint: #b4cac9;
-  --amber: #f8cb6c;
+  --text-dim: #e2f0ee;
+  --text-hint: #d3e6e4;
+  --amber: #ffd982;
   --bg1: rgba(255, 255, 255, .08);
   --bg2: rgba(255, 255, 255, .14);
   position: relative;
@@ -424,8 +436,8 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   padding: 20px 18px 18px;
   border-radius: 22px;
   color: var(--text);
-  background: linear-gradient(150deg, #17575a 0%, #0f3a40 48%, #0b262c 100%);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .09), 0 12px 30px -14px rgba(4, 30, 34, .7);
+  background: linear-gradient(150deg, #0f716d 0%, #106267 45%, #0f4c5a 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14), 0 16px 32px -16px rgba(12, 84, 92, .75);
   min-width: 0;
 }
 /* Ember light from the top corner, and the phoenix faint behind it. */
@@ -435,14 +447,14 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   right: -90px;
   width: 300px;
   height: 300px;
-  background: radial-gradient(closest-side, rgba(248, 184, 80, .55), rgba(233, 116, 58, .18) 55%, transparent);
+  background: radial-gradient(closest-side, rgba(255, 190, 84, .45), rgba(240, 122, 60, .16) 55%, transparent);
 }
 .pw-hero::after {
   top: -14px;
   right: -22px;
   width: 128px;
   height: 128px;
-  opacity: .3;
+  opacity: .5;
   background: url("../icon128.png") center / 100% 100% no-repeat;
 }
 .pw-balance { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; max-width: 100%; }
@@ -470,7 +482,7 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   min-width: 0;
   padding: 2px 2px 2px 14px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, .24);
+  background: rgba(3, 38, 44, .34);
 }
 /* The copy button is the reason the pill exists: a full-size round target. */
 .pw-body .pw-address > button.text-xs.text-text-hint {
@@ -527,7 +539,7 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   height: 36px;
   border-radius: 50%;
   flex-shrink: 0;
-  background: linear-gradient(135deg, hsl(var(--token-hue) 62% 48%), hsl(calc(var(--token-hue) + 38) 62% 34%));
+  background: linear-gradient(135deg, hsl(var(--token-hue) 60% 42%), hsl(calc(var(--token-hue) + 38) 62% 32%));
   color: #fff;
   font-size: 14px;
   font-weight: 700;
@@ -543,6 +555,7 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   border-radius: var(--radius-card);
   border: 1px solid var(--border-soft);
   background: var(--bg1);
+  box-shadow: var(--card-shadow);
   min-width: 0;
 }
 .pw-section-title { margin: 0; font-size: 14px; font-weight: 650; color: var(--text); }
@@ -581,6 +594,12 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
 
 .pw-screen-head { display: flex; align-items: center; gap: 6px; margin-left: -6px; }
 .pw-screen-title { margin: 0; font-size: 16px; font-weight: 650; }
+
+/* One choice out of a few, all in view (Settings › Appearance). */
+.pw-segments { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding: 4px; border-radius: var(--radius-control); background: var(--bg2); }
+.pw-segment { min-height: 40px; padding: 4px 6px; border: 0; border-radius: 10px; color: var(--text-dim); font-size: 13px; font-weight: 600; }
+.pw-segment:hover { color: var(--text); }
+.pw-segment[aria-pressed="true"] { background: var(--gold); color: var(--on-gold); }
 
 /* Saved wallets */
 .pw-list { display: flex; flex-direction: column; gap: 8px; }
@@ -640,6 +659,8 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
 }
 .pw-btn-primary:hover:not(:disabled), button.bg-amber-brand:hover:not(:disabled) { filter: brightness(1.06); }
 .pw-btn-primary:not(:disabled) { box-shadow: 0 8px 22px -10px #eda13f; }
+/* Not ready yet: a quiet grey, not the gold gone muddy. */
+.pw-btn-primary:disabled, .pw-body button.bg-amber-brand:disabled { opacity: 1; background: var(--bg2); color: var(--text-hint); }
 /* Full-width buttons are the screen's main choices: one height, one radius. */
 .pw-btn-block { width: 100%; min-height: var(--control-h-large); font-size: 15px; }
 .pw-btn-small { min-height: 40px; padding: 6px 14px; font-size: 13px; border-radius: 10px; flex-shrink: 0; }
@@ -781,8 +802,8 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
 /* Gold light behind the logo, over the whole frame. */
 .pw-app:has(.pw-welcome) {
   background:
-    radial-gradient(85% 46% at 50% 17%, color-mix(in srgb, #f0b548 20%, transparent), transparent),
-    radial-gradient(120% 60% at 50% 0%, var(--welcome-sky), transparent),
+    radial-gradient(70% 34% at 50% 22%, var(--glow), transparent),
+    radial-gradient(130% 64% at 50% 0%, var(--sky), transparent),
     var(--bg0);
 }
 .pw-welcome-hero {

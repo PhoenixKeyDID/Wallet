@@ -70,7 +70,10 @@ import {
   WALLET_PORT,
   type ApiError,
 } from "./rpc/protocol";
+import { startAppearance } from "./appearance";
 import "./popup.css";
+
+startAppearance();
 
 /** `id` is the worker's: unguessable, and only answerable on this window's port. */
 type Incoming = { type: "request"; id: string; origin: string; method: string; params: unknown[] };
