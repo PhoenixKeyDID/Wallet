@@ -26,6 +26,8 @@
  * would be worse, not better. `@noble/hashes` is an audited, dependency-free
  * package already used by this wallet; if you would rather not trust it, any
  * other Argon2id implementation with the same parameters produces the same key.
+ * `@scure/bip39`, from the same author, turns the result back into words; the
+ * entropy is printed first, so any other BIP-39 tool can check it.
  *
  * ## The format
  *
@@ -49,8 +51,9 @@
  */
 import { readFileSync } from "node:fs";
 import { createDecipheriv } from "node:crypto";
-import { createInterface } from "node:readline";
 import { argon2id } from "@noble/hashes/argon2";
+import { entropyToMnemonic } from "@scure/bip39";
+import { wordlist } from "@scure/bip39/wordlists/english";
 
 const TAG_BYTES = 16;
 
@@ -79,20 +82,44 @@ function headerAad(vault) {
   );
 }
 
+/**
+ * The password: typed at a terminal without echo, or piped in.
+ *
+ *     node scripts/decrypt-vault.mjs my-wallet.vault.json < password.txt
+ *
+ * Never an argument or an environment variable: both are readable by other
+ * programs of the same user while this runs, and an argument also stays in the
+ * shell's history.
+ */
 function askPassword() {
+  if (!process.stdin.isTTY) return readFileSync(0, "utf8").replace(/\r?\n$/, "");
   return new Promise((resolve) => {
-    const rl = createInterface({ input: process.stdin, output: process.stderr, terminal: true });
-    // Echo off, so the password does not end up in a screenshot or a scrollback.
-    const onData = (char) => {
-      if (["\n", "\r", ""].includes(String(char))) process.stdin.removeListener("data", onData);
-      else process.stderr.write("[2K[200Dpassword: ");
+    process.stderr.write("password (not shown): ");
+    process.stdin.setRawMode(true);
+    process.stdin.setEncoding("utf8");
+    let typed = "";
+    const done = () => {
+      process.stdin.setRawMode(false);
+      process.stdin.pause();
+      process.stdin.removeListener("data", onData);
+      process.stderr.write("\n");
+    };
+    const onData = (chunk) => {
+      for (const c of chunk) {
+        if (c === "\r" || c === "\n" || c === "\u0004") {
+          done();
+          resolve(typed);
+          return;
+        }
+        if (c === "\u0003") {
+          done();
+          process.exit(130);
+        }
+        if (c === "\u007f" || c === "\b") typed = [...typed].slice(0, -1).join("");
+        else typed += c;
+      }
     };
     process.stdin.on("data", onData);
-    rl.question("password: ", (answer) => {
-      rl.close();
-      process.stderr.write("\n");
-      resolve(answer);
-    });
   });
 }
 
@@ -110,7 +137,14 @@ if (vault.v !== 1) die(`unsupported vault version ${vault.v} (this reader unders
 if (vault.kdf?.alg !== "argon2id") die(`unsupported KDF ${vault.kdf?.alg}`);
 if (vault.cipher?.alg !== "AES-256-GCM") die(`unsupported cipher ${vault.cipher?.alg}`);
 
-const password = process.env.VAULT_PASSWORD ?? (await askPassword());
+// The header is read before anything authenticates it, so a file from someone
+// else could name a cost that never finishes. The wallet applies the same limits.
+for (const [name, low, high] of [["m", 8, 1 << 20], ["t", 1, 64], ["p", 1, 16]]) {
+  const n = vault.kdf[name];
+  if (!Number.isInteger(n) || n < low || n > high) die(`kdf.${name} is ${n}, outside ${low}..${high}`);
+}
+
+const password = await askPassword();
 if (!password) die("no password given");
 
 const key = argon2id(Buffer.from(password.normalize("NFKC"), "utf8"), Buffer.from(vault.kdf.salt, "base64"), {
@@ -136,11 +170,5 @@ try {
 }
 
 console.log(`entropy (${entropy.length} bytes): ${entropy.toString("hex")}`);
-console.error(
-  "\nThis is your wallet. Anyone holding it can spend your funds.\n" +
-    "Convert it back to words with any BIP-39 tool, e.g.:\n" +
-    "  node -e \"import('@scure/bip39').then(async b=>{const w=(await import('@scure/bip39/wordlists/english')).wordlist;" +
-    "console.log(b.entropyToMnemonic(Buffer.from(process.argv[1],'hex'),w))})\" " +
-    entropy.toString("hex") +
-    "\n",
-);
+console.log(`words: ${entropyToMnemonic(new Uint8Array(entropy), wordlist)}`);
+console.error("\nThis is your wallet. Anyone holding it can spend your funds.");

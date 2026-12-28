@@ -194,6 +194,27 @@ describe("summariseTx — what it refuses", () => {
     lovelace,
   ];
 
+  const payTo = (address: string) =>
+    encodeBody([
+      [0, [[Buffer.from(TXID, "hex"), 0]]],
+      [1, [outputTo(address, 3_000_000)]],
+      [2, 170_000],
+    ]);
+
+  // The first half of the address is the person's own key, so it reads as
+  // theirs; the stake and the vote of whatever lands there are someone else's.
+  it("refuses an output that joins this wallet's payment key to a foreign stake key", () => {
+    const mixed = baseAddress(hexOf(MINE).slice(2, 58), "dd".repeat(28), NETWORK);
+    expect(() => summariseTx(payTo(mixed), own.addresses, own.inputs, 0)).toThrow(/someone else's staking part/);
+    // The same key joined to a script stake part (header 0x2).
+    const script = tyUtils.getAddressFromHex(Buffer.from(`20${hexOf(mixed).slice(2)}`, "hex")) as { getBech32(): string };
+    expect(() => summariseTx(payTo(script.getBech32()), own.addresses, own.inputs, 0)).toThrow(
+      /someone else's staking part/,
+    );
+    // An address that is wholly someone else's is an ordinary recipient.
+    expect(summariseTx(payTo(PAYEE), own.addresses, own.inputs, 0).toOthers.map((r) => r.address)).toEqual([PAYEE]);
+  });
+
   it("refuses bytes that are not a transaction", () => {
     expect(() => summariseTx("deadbeef", own.addresses, own.inputs, 0)).toThrow(UndescribableTxError);
   });

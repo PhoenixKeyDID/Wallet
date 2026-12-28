@@ -97,6 +97,10 @@ vi.mock("@/lib/cardano", async (orig) => {
   };
 });
 
+// The restore flow is closed in the shipped wallet (LocalWalletPanel.restoreLock.test.tsx
+// covers that). Opened here, so the flow stays tested until it opens again.
+vi.mock("../phraseRestore", () => ({ PHRASE_RESTORE_OPEN: true }));
+
 import { LocalWalletPanel } from "../LocalWalletPanel";
 import type { ConnectedSites } from "../ConnectedSitesCard";
 import { BalanceView } from "../BalanceView";

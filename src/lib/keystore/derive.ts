@@ -17,6 +17,8 @@
  */
 import "../node-globals";
 import { Buffer } from "buffer";
+import { hmac } from "@noble/hashes/hmac";
+import { sha512 } from "@noble/hashes/sha512";
 import { Bip32PrivateKey, PrivateKey } from "@stricahq/bip32ed25519";
 import { baseAddress, rewardAddress, type PhoenixNetwork } from "../cardano/address";
 
@@ -71,9 +73,29 @@ export type Account = {
   internal: DerivedAddress[];
   /** payment/stake/dRep key hash (hex) → the private key that satisfies it. */
   keyByHash: Map<string, PrivateKey>;
+  /**
+   * True when this account opens at addresses other Cardano wallets do not
+   * derive from the same phrase: it was made before `childKey` existed and one
+   * of its nodes hit the library's short-key case. The money is safe and
+   * spendable here; the phrase alone would not find it elsewhere, so the UI
+   * asks the person to move it to a new wallet.
+   */
+  nonStandardAddresses: boolean;
   /** Best-effort scrub of the private key bytes held here. */
   wipe(): void;
 };
+
+/**
+ * Which child derivation an account is opened with.
+ *
+ * `cip1852` is the standard, and what every wallet saved from now on uses.
+ * `library` is `@stricahq/bip32ed25519`'s own `derive()`, wrong for about one
+ * wallet in 18,700 (see `childKey`). A wallet saved while this module still
+ * used it must keep opening at the addresses it has already shown and been paid
+ * at, so its record — one without `derivation` — is opened with `library`. For
+ * every other wallet the two give the same keys.
+ */
+export type Derivation = "cip1852" | "library";
 
 /**
  * Overwrite the bytes a key object is still holding.
@@ -96,12 +118,75 @@ export async function rootKeyFromEntropy(entropy: Uint8Array): Promise<Bip32Priv
   return Bip32PrivateKey.fromEntropy(Buffer.from(entropy));
 }
 
+const HARDENED = 0x80000000;
+const XPRV_LEN = 96;
+
+/**
+ * One BIP32-Ed25519 (V2) child step: `kl ‖ kr ‖ chain code`, 96 bytes, always.
+ *
+ * `@stricahq/bip32ed25519` 1.1.2 drops the leading zero of `kr` when the sum
+ * comes out shorter than 32 bytes, and its padding is measured in hex digits
+ * instead of bytes, so it never pads. The node is then 95 bytes long, every
+ * later read of its chain code is shifted by one, and everything below it is a
+ * valid key at an address no other wallet derives from that phrase. Over the
+ * seven nodes an account hangs on, that is about one wallet in 18,700.
+ *
+ * The sums are done byte by byte into fixed 32-byte halves, so there is no
+ * length to get wrong and no copy of the key left behind as a big number.
+ */
+export function childKey(parent: Bip32PrivateKey, index: number): Bip32PrivateKey {
+  const x = parent.toBytes();
+  if (x.length !== XPRV_LEN) throw new Error(`extended private key must be ${XPRV_LEN} bytes, got ${x.length}`);
+  const hardened = index >= HARDENED;
+  const body = hardened ? x.subarray(0, 64) : parent.toBip32PublicKey().toBytes().subarray(0, 32);
+  const data = Buffer.alloc(1 + body.length + 4);
+  data.set(body, 1);
+  data.writeUInt32LE(index, 1 + body.length);
+  const chainCode = x.subarray(64, 96);
+  data[0] = hardened ? 0x00 : 0x02;
+  const z = hmac(sha512, chainCode, data);
+  data[0] = hardened ? 0x01 : 0x03;
+  const c = hmac(sha512, chainCode, data);
+
+  const out = Buffer.alloc(XPRV_LEN);
+  // kl' = kl + 8 · z[0..28], little-endian.
+  for (let i = 0, carry = 0; i < 32; i += 1) {
+    carry += x[i]! + (i < 28 ? 8 * z[i]! : 0);
+    out[i] = carry & 0xff;
+    carry >>>= 8;
+  }
+  // kr' = (kr + z[32..64]) mod 2^256, little-endian.
+  for (let i = 0, carry = 0; i < 32; i += 1) {
+    carry += x[32 + i]! + z[32 + i]!;
+    out[32 + i] = carry & 0xff;
+    carry >>>= 8;
+  }
+  out.set(c.subarray(32, 64), 64);
+  data.fill(0);
+  z.fill(0);
+  c.fill(0);
+  return new Bip32PrivateKey(out);
+}
+
+const step = (derivation: Derivation) =>
+  derivation === "library"
+    ? (parent: Bip32PrivateKey, index: number) => parent.derive(index)
+    : childKey;
+
 /** `m/1852'/1815'/account'` — the account extended private key. */
-export function accountKey(root: Bip32PrivateKey, accountIndex: number): Bip32PrivateKey {
-  return root
-    .deriveHardened(PURPOSE)
-    .deriveHardened(COIN_TYPE)
-    .deriveHardened(accountIndex);
+export function accountKey(
+  root: Bip32PrivateKey,
+  accountIndex: number,
+  derivation: Derivation = "cip1852",
+): Bip32PrivateKey {
+  const child = step(derivation);
+  const purpose = child(root, HARDENED + PURPOSE);
+  const coin = child(purpose, HARDENED + COIN_TYPE);
+  const acct = child(coin, HARDENED + accountIndex);
+  // Either of these regenerates every account; neither is needed again.
+  zeroLiveBytes(purpose);
+  zeroLiveBytes(coin);
+  return acct;
 }
 
 function pathOf(accountIndex: number, role: number, index: number): string {
@@ -126,14 +211,31 @@ export function buildAccount(
    * not retain the account private key it would need to extend itself later.
    */
   depth: number = GAP_LIMIT,
+  derivation: Derivation = "cip1852",
 ): Account {
   if (!Number.isInteger(depth) || depth < GAP_LIMIT) {
     throw new Error(`depth must be an integer of at least GAP_LIMIT (${GAP_LIMIT})`);
   }
-  const acct = accountKey(root, accountIndex);
+  const child = step(derivation);
+  const acct = accountKey(root, accountIndex, derivation);
 
-  const stakePrv = acct.derive(ROLE.stake).derive(0).toPrivateKey();
-  const drepPrv = acct.derive(ROLE.drep).derive(0).toPrivateKey();
+  // `toPrivateKey` copies, so the extended leaf is scrubbed as soon as the
+  // signing key is out of it, and each role node once its leaves are.
+  const leaf = (branch: Bip32PrivateKey, index: number): PrivateKey => {
+    const node = child(branch, index);
+    const prv = node.toPrivateKey();
+    zeroLiveBytes(node);
+    return prv;
+  };
+  const single = (role: number): PrivateKey => {
+    const branch = child(acct, role);
+    const prv = leaf(branch, 0);
+    zeroLiveBytes(branch);
+    return prv;
+  };
+
+  const stakePrv = single(ROLE.stake);
+  const drepPrv = single(ROLE.drep);
   const stakeKeyHashHex = stakePrv.toPublicKey().hash().toString("hex");
   const drepKeyHashHex = drepPrv.toPublicKey().hash().toString("hex");
 
@@ -142,10 +244,10 @@ export function buildAccount(
   keyByHash.set(drepKeyHashHex, drepPrv);
 
   const chain = (role: number): DerivedAddress[] => {
-    const branch = acct.derive(role);
+    const branch = child(acct, role);
     const out: DerivedAddress[] = [];
     for (let i = 0; i < depth; i += 1) {
-      const prv = branch.derive(i).toPrivateKey();
+      const prv = leaf(branch, i);
       const keyHashHex = prv.toPublicKey().hash().toString("hex");
       keyByHash.set(keyHashHex, prv);
       out.push({
@@ -156,6 +258,7 @@ export function buildAccount(
         address: baseAddress(keyHashHex, stakeKeyHashHex, network),
       });
     }
+    zeroLiveBytes(branch);
     return out;
   };
 
@@ -169,6 +272,7 @@ export function buildAccount(
     external: chain(ROLE.external),
     internal: chain(ROLE.internal),
     keyByHash,
+    nonStandardAddresses: derivation === "library" && differsFromStandard(root, accountIndex, keyByHash),
     wipe() {
       for (const prv of keyByHash.values()) {
         // `toBytes()` hands back the live buffer, so zeroing it scrubs the key.
@@ -188,12 +292,38 @@ export function buildAccount(
   };
 }
 
+/**
+ * Whether the keys just derived with the library differ from the standard's.
+ * One leaf per role answers for the whole role: a node that differs moves every
+ * key below it.
+ */
+function differsFromStandard(
+  root: Bip32PrivateKey,
+  accountIndex: number,
+  keyByHash: ReadonlyMap<string, PrivateKey>,
+): boolean {
+  const acct = accountKey(root, accountIndex);
+  try {
+    return Object.values(ROLE).some((role) => {
+      const branch = childKey(acct, role);
+      const node = childKey(branch, 0);
+      const known = keyByHash.has(node.toPrivateKey().toPublicKey().hash().toString("hex"));
+      zeroLiveBytes(node);
+      zeroLiveBytes(branch);
+      return !known;
+    });
+  } finally {
+    zeroLiveBytes(acct);
+  }
+}
+
 /** Entropy → fully derived account, the whole path in one call. */
 export async function accountFromEntropy(
   entropy: Uint8Array,
   accountIndex: number,
   network: PhoenixNetwork,
   depth: number = GAP_LIMIT,
+  derivation: Derivation = "cip1852",
 ): Promise<Account> {
   const root = await rootKeyFromEntropy(entropy);
   // The scrub below only happens on the way out through `wipe()`, and `wipe()`
@@ -205,7 +335,7 @@ export async function accountFromEntropy(
   // secret derived from it, and it is worth the same.
   let account;
   try {
-    account = buildAccount(root, accountIndex, network, depth);
+    account = buildAccount(root, accountIndex, network, depth, derivation);
   } catch (e) {
     zeroLiveBytes(root);
     throw e;

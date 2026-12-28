@@ -81,6 +81,15 @@ const MEASURED_PRE_NODE_400 =
   /^TxCmdTxSubmitConnectionError: Network\.Socket\.connect: .* does not exist/;
 
 /**
+ * "These inputs are gone" — which is also what a node answers when THIS
+ * transaction already went through: a provider that forwards the bytes twice
+ * gets the second copy refused for spending what the first one spent. The
+ * refusal is real and still proves nothing about the payment, so it counts as
+ * unknown and the person is asked to look the hash up before sending again.
+ */
+const INPUTS_ALREADY_SPENT = /BadInputsUTxO|inputs are spent|already been included/i;
+
+/**
  * True when this error means the node definitively refused the transaction.
  *
  * A function rather than a bare `instanceof` at each call site: the status
@@ -100,6 +109,7 @@ export function isDefiniteRejection(err: unknown): err is SubmitRejectedError {
   if (!(err instanceof SubmitRejectedError)) return false;
   if (err.status < 400 || err.status >= 500) return false;
   if (err.status !== 400) return true;
+  if (INPUTS_ALREADY_SPENT.test(err.detail)) return false;
   return MEASURED_PRE_NODE_400.test(err.detail) || ledgerNames(err.detail).length > 0;
 }
 

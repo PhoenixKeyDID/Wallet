@@ -86,6 +86,7 @@ type Chrome = {
       get(keys: string | string[] | null): Promise<Record<string, unknown>>;
       set(items: Record<string, unknown>): Promise<void>;
     };
+    local?: { setAccessLevel?(o: { accessLevel: string }): Promise<void> };
   };
   windows: {
     create(o: Record<string, unknown>): Promise<{ id?: number }>;
@@ -98,6 +99,18 @@ type Chrome = {
 };
 
 const chrome = (globalThis as unknown as { chrome: Chrome }).chrome;
+
+/**
+ * Keep the encrypted vaults out of reach of the content script.
+ *
+ * `chrome.storage.local` is readable from content scripts unless told
+ * otherwise, and ours runs inside the renderer of every site. The script never
+ * reads it; a compromised renderer would, and would take the ciphertext away to
+ * guess the password offline. Only this extension's own pages need it.
+ */
+void chrome.storage.local
+  ?.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" })
+  .catch((e: unknown) => console.error("[phoenix] vault storage is still readable from content scripts:", e));
 
 /**
  * Origins the user has said yes to, this browser session. The one store over

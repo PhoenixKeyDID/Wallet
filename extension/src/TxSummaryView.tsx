@@ -71,35 +71,9 @@ export function TxSummaryView({
       <p className="approve-note">
         {t("cip30_fee")}: {formatAda(summary.fee)} ADA
       </p>
-      {/* The price this swap pays, measured against the pool's own reserves.
-          A pool this wallet cannot recognise says "not checked" rather than
-          leaving the line out, which would read as a pass. */}
-      {swapPrice.kind === "checked" && (
-        <>
-          <p className="approve-note" data-testid="swap-price">
-            {t("cip30_swap_price", {
-              price: swapPrice.effective.toFixed(6),
-              asset: assetLabel({ policyId: swapPrice.policyId, assetNameHex: swapPrice.assetNameHex }),
-            })}
-          </p>
-          <p className="approve-note" data-testid="swap-pool-price">
-            {t("cip30_swap_pool_price", {
-              price: swapPrice.pre.toFixed(6),
-              asset: assetLabel({ policyId: swapPrice.policyId, assetNameHex: swapPrice.assetNameHex }),
-            })}
-          </p>
-          {swapPrice.high ? (
-            <p className="approve-error" role="alert" data-testid="swap-impact-high">
-              {t("cip30_swap_high", { bps: swapPrice.impactBps.toFixed(0) })}
-            </p>
-          ) : (
-            <p className="approve-note" data-testid="swap-impact">
-              {t("cip30_swap_impact", { bps: swapPrice.impactBps.toFixed(0) })}
-            </p>
-          )}
-        </>
-      )}
-      {swapPrice.kind === "unchecked" && (
+      {/* A trade with a contract: the wallet cannot vouch for the price, and
+          silence would read as a pass. */}
+      {swapPrice === "unchecked" && (
         <p className="approve-note" data-testid="swap-price-unchecked">
           {t("cip30_swap_unchecked")}
         </p>

@@ -23,6 +23,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useTranslation } from "react-i18next";
 import { toastApiError, toastInfo } from "@/lib/toast";
 import { CopyBtn } from "@/components/CopyBtn";
+import { PHRASE_RESTORE_OPEN } from "./phraseRestore";
 import { SeedPhraseStep } from "./SeedPhraseStep";
 import { TestnetBadge } from "./TestnetBadge";
 import {
@@ -48,6 +49,7 @@ import {
   vaultStore,
   newWalletId,
   isExtensionContext,
+  derivationOf,
   type StoredWallet,
 } from "@/lib/keystore/storage";
 import {
@@ -473,6 +475,8 @@ export function LocalWalletPanel({
             vault: name ? { ...bare, label: name } : bare,
             // The entry being opened starts at account 0; the others keep theirs.
             accountIndex: i === 0 ? 0 : e.accountIndex,
+            // Matched by the address the corrected derivation gives.
+            derivation: "cip1852",
           };
         });
         for (const r of replaced) await store.put(r);
@@ -493,6 +497,7 @@ export function LocalWalletPanel({
           network,
           createdAt: new Date().toISOString(),
           accountIndex: 0,
+          derivation: "cip1852",
         };
         await store.put(w);
       }
@@ -579,7 +584,7 @@ export function LocalWalletPanel({
     const entropy = await openVault(w.vault, password);
     let acct;
     try {
-      acct = await accountFromEntropy(entropy, index, target);
+      acct = await accountFromEntropy(entropy, index, target, undefined, derivationOf(w));
     } finally {
       // `finally`, not a plain next statement: a derivation that throws would
       // otherwise leave the seed — the one secret that regenerates every key
@@ -621,7 +626,11 @@ export function LocalWalletPanel({
     // account 0 and read as "my money is gone" — and remember the network, so
     // a later unlock derives the same wallet on the one it was left on.
     if ((w.accountIndex ?? 0) !== index || (w.network as PhoenixNetwork) !== target) {
-      await store.put({ ...w, accountIndex: index, network: target });
+      // Onto the record as it is now, not the one read before the derivation:
+      // another window may have changed its password in those seconds, and
+      // writing the old copy back would bring the old password back with it.
+      const now = await store.get(w.id);
+      if (now) await store.put({ ...now, accountIndex: index, network: target });
     }
     setStep("open");
     void loadBalance(acct);
@@ -770,7 +779,9 @@ export function LocalWalletPanel({
       const w = await store.get(activeId);
       if (!w) throw new Error("local_wallet_missing");
       const vault = await changeVaultPassword(w.vault, oldPw, newPw);
-      await store.put({ ...w, vault });
+      const now = await store.get(activeId);
+      if (!now) throw new Error("local_wallet_missing");
+      await store.put({ ...now, vault });
       if (session.epoch() !== epoch) return;
       setOldPw("");
       setNewPw("");
@@ -1047,7 +1058,7 @@ export function LocalWalletPanel({
               setStep("restore");
             }}
           >
-            {t("local_forgot_password")}
+            {t(PHRASE_RESTORE_OPEN ? "local_forgot_password" : "local_forgot_password_locked")}
           </button>
   );
 
@@ -1384,15 +1395,19 @@ export function LocalWalletPanel({
         <button className="pw-btn pw-btn-primary pw-btn-block" onClick={startCreate}>
           {t("local_create_cta")}
         </button>
-        <button
-          className="pw-btn pw-btn-block"
-          onClick={() => {
-            resetDraft();
-            setStep("restore");
-          }}
-        >
-          {t("local_restore_cta")}
-        </button>
+        {PHRASE_RESTORE_OPEN ? (
+          <button
+            className="pw-btn pw-btn-block"
+            onClick={() => {
+              resetDraft();
+              setStep("restore");
+            }}
+          >
+            {t("local_restore_cta")}
+          </button>
+        ) : (
+          <RestoreLockedNotice />
+        )}
       </div>
     );
 
@@ -1413,6 +1428,8 @@ export function LocalWalletPanel({
               onBack={() => setPopupView("home")}
             />
           )}
+          {account.nonStandardAddresses && <NonStandardNotice />}
+          {popupView === "receive" && <SnowDropNote />}
           {/* Mounted on every screen, Home included, so the unconfirmed-submit
               notice and the delegation records it keeps outlive a change of
               screen; see `layout` in WalletTabs. */}
@@ -1692,7 +1709,9 @@ export function LocalWalletPanel({
       // rows stack full width (popup.css) — the page's markup is unchanged.
       body = (
         <div className="pw-stack pw-flow">
-          <StepProgress labels={flowLabels} current={flowAt} />
+          {(step !== "restore" || PHRASE_RESTORE_OPEN) && (
+            <StepProgress labels={flowLabels} current={flowAt} />
+          )}
           {step === "words" && (
             <SeedPhraseStep
               phrase={phrase}
@@ -1706,8 +1725,11 @@ export function LocalWalletPanel({
             />
           )}
           {step === "confirm" && confirmCard}
-          {step === "restore" && forgotNote}
-          {step === "restore" && (
+          {step === "restore" && !PHRASE_RESTORE_OPEN && (
+            <RestoreLockedCard onBack={() => setStep("list")} />
+          )}
+          {step === "restore" && PHRASE_RESTORE_OPEN && forgotNote}
+          {step === "restore" && PHRASE_RESTORE_OPEN && (
             <RestoreForm
               value={restoreText}
               concealed={concealed}
@@ -1903,16 +1925,20 @@ export function LocalWalletPanel({
             <button className={primaryCls} onClick={startCreate}>
               {t("local_create_cta")}
             </button>
-            <button
-              className={btnCls}
-              onClick={() => {
-                resetDraft();
-                setStep("restore");
-              }}
-            >
-              {t("local_restore_cta")}
-            </button>
+            {PHRASE_RESTORE_OPEN && (
+              <button
+                className={btnCls}
+                onClick={() => {
+                  resetDraft();
+                  setStep("restore");
+                }}
+              >
+                {t("local_restore_cta")}
+              </button>
+            )}
           </div>
+          {!PHRASE_RESTORE_OPEN && <RestoreLockedNotice />}
+          <SnowDropNote />
         </div>
       )}
 
@@ -1931,8 +1957,11 @@ export function LocalWalletPanel({
 
       {step === "confirm" && confirmCard}
 
-      {step === "restore" && forgotNote}
-      {step === "restore" && (
+      {step === "restore" && !PHRASE_RESTORE_OPEN && (
+        <RestoreLockedCard onBack={() => setStep("list")} />
+      )}
+      {step === "restore" && PHRASE_RESTORE_OPEN && forgotNote}
+      {step === "restore" && PHRASE_RESTORE_OPEN && (
         <RestoreForm
           value={restoreText}
           concealed={concealed}
@@ -1975,6 +2004,7 @@ export function LocalWalletPanel({
 
       {step === "open" && account && (
         <div className="space-y-4">
+          {account.nonStandardAddresses && <NonStandardNotice />}
           <div className="rounded-brand border border-border-soft bg-bg1 p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-medium">{t("local_address")}</h3>
@@ -2003,6 +2033,7 @@ export function LocalWalletPanel({
               <code className="mono break-all text-xs">{primaryAddress(account)}</code>
               <CopyBtn value={primaryAddress(account)} />
             </div>
+            <SnowDropNote />
             <BalanceView
               lovelace={lovelace}
               assets={assets}
@@ -2055,6 +2086,61 @@ function PasswordHints({ first, second }: { first: string; second: string }) {
         </p>
       )}
     </>
+  );
+}
+
+/** Why there is no Restore button, where the button would be. */
+function RestoreLockedNotice() {
+  const { t } = useTranslation("wallet");
+  return (
+    <div
+      role="note"
+      className="rounded-brand-sm border border-border-amber bg-amber-brand/10 p-3 space-y-1 text-left"
+    >
+      <p className="text-xs font-semibold text-amber-brand">{t("local_restore_locked_title")}</p>
+      <p className="text-xs text-text-dim">{t("local_restore_locked_body")}</p>
+    </div>
+  );
+}
+
+/**
+ * What "Forgot password?" answers while restoring is closed: the password
+ * cannot be recovered, and the written phrase still reaches the funds elsewhere.
+ */
+function RestoreLockedCard({ onBack }: { onBack: () => void }) {
+  const { t } = useTranslation("wallet");
+  return (
+    <div className="rounded-brand border border-border-soft bg-bg1 p-5 space-y-3">
+      <p className="text-sm">{t("local_forgot_password_locked_note")}</p>
+      <RestoreLockedNotice />
+      <button className={btnCls} onClick={onBack}>
+        {t("popup_back")}
+      </button>
+    </div>
+  );
+}
+
+/** This wallet's phrase opens other addresses elsewhere: move the funds out. */
+function NonStandardNotice() {
+  const { t } = useTranslation("wallet");
+  return (
+    <div
+      role="alert"
+      className="rounded-brand-sm border border-border-amber bg-amber-brand/10 p-3 space-y-1"
+    >
+      <p className="text-xs font-semibold text-amber-brand">{t("local_nonstandard_title")}</p>
+      <p className="text-xs text-text-dim">{t("local_nonstandard_body")}</p>
+    </div>
+  );
+}
+
+/** How much to send here: enough for Snow Drop, and no more. */
+function SnowDropNote() {
+  const { t } = useTranslation("wallet");
+  return (
+    <p role="note" className="text-xs text-amber-brand">
+      {t("snow_drop_amount_note")}
+    </p>
   );
 }
 

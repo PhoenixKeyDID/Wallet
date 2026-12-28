@@ -74,6 +74,19 @@ describe("wallet session", () => {
     expect(s.get().status).toBe("locked");
   });
 
+  it("a click after the deadline locks, even when the timer never ran", () => {
+    vi.useFakeTimers();
+    const s = new WalletSession(1000);
+    const acct = fakeAccount();
+    s.unlock("w1", acct);
+    // The machine slept: the clock moved, the timer did not fire.
+    vi.setSystemTime(Date.now() + 60_000);
+    expect(s.get().status).toBe("unlocked");
+    s.touch();
+    expect(s.get().status).toBe("locked");
+    expect(acct.wiped).toBe(1);
+  });
+
   it("wipes the previous account when a second wallet is unlocked", () => {
     const s = new WalletSession(NEVER_LOCK_MS);
     const first = fakeAccount();

@@ -11,7 +11,13 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { fetchGovDeposit, fetchLatestEpochParams, fetchProtocolParams } from "../provider";
+import {
+  clampTipToClock,
+  fetchGovDeposit,
+  fetchLatestEpochParams,
+  fetchProtocolParams,
+  fetchTipSlot,
+} from "../provider";
 
 const EPOCHS = 1470;
 const row = (epoch_no: number) => ({
@@ -121,5 +127,59 @@ describe("only fetchLatestEpochParams reads /epoch_params", () => {
     expect(calls).toHaveLength(1);
     const owner = src.lastIndexOf("export async function", calls[0].index);
     expect(src.slice(owner, owner + 60)).toContain("fetchLatestEpochParams");
+  });
+});
+
+const answer = (rows: unknown[]) =>
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      json: async () => rows,
+    })),
+  );
+
+describe("a governance deposit no network charges", () => {
+  // The deposit is taken from the wallet on the indexer's word alone.
+  it.each([
+    ["drep_deposit", "5500000000"],
+    ["gov_action_deposit", "1100000000000"],
+    ["drep_deposit", "-1"],
+    ["drep_deposit", "1.5"],
+    ["drep_deposit", "abc"],
+  ] as const)("%s = %s is refused", async (kind, value) => {
+    answer([{ epoch_no: 1, [kind]: value }]);
+    await expect(fetchGovDeposit(1, kind)).rejects.toThrow(`implausible ${kind}`);
+  });
+
+  it("a missing deposit stays undefined, not zero", async () => {
+    answer([{ epoch_no: 1, drep_deposit: null }]);
+    expect(await fetchGovDeposit(1, "drep_deposit")).toBeUndefined();
+  });
+});
+
+describe("the chain tip against this device's clock", () => {
+  // Mainnet slot 174_000_000 is 2025-12-09T03:58:11Z.
+  const NOW = (174_000_000 + 1_591_566_291) * 1000;
+
+  it("a tip ahead of the clock is brought back to it, on every network", () => {
+    expect(clampTipToClock(999_999_999, 1, NOW)).toBe(174_000_000);
+    expect(clampTipToClock(9_999_999_999, 0, (100 + 1_655_683_200) * 1000)).toBe(100);
+    expect(clampTipToClock(9_999_999_999, 2, (100 + 1_666_656_000) * 1000)).toBe(100);
+  });
+
+  it("a tip at or behind the clock is kept", () => {
+    expect(clampTipToClock(174_000_000, 1, NOW)).toBe(174_000_000);
+    expect(clampTipToClock(173_999_940, 1, NOW)).toBe(173_999_940);
+  });
+
+  it("the slot a transaction's expiry is counted from goes through it", async () => {
+    answer([{ abs_slot: 9_999_999_999 }]);
+    const now = Math.floor(Date.now() / 1000) - 1_591_566_291;
+    const slot = await fetchTipSlot(1);
+    expect(slot).toBeGreaterThanOrEqual(now);
+    expect(slot).toBeLessThan(now + 60);
   });
 });

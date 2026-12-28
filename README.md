@@ -430,10 +430,12 @@ salt and ciphertext.
   number or `0.00`, and every figure says when it was read. Details: spec §5.11.
 - **In progress** — Air-gap QR co-sign — the web side is scaffolded; it turns on when the
   offline mobile signer is available.
-- **In progress** — Local self-custody wallet (no DID required) — create, restore, unlock and
+- **In progress** — Local self-custody wallet (no DID required) — create, unlock and
   auto-lock are implemented and covered by golden vectors against
   `cardano-serialization-lib`, so a phrase made here restores in Lace, Yoroi or
-  Eternl. The popup was exercised in a real browser on 2026-08-29 (see the
+  Eternl. Restoring an existing phrase is built but closed
+  (`src/components/wallet/phraseRestore.ts`) until the community has attacked the
+  wallet in the Firetry campaign and what it found is fixed. The popup was exercised in a real browser on 2026-08-29 (see the
   extension section above). Unaudited. Local signing is wired into Send,
   Staking and Governance: those panels take a `WalletPort`, which either an
   extension (`cip30Port`) or an unlocked local account (`localPort`) can

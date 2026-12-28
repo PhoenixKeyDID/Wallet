@@ -113,6 +113,10 @@ vi.mock("@/lib/cardano", async (orig) => {
   };
 });
 
+// The restore flow is closed in the shipped wallet (LocalWalletPanel.restoreLock.test.tsx
+// covers that). Opened here, so the flow stays tested until it opens again.
+vi.mock("../phraseRestore", () => ({ PHRASE_RESTORE_OPEN: true }));
+
 import { LocalWalletPanel } from "../LocalWalletPanel";
 
 // Two wallets with different seeds and different passwords, so a check that
@@ -487,6 +491,7 @@ describe("forgot password: restoring the phrase of a saved wallet", () => {
       id: "w1",
       label: "Daily",
       createdAt: "2026-12-06T00:00:00.000Z",
+      derivation: "cip1852",
       vault: { pw: RESTORED_PW, entropyHex: DAILY_SEED },
     });
 
@@ -593,6 +598,7 @@ describe("restore over saved entries: every copy, each with its own name, and sa
     await restoreDaily();
     expect(ctx.puts).toHaveLength(1);
     expect(ctx.puts[0]!.id).not.toBe("w9");
+    expect(ctx.puts[0]).toMatchObject({ derivation: "cip1852" });
     expect(ctx.wallets[0]!.vault.pw).toBe(DAILY_PW);
     expect(toasts.filter(([, m]) => m === "local_restore_replaced")).toEqual([]);
   });
@@ -647,5 +653,55 @@ describe("popup: a lock while the new password is being sealed", () => {
     // The form's own line is a <p>; toasts from earlier tests sit on <body> as <div>s.
     expect(screen.queryAllByText(en.vault_bad_password).filter((el) => el.tagName === "P")).toEqual([]);
     expect(ctx.puts).toEqual([]);
+  });
+});
+
+/**
+ * Opening a vault takes seconds on purpose. A record read before it and written
+ * back after it would undo whatever another window saved in between: a new
+ * password there would be replaced by the vault under the old one.
+ */
+describe("a save made by another window while this one is opening a vault", () => {
+  const OTHER_WINDOW = "Renamed elsewhere";
+
+  async function meanwhile(act: () => void, elsewhere: (w: FakeWallet) => FakeWallet) {
+    await openSettings();
+    let release!: () => void;
+    ctx.gate = new Promise<void>((r) => {
+      release = r;
+    });
+    act();
+    // The record has been read and the vault is being opened.
+    await new Promise((r) => setTimeout(r, 0));
+    ctx.wallets = ctx.wallets.map((w) => (w.id === "w1" ? elsewhere(w) : w));
+    release();
+    await waitFor(() => expect(ctx.puts).toHaveLength(1));
+  }
+
+  it("switching network keeps the vault saved there", async () => {
+    await meanwhile(
+      () => {
+        fireEvent.change(screen.getByLabelText(en.popup_network_switch_label), { target: { value: "1" } });
+        fireEvent.change(screen.getByLabelText(en.popup_network_switch_password), { target: { value: DAILY_PW } });
+        fireEvent.click(screen.getByRole("button", { name: en.popup_network_switch_cta }));
+      },
+      (w) => ({ ...w, vault: { ...w.vault, pw: "changed-elsewhere-1" } }),
+    );
+    expect(ctx.puts[0]).toMatchObject({ id: "w1", network: 1, vault: { pw: "changed-elsewhere-1" } });
+  });
+
+  it("changing the password keeps the name saved there", async () => {
+    await meanwhile(
+      () => {
+        const type = (label: string, value: string) =>
+          fireEvent.change(screen.getByLabelText(label), { target: { value } });
+        type(en.local_change_password_current, DAILY_PW);
+        type(en.local_change_password_new, "brand-new-password-7");
+        type(en.local_change_password_again, "brand-new-password-7");
+        fireEvent.click(screen.getByRole("button", { name: en.local_change_password_cta }));
+      },
+      (w) => ({ ...w, label: OTHER_WINDOW }),
+    );
+    expect(ctx.puts[0]).toMatchObject({ id: "w1", label: OTHER_WINDOW, vault: { pw: "brand-new-password-7" } });
   });
 });

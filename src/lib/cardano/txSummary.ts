@@ -903,6 +903,11 @@ export function summariseTx(
   const returnedAssets = new Map<string, bigint>();
   const toOthers: Recipient[] = [];
   const toSelfWithDatum: Recipient[] = [];
+  // The payment key hashes behind this wallet's own base addresses.
+  const ownPaymentHashes = new Set<string>();
+  for (const hex of own) {
+    if (hex.length === 114 && hex.startsWith("0")) ownPaymentHashes.add(hex.slice(2, 58));
+  }
   for (const o of rawOutputs) {
     const { addressHex, lovelace, assets, datum } = readOutput(o);
     const net = addressNetwork(addressHex);
@@ -918,6 +923,19 @@ export function summariseTx(
     // two cannot drift. `readOutput` refuses a reference script outright, so
     // `referenceScript` is false for every output that reaches this line.
     const ownAddress = own.has(addressHex.toLowerCase());
+    // One of this wallet's payment keys joined to a stake part that is not its
+    // own (key 0x0, script 0x2, pointer 0x4). The coins would stay spendable by
+    // this wallet while their stake and vote belong to someone else, and its
+    // balance would not show them. The address starts like the person's own,
+    // so listing it as a recipient would not be noticed: refused.
+    const headerType = parseInt(addressHex.slice(0, 2), 16) >> 4;
+    if (
+      !ownAddress &&
+      (headerType === 0 || headerType === 2 || headerType === 4) &&
+      ownPaymentHashes.has(addressHex.slice(2, 58).toLowerCase())
+    ) {
+      bad("this transaction pays an address that joins your key to someone else's staking part", "sign_foreign_mixed_address");
+    }
     const mine = ownAddress && walletOwnsOutput({ addressHex, datum, referenceScript: false });
     if (mine) {
       returnedLovelace += lovelace;

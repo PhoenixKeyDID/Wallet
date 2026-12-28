@@ -607,6 +607,11 @@ const cspReadable = cspRaw !== null;
 const csp = cspRaw ?? "";
 if (cspReadable && !/(^|;)\s*script-src\s+'self'\s*(;|$)/.test(csp)) {
   fail(`extension_pages CSP must be exactly \`script-src 'self'\`, got: ${csp || "(none)"}`);
+} else if (cspReadable && !/(^|;)\s*default-src\s+'none'\s*(;|$)/.test(csp)) {
+  // `connect-src` governs `fetch` and nothing else. An image, a stylesheet or a
+  // frame pointed at another host carries data out in its URL just as well, and
+  // each has its own directive that allows everything when nothing sets it.
+  fail(`extension_pages CSP must set \`default-src 'none'\`, got: ${csp}`);
 }
 
 /*
