@@ -61,7 +61,9 @@ describe("koios base > a web page", () => {
 describe("koios base > values that are refused before any request", () => {
   it.each([
     // Two slashes: another host. Built here because check:urls bans the literal.
-    [`${"/".repeat(2)}evil.example`, /not a URL/],
+    [`${"/".repeat(2)}evil.example`, /names another host/],
+    // The URL parser reads a backslash as a slash, so this is another host too.
+    [`/${"\\"}evil.example/koios`, /names another host/],
     ["http://koios.example", /only https/],
     ["https://koios.example/", /must not end with/],
     ["https://koios.example/api/v1", /must be the root/],

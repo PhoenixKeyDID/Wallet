@@ -24,7 +24,7 @@ import { types as tyTypes, utils as tyUtils } from "@stricahq/typhonjs";
 
 type ProtocolParams = tyTypes.ProtocolParams;
 import type { PhoenixNetwork } from "./address";
-import { getChainSource, validateChainSource } from "./chainSource";
+import { getChainSource, resolveKoiosRoot } from "./chainSource";
 import { koiosRootFromEnv, koiosRootVariables, readBuildEnv } from "./chainEnv";
 import { addressHexOf, readChainDatum, walletOwnsOutput, walletOwnsRefScriptOutput, type WalletInput } from "./ownUtxo";
 import { SUBMIT_DETAIL_LIMIT, SubmitRejectedError } from "./submitError";
@@ -134,16 +134,7 @@ function koiosBase(network: PhoenixNetwork): string {
     if (onWebPage()) throw new KoiosBaseMissingError(network);
     return publicKoiosBase(network);
   }
-  // Two leading slashes name another host, however local they look.
-  const samePage = root.startsWith("/") && root[1] !== "/";
-  if (samePage && !onWebPage()) {
-    throw new Error(`Koios endpoint "${root}" is a path on a site, and this is not running on one`);
-  }
-  const base = samePage ? new URL(root, location.origin).href : root;
-  if (/\/api\/v\d+\/?$/.test(base)) {
-    throw new Error(`Koios endpoint "${root}" must be the root: "/api/v1" is added by the wallet`);
-  }
-  validateChainSource({ kind: "blockfrost", base });
+  const base = resolveKoiosRoot(root, onWebPage() ? location.origin : null);
   return `${base}/api/v1`;
 }
 

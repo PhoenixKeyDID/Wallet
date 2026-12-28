@@ -106,6 +106,32 @@ export function validateChainSource(src: ChainSource): void {
 }
 
 /**
+ * The absolute Koios root for a configured value, or a throw that says why not.
+ *
+ * One check for the page and for the extension build, so a build cannot accept
+ * a value the wallet then refuses on every read. `site` is the page's origin,
+ * `null` where there is none.
+ */
+export function resolveKoiosRoot(root: string, site: string | null): string {
+  let base = root;
+  if (root.startsWith("/")) {
+    if (site === null) {
+      throw new Error(`Koios endpoint "${root}" is a path on a site, and this is not running on one`);
+    }
+    // Compared after parsing: a second slash, or a backslash the parser reads as
+    // one, looks like a local path and names another host.
+    const u = new URL(root, site);
+    if (u.origin !== site) throw new Error(`Koios endpoint "${root}" names another host, not a path on this site`);
+    base = u.href;
+  }
+  if (/\/api\/v\d+\/?$/.test(base)) {
+    throw new Error(`Koios endpoint "${root}" must be the root: "/api/v1" is added by the wallet`);
+  }
+  validateChainSource({ kind: "blockfrost", base });
+  return base;
+}
+
+/**
  * One source per network, not one for the wallet.
  *
  * An endpoint serves the chain it syncs, and pointing a mainnet balance read at

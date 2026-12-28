@@ -25,6 +25,7 @@ import { resolve, dirname, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { copyFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { chainSourceFromEnv, koiosRootFromEnv } from "../src/lib/cardano/chainEnv";
+import { resolveKoiosRoot } from "../src/lib/cardano/chainSource";
 import { copyManifestIcons } from "./manifestIcons";
 import type { PhoenixNetwork } from "../src/lib/cardano/address";
 
@@ -60,7 +61,8 @@ export function extraChainOrigins(env: Record<string, string | undefined>): stri
     // into a scheme is a host nobody reviewed. Nothing is assembled here. The
     // whole origin is parsed out of one value that already exists, so there is
     // no seam where a different host could be introduced.
-    const bases = [src?.kind === "blockfrost" ? src.base : null, koiosRootFromEnv(network, viteOnly)];
+    const koiosRoot = koiosRootFromEnv(network, viteOnly);
+    const bases = [src?.kind === "blockfrost" ? src.base : null, koiosRoot];
     for (const base of bases) {
       if (!base) continue;
       if (base.startsWith("/")) {
@@ -112,6 +114,9 @@ export function extraChainOrigins(env: Record<string, string | undefined>): stri
       }
       origins.add(u.origin);
     }
+    // The check the wallet runs before each read. Without it here, the package
+    // builds and then refuses its own endpoint.
+    if (koiosRoot) resolveKoiosRoot(koiosRoot, null);
   }
   return [...origins];
 }
