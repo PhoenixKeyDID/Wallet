@@ -4,8 +4,9 @@
  * ## What is stored, and why that is still self-custody
  *
  * "Self-custody" is about *who can use the key*, not about where the bytes
- * sit. The vault never leaves the user's device: no Phoenix server sees it, no
- * sync, no cloud backup, no telemetry. What is stored is the raw 16–32 byte
+ * sit. The vault stays on the user's device: no sync, no telemetry. The one
+ * exception is a copy the owner asks to keep in their Phoenix account, still
+ * locked by the password (`Specs/phoenix-account.md`). What is stored is the raw 16–32 byte
  * BIP-39 entropy, encrypted — not the derived keys — because entropy is the
  * only thing that can regenerate both the words (for a fresh paper backup) and
  * every key, and storing more would mean storing the same secret twice.
@@ -180,6 +181,32 @@ function deriveKey(password: string, kdf: VaultKdf): Uint8Array {
     p: kdf.p,
     dkLen: KEY_BYTES,
   });
+}
+
+/**
+ * Whether `openVault` could open this at all, given the right password. For a
+ * vault that comes from outside: once stored, one that cannot open looks like a
+ * forgotten password.
+ */
+export function vaultIsOpenable(vault: Vault): boolean {
+  const { v, kdf, cipher, ct } = vault;
+  const within = (n: number, low: number, high: number) => Number.isInteger(n) && n >= low && n <= high;
+  try {
+    return (
+      v === VAULT_VERSION &&
+      kdf.alg === "argon2id" &&
+      within(kdf.t, 1, MAX_KDF_TIME) &&
+      within(kdf.m, 8 * kdf.p, MAX_KDF_MEMORY_KIB) &&
+      within(kdf.p, 1, MAX_KDF_PARALLELISM) &&
+      fromBase64(kdf.salt).length >= 16 &&
+      cipher.alg === "AES-256-GCM" &&
+      fromBase64(cipher.iv).length === IV_BYTES &&
+      // BIP-39 entropy, then the 16-byte tag.
+      [16, 20, 24, 28, 32].includes(fromBase64(ct).length - 16)
+    );
+  } catch {
+    return false;
+  }
 }
 
 async function importAesKey(raw: Uint8Array): Promise<CryptoKey> {

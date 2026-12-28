@@ -30,6 +30,25 @@ describe("DID slot", () => {
     expect(await openDidSlot(await sealDidSlot(entropy(), key(), w), key(), w.walletId)).toEqual(entropy());
   });
 
+  it("still opens a slot stored by the first release", async () => {
+    // Made with node:crypto, not with this module. Changing the format must
+    // come with a new `v`, or every slot already on a device stops opening.
+    const slot = {
+      v: 1 as const,
+      did: "did:prism:owner",
+      keyRef: btoa("\x05".repeat(16)),
+      iv: btoa("\x03".repeat(12)),
+      ct: "PqWo4mPsjKmyEYtmh26hNhFkM6KcsnUYZ4NYKyk3tYzVCwBOxSINGyzxRPDOQHKc",
+    };
+    expect(await openDidSlot(slot, key(), "0123456789abcdef")).toEqual(entropy());
+  });
+
+  it.each([{ ct: "%%%" }, { ct: btoa("short") }, { iv: "AA==" }])("says a damaged slot is damaged: %o", async (over) => {
+    const w = where();
+    const slot = { ...(await sealDidSlot(entropy(), key(), w)), ...over };
+    await expect(openDidSlot(slot, key(), w.walletId)).rejects.toMatchObject({ key: "did_slot_damaged" });
+  });
+
   it("refuses another key, wallet, DID or key name", async () => {
     const w = where();
     const slot = await sealDidSlot(entropy(), key(), w);
@@ -93,6 +112,31 @@ describe("account copy", () => {
     expect(() => walletFromBackup(spoil(text))).toThrow(expect.objectContaining({ key: "backup_malformed" }));
   });
 
+  it.each<[string, (r: any) => void]>([
+    ["no vault", (r) => (r.vault = null)],
+    ["an empty ciphertext", (r) => (r.vault.ct = "")],
+    ["a ciphertext that is not base64", (r) => (r.vault.ct = "%%%")],
+    ["a cut ciphertext", (r) => (r.vault.ct = r.vault.ct.slice(0, 40))],
+    ["another vault version", (r) => (r.vault.v = 2)],
+    ["no cost", (r) => delete r.vault.kdf.m],
+    ["an absurd cost", (r) => (r.vault.kdf.m = 2 ** 23)],
+    ["another KDF", (r) => (r.vault.kdf.alg = "pbkdf2")],
+    ["a short salt", (r) => (r.vault.kdf.salt = "AA==")],
+    ["no cipher name", (r) => delete r.vault.cipher.alg],
+    ["a short IV", (r) => (r.vault.cipher.iv = "AA==")],
+    ["a negative account", (r) => (r.accountIndex = -1)],
+    ["half an account", (r) => (r.accountIndex = 0.5)],
+    ["a hardened account", (r) => (r.accountIndex = 2 ** 31)],
+    ["an unknown network", (r) => (r.network = 3)],
+    ["no label", (r) => delete r.label],
+    ["no address", (r) => delete r.firstAddress],
+    ["no date", (r) => delete r.createdAt],
+  ])("refuses a copy with %s", async (_name, spoil) => {
+    const r = JSON.parse(backupRecord(await stored()));
+    spoil(r);
+    expect(() => walletFromBackup(JSON.stringify(r))).toThrow(expect.objectContaining({ key: "backup_malformed" }));
+  });
+
   it("is stale once the password, account or network changed, and absent for another DID", async () => {
     const w = await stored();
     expect(backupState(w, "did:prism:owner")).toBe("none");
@@ -102,5 +146,6 @@ describe("account copy", () => {
     expect(backupState({ ...w, vault: await sealVault(entropy(), PASSWORD) }, "did:prism:owner")).toBe("stale");
     expect(backupState({ ...w, accountIndex: 4 }, "did:prism:owner")).toBe("stale");
     expect(backupState({ ...w, network: 1 }, "did:prism:owner")).toBe("stale");
+    expect(backupState({ ...w, firstAddress: "addr_test1other" }, "did:prism:owner")).toBe("stale");
   });
 });

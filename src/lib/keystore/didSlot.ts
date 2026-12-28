@@ -103,16 +103,26 @@ export async function openDidSlot(
   walletId: string,
 ): Promise<Uint8Array> {
   if (slot.v !== 1) throw new VaultError("did_slot_unsupported");
+  // Told apart from a wrong key: approving again cannot repair a damaged slot.
+  let iv: Uint8Array<ArrayBuffer>;
+  let ct: Uint8Array<ArrayBuffer>;
+  try {
+    iv = new Uint8Array(fromBase64(slot.iv));
+    ct = new Uint8Array(fromBase64(slot.ct));
+  } catch {
+    throw new VaultError("did_slot_damaged");
+  }
+  if (iv.length !== 12 || ct.length < 32) throw new VaultError("did_slot_damaged");
   const key = await slotKey(unlockKey, "decrypt");
   try {
     const plain = await webCrypto().subtle.decrypt(
       {
         name: "AES-GCM",
-        iv: new Uint8Array(fromBase64(slot.iv)),
+        iv,
         additionalData: slotAad(walletId, slot.did, slot.keyRef),
       },
       key,
-      new Uint8Array(fromBase64(slot.ct)),
+      ct,
     );
     return new Uint8Array(plain);
   } catch {

@@ -214,10 +214,8 @@ describe("the copy in the account", () => {
 describe("the copy, when the account misbehaves", () => {
   const copies = (kept: Record<string, string>) =>
     host({ backup: { save: async () => {}, list: async () => Object.keys(kept), load: async (id) => kept[id] } }).account;
-  const copyOf = async (id: string, over: object = {}) => {
-    const { backupRecord } = await import("@/lib/keystore/accountBackup");
-    return backupRecord({ ...wallet(), id, label: id, ...over } as never);
-  };
+  const copyOf = (id: string, over: object = {}) =>
+    JSON.stringify({ kind: "phoenix-wallet-backup", v: 1, ...wallet(), id, label: id, ...over });
   const [A, B, C] = ["a", "b", "c"].map((x) => x.repeat(16));
 
   async function saved() {
@@ -254,7 +252,7 @@ describe("the copy, when the account misbehaves", () => {
   it("fetches the others when one cannot be read, and counts both", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     records.clear();
-    await show(copies({ [A]: await copyOf(A), [B]: "{damaged", [C]: await copyOf(C) }));
+    await show(copies({ [A]: copyOf(A), [B]: "{damaged", [C]: copyOf(C) }));
     fireEvent.click(await button(en.account_restore_cta));
     const n = (text: string, count: number) => text.replace("{{n}}", String(count));
     await screen.findByText(`${n(en.account_restore_done, 2)} ${n(en.account_restore_unread, 1)}`);
@@ -263,7 +261,7 @@ describe("the copy, when the account misbehaves", () => {
 
   it.each([0, 2])("never shows the address a copy claims (account %i)", async (accountIndex) => {
     records.clear();
-    await show(copies({ [A]: await copyOf(A, { firstAddress: "addr_test1swapped", accountIndex }) }));
+    await show(copies({ [A]: copyOf(A, { firstAddress: "addr_test1swapped", accountIndex }) }));
     fireEvent.click(await button(en.account_restore_cta));
     await screen.findByText(en.account_address_unproven);
     expect(document.body.textContent).not.toContain("swapped");
@@ -272,6 +270,28 @@ describe("the copy, when the account misbehaves", () => {
     fireEvent.click(await button(en.local_lock_cta));
     await screen.findByText(ADDRESS);
     expect(screen.queryByText(en.account_address_unproven)).toBeNull();
+    expect(screen.queryByRole("button", { name: en.account_copy_remove })).toBeNull();
+  });
+
+  it("removes a copy that never opened here, and only that", async () => {
+    await show(copies({ [A]: copyOf(A), [B]: copyOf(B) }));
+    fireEvent.click(await button(en.account_restore_cta));
+    await waitFor(() => expect(records.size).toBe(3));
+    const [first] = await screen.findAllByRole("button", { name: en.account_copy_remove });
+    fireEvent.click(first as HTMLElement);
+    fireEvent.click(await button(en.account_copy_keep));
+    expect(records.size).toBe(3);
+
+    fireEvent.click(screen.getAllByRole("button", { name: en.account_copy_remove })[0] as HTMLElement);
+    fireEvent.click(await button(en.account_copy_remove_confirm));
+    await waitFor(() => expect([...records.keys()]).toEqual([ID, B]));
+
+    // Opened in another window after the list was drawn: it stays.
+    fireEvent.click(await button(en.account_copy_remove));
+    records.set(B, { ...records.get(B), addressUnproven: undefined });
+    fireEvent.click(await button(en.account_copy_remove_confirm));
+    await waitFor(() => expect(screen.queryByRole("button", { name: en.account_copy_remove_confirm })).toBeNull());
+    expect([...records.keys()]).toEqual([ID, B]);
   });
 });
 

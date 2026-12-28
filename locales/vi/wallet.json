@@ -641,6 +641,10 @@
   "account_restore_none": "Tài khoản Phoenix không có ví nào mà máy này chưa có.",
   "account_restore_unread": "Số bản sao không đọc được: {{n}}. Chúng vẫn nằm trong tài khoản, hãy thử lại sau.",
   "account_address_unproven": "Địa chỉ sẽ hiện sau khi bạn mở ví",
+  "account_copy_remove": "Gỡ khỏi máy này",
+  "account_copy_remove_note": "Ví này chưa từng mở trên máy này. Gỡ thì chỉ mất ở máy này. Hãy chắc rằng bạn còn mở được ví ở nơi khác, hoặc còn giữ cụm từ khôi phục đã chép.",
+  "account_copy_keep": "Giữ lại",
+  "account_copy_remove_confirm": "Gỡ ví",
   "backup_malformed": "Bản sao trong tài khoản Phoenix bị thiếu hoặc hỏng.",
   "did_unlock_title": "Mở ví bằng DID",
   "did_unlock_intro": "Duyệt trên điện thoại thay cho gõ mật khẩu ở máy này. Mật khẩu vẫn dùng được. Nhập mật khẩu một lần để bật.",
@@ -654,5 +658,6 @@
   "did_unlock_late": "Đã duyệt, nhưng trang này không được mở lại kịp. Hãy thử lại.",
   "did_key_invalid": "App Phoenix gửi về khoá mà ví không dùng được. Hãy mở bằng mật khẩu.",
   "did_key_mismatch": "Lượt duyệt đó không mở được ví này. Hãy mở bằng mật khẩu, rồi tắt và bật lại tính năng này.",
+  "did_slot_damaged": "Dữ liệu mở bằng DID lưu trên máy này đã hỏng. Hãy mở bằng mật khẩu rồi bật lại tính năng này.",
   "did_slot_unsupported": "Tính năng này được bật bằng bản ví mới hơn. Hãy mở bằng mật khẩu."
 }

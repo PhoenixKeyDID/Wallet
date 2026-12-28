@@ -641,6 +641,10 @@
   "account_restore_none": "Your Phoenix account has no wallet that is missing here.",
   "account_restore_unread": "Copies that could not be read: {{n}}. They stay in your account; try again later.",
   "account_address_unproven": "The address appears after you open it",
+  "account_copy_remove": "Remove from this device",
+  "account_copy_remove_note": "This wallet has not been opened here yet. Removing it takes it off this device only. Check that you can still open it elsewhere, or that you have the written recovery phrase.",
+  "account_copy_keep": "Keep it",
+  "account_copy_remove_confirm": "Remove it",
   "backup_malformed": "The copy in your Phoenix account is incomplete or damaged.",
   "did_unlock_title": "Open with your DID",
   "did_unlock_intro": "Approve on your phone instead of typing the password on this device. The password keeps working. Enter it once to turn this on.",
@@ -654,5 +658,6 @@
   "did_unlock_late": "The approval came, but this page was not opened again in time. Try again.",
   "did_key_invalid": "The Phoenix app sent a key this wallet cannot use. Open it with the password.",
   "did_key_mismatch": "That approval does not open this wallet. Open it with the password, then turn this off and on again.",
+  "did_slot_damaged": "What this device stored for opening with your DID is damaged. Open with the password, then turn this on again.",
   "did_slot_unsupported": "This was turned on by a newer version of the wallet. Open it with the password."
 }

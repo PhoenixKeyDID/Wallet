@@ -641,6 +641,10 @@
   "account_restore_none": "您的 Phoenix 账户中没有本设备缺少的钱包。",
   "account_restore_unread": "无法读取的副本：{{n}} 份。它们仍在您的账户中，请稍后重试。",
   "account_address_unproven": "打开后才会显示地址",
+  "account_copy_remove": "从此设备移除",
+  "account_copy_remove_note": "此钱包尚未在这台设备上打开过。移除只影响这台设备。请确认您仍能在别处打开它，或保留着抄写的恢复短语。",
+  "account_copy_keep": "保留",
+  "account_copy_remove_confirm": "移除",
   "backup_malformed": "您 Phoenix 账户中的副本不完整或已损坏。",
   "did_unlock_title": "使用 DID 打开",
   "did_unlock_intro": "在手机上批准，无需在本设备输入密码。密码仍然有效。输入一次密码即可开启。",
@@ -654,5 +658,6 @@
   "did_unlock_late": "已批准，但未及时返回此页面。请重试。",
   "did_key_invalid": "Phoenix 应用发送的密钥无法用于此钱包。请使用密码打开。",
   "did_key_mismatch": "该批准无法打开此钱包。请使用密码打开，然后关闭并重新开启此功能。",
+  "did_slot_damaged": "此设备上保存的 DID 开启数据已损坏。请使用密码打开，然后重新开启此功能。",
   "did_slot_unsupported": "此功能由更新版本的钱包开启。请使用密码打开。"
 }

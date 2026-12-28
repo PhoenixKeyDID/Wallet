@@ -10,7 +10,7 @@
  * The host seals this text again for the account before it stores it, because
  * the address and the label in it would tie a DID to a wallet.
  */
-import { VaultError, vaultFromJson, type Vault } from "./vault";
+import { VaultError, vaultFromJson, vaultIsOpenable, type Vault } from "./vault";
 import type { StoredWallet } from "./storage";
 
 /** What this device remembers about the copy it last saw stored and read back. */
@@ -21,6 +21,7 @@ export type BackupMark = {
   vaultCt: string;
   accountIndex: number;
   network: number;
+  firstAddress: string;
 };
 
 /** What to remember once `w` is known to be in the account of `did`. */
@@ -31,6 +32,7 @@ export function backupMark(w: StoredWallet, did: string): BackupMark {
     vaultCt: w.vault.ct,
     accountIndex: w.accountIndex ?? 0,
     network: w.network,
+    firstAddress: w.firstAddress,
   };
 }
 
@@ -86,7 +88,13 @@ export function walletFromBackup(text: string): StoredWallet {
   ) {
     throw new VaultError("backup_malformed");
   }
-  const vault: Vault = vaultFromJson(JSON.stringify(r.vault ?? null));
+  let vault: Vault;
+  try {
+    vault = vaultFromJson(JSON.stringify(r.vault ?? null));
+  } catch {
+    throw new VaultError("backup_malformed");
+  }
+  if (!vaultIsOpenable(vault)) throw new VaultError("backup_malformed");
   return {
     id,
     label,
@@ -103,13 +111,16 @@ export function walletFromBackup(text: string): StoredWallet {
 
 /**
  * `none`: never copied to this account. `stale`: the password, account or
- * network changed since. Says what this device remembers; whether the account
+ * network changed since, or the address in the copy turned out wrong. Says what this device remembers; whether the account
  * still has the copy is asked of the account.
  */
 export function backupState(w: StoredWallet, did: string): "none" | "stale" | "current" {
   const m = w.backup;
   if (!m || m.did !== did) return "none";
-  return m.vaultCt === w.vault.ct && m.accountIndex === (w.accountIndex ?? 0) && m.network === w.network
+  return m.vaultCt === w.vault.ct &&
+    m.accountIndex === (w.accountIndex ?? 0) &&
+    m.network === w.network &&
+    m.firstAddress === w.firstAddress
     ? "current"
     : "stale";
 }

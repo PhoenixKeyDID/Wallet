@@ -29,9 +29,13 @@ slot.
   copy. Gone, it says so and offers to save again. No answer, it says the copy
   could not be checked.
 - Fetching adds wallets this device lacks. It never replaces one that is here. A
-  copy that cannot be read is skipped and counted; the others still arrive.
+  copy that cannot be read, or whose vault could not open with any password, is
+  skipped and counted; the others still arrive.
+- A fetched wallet that never opened here can be removed without its password,
+  after a second click. Once it has opened, that way is gone.
 - The address in a copy is only a claim. The list hides it until the first
-  opening has derived it from the vault, and then stores the derived one. Until
+  opening has derived it from the vault, and then stores the derived one. If they
+  differ, the copy counts as `stale`. Until
   then, restoring a phrase never replaces that wallet by matching its address.
 
 This is separate from typing a recovery phrase, which stays closed for the reason

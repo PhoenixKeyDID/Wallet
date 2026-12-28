@@ -916,6 +916,26 @@ export function LocalWalletPanel({
     }
   };
 
+  /**
+   * Take a fetched copy off this device. No password: it has never opened here,
+   * and one that never will could not be removed any other way. A wallet that
+   * did open keeps the form that asks for its password and words.
+   */
+  const [droppingCopy, setDroppingCopy] = useState<string | null>(null);
+  const dropCopy = async (id: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if ((await store.get(id))?.addressUnproven) await store.remove(id);
+      setDroppingCopy(null);
+      await refresh();
+    } catch (e) {
+      err(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   /** Close the removal form and forget everything typed into it. */
   const resetRemoval = (id: string | null = null) => {
     removingNow.current = id;
@@ -2161,9 +2181,9 @@ export function LocalWalletPanel({
               {wallets.map((w) => (
                 <li
                   key={w.id}
-                  className="flex items-center justify-between gap-3 rounded-brand-sm border border-border-soft px-3 py-2"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-brand-sm border border-border-soft px-3 py-2"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="text-sm">{w.label}</div>
                     <div className="mono truncate text-xs text-text-hint">
                       {w.addressUnproven ? t("account_address_unproven") : w.firstAddress}
@@ -2179,6 +2199,24 @@ export function LocalWalletPanel({
                   >
                     {t("local_unlock_cta")}
                   </button>
+                  {w.addressUnproven && droppingCopy !== w.id && (
+                    <button className={btnCls} disabled={busy} onClick={() => setDroppingCopy(w.id)}>
+                      {t("account_copy_remove")}
+                    </button>
+                  )}
+                  {w.addressUnproven && droppingCopy === w.id && (
+                    <div className="w-full space-y-2">
+                      <p className="text-xs text-text-dim">{t("account_copy_remove_note")}</p>
+                      <div className="flex flex-wrap gap-2">
+                        <button className={btnCls} disabled={busy} onClick={() => setDroppingCopy(null)}>
+                          {t("account_copy_keep")}
+                        </button>
+                        <button className={btnCls} disabled={busy} onClick={() => void dropCopy(w.id)}>
+                          {t("account_copy_remove_confirm")}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

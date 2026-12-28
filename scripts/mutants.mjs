@@ -4711,10 +4711,24 @@ const MUTANTS = [
     marker: "MUT_RESTORE_BY_CLAIMED_ADDRESS",
   },
   {
+    name: "phoenix-account: a vault that can never open is fetched",
+    file: ACCOUNT_BACKUP,
+    from: "  if (!vaultIsOpenable(vault)) throw new VaultError(\"backup_malformed\");",
+    to: "  /* MUT_BACKUP_DEAD_VAULT */",
+    marker: "MUT_BACKUP_DEAD_VAULT",
+  },
+  {
+    name: "phoenix-account: an opened wallet can be removed without its password",
+    file: PANEL,
+    from: "      if ((await store.get(id))?.addressUnproven) await store.remove(id);",
+    to: "      await store.remove(id); /* MUT_COPY_REMOVE_ANY_WALLET */",
+    marker: "MUT_COPY_REMOVE_ANY_WALLET",
+  },
+  {
     name: "phoenix-account: a copy on another account or network counts as current",
     file: ACCOUNT_BACKUP,
-    from: " && m.accountIndex === (w.accountIndex ?? 0) && m.network === w.network",
-    to: " /* MUT_BACKUP_STALE_PASSWORD_ONLY */",
+    from: "    m.accountIndex === (w.accountIndex ?? 0) &&\n    m.network === w.network &&\n    m.firstAddress === w.firstAddress",
+    to: "    true /* MUT_BACKUP_STALE_PASSWORD_ONLY */",
     marker: "MUT_BACKUP_STALE_PASSWORD_ONLY",
   },
   {
