@@ -295,6 +295,20 @@ describe("opening with the DID", () => {
     await button(en.did_unlock_enable);
   });
 
+  it("shows the host's sentence only when it was written for the owner", async () => {
+    const refusals: unknown[] = [new Error("ERR_RELAY_410"), { ownerMessage: "You declined on your phone." }];
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await show(host({ requestUnlockKey: () => Promise.reject(refusals.shift()) }).account);
+    await openWithPassword();
+    for (const said of [en.phoenix_account_failed, "You declined on your phone."]) {
+      typePassword(PASSWORD);
+      fireEvent.click(await button(en.did_unlock_enable));
+      await screen.findByText(said);
+    }
+    expect(document.body.textContent).not.toContain("ERR_RELAY_410");
+    expect(records.get(ID)?.didSlot).toBeUndefined();
+  });
+
   it("can be turned off", async () => {
     await show(host().account);
     await openWithPassword();

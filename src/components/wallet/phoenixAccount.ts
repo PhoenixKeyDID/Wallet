@@ -6,6 +6,9 @@
  * behind each call is in `Specs/phoenix-account.md`; the wallet cannot check
  * those promises, only what comes back.
  *
+ * To tell the owner why a call failed, reject with `{ ownerMessage }`, already in
+ * their language. Any other rejection shows the wallet's own sentence.
+ *
  * Keep the object stable between renders (`useMemo`): the wallet treats a new
  * object as a new account.
  */

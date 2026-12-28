@@ -71,6 +71,12 @@ The wallet cannot check these.
 - The key is a fixed function of (DID, `keyRef`, origin). Rotating a device key
   must not change it, or every slot stops opening.
 
+**Saying why it failed**
+
+- Reject with `{ ownerMessage }`, in the owner's language, when the owner should
+  read the reason. Anything else goes to the console, and the wallet shows its
+  own sentence.
+
 **Keeping the copy**
 
 - Seal the record for the account before storing it. The address and the label in

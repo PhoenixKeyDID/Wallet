@@ -706,11 +706,14 @@ export function LocalWalletPanel({
   const [phoneWaiting, setPhoneWaiting] = useState(false);
   useEffect(() => () => phoneRequest.current?.abort(), []);
 
-  /** Why it failed, in the wallet's words or the host's own. */
+  /** Why it failed: the wallet's words, or the ones the host wrote for the owner. */
   const sentence = (e: unknown): string => {
-    const key = (e as { key?: string })?.key;
-    if (key) return t(key, { defaultValue: key });
-    return (e instanceof Error && e.message) || t("phoenix_account_failed");
+    const { key, ownerMessage } = (e ?? {}) as { key?: string; ownerMessage?: unknown };
+    if (key) return t(key, { defaultValue: t("phoenix_account_failed") });
+    if (typeof ownerMessage === "string" && ownerMessage) return ownerMessage;
+    // A plain `Error` carries a developer's words, not the owner's.
+    console.error("[wallet] Phoenix account:", e);
+    return t("phoenix_account_failed");
   };
 
   /**
@@ -2232,9 +2235,11 @@ export function LocalWalletPanel({
             (phoneWaiting ? (
               <PhoneApproval shown={phoneShown} onCancel={() => phoneRequest.current?.abort()} />
             ) : (
-              <button className={btnCls} disabled={busy} onClick={() => void unlockWithDid()}>
-                {t("did_unlock_cta")}
-              </button>
+              <div>
+                <button className={btnCls} disabled={busy} onClick={() => void unlockWithDid()}>
+                  {t("did_unlock_cta")}
+                </button>
+              </div>
             ))}
           {forgotLink}
         </div>
