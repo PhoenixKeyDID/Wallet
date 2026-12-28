@@ -107,6 +107,7 @@ const chrome = (globalThis as unknown as { chrome: Chrome }).chrome;
  * otherwise, and ours runs inside the renderer of every site. The script never
  * reads it; a compromised renderer would, and would take the ciphertext away to
  * guess the password offline. Only this extension's own pages need it.
+ * https://developer.chrome.com/docs/extensions/reference/api/storage
  */
 void chrome.storage.local
   ?.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" })

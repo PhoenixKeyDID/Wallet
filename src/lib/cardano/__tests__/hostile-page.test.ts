@@ -110,6 +110,7 @@ const REAL_PARAMS = {
   price_mem: 0.0577,
   max_tx_size: 16384,
   max_val_size: "5000",
+  min_fee_ref_script_cost_per_byte: 15,
 };
 
 function mockKoios(row: Record<string, unknown>): void {
@@ -145,6 +146,16 @@ describe("fetchProtocolParams plausibility bounds", () => {
   ])("refuses an absurd %s instead of building with it", async (field, value) => {
     mockKoios({ ...REAL_PARAMS, [field]: value });
     await expect(fetchProtocolParams(0)).rejects.toThrow(/implausible/);
+  });
+
+  it.each([
+    ["collateral_percent", "collateralPercent"],
+    ["price_step", "priceSteps"],
+    ["price_mem", "priceMem"],
+    ["min_fee_ref_script_cost_per_byte", "minFeeRefScriptCostPerByte"],
+  ])("refuses a missing %s instead of assuming one", async (field, name) => {
+    mockKoios({ ...REAL_PARAMS, [field]: undefined });
+    await expect(fetchProtocolParams(0)).rejects.toThrow(new RegExp(`implausible ${name}: undefined`));
   });
 
   it("refuses a negative value", async () => {

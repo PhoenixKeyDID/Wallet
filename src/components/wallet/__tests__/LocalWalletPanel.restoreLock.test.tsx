@@ -27,6 +27,8 @@ const ctx = vi.hoisted(() => ({
   wallets: [] as Saved[],
   /** What each account was asked to be derived with. */
   derivations: [] as unknown[],
+  /** How many times the idle lock was told someone is there. */
+  touches: 0,
   ADDRESS: "addr_test1qlocktestaddress0000000000000000000000000000000000000000000",
 }));
 
@@ -40,6 +42,16 @@ vi.mock("@/lib/keystore/storage", async (orig) => ({
     remove: async () => {},
   }),
 }));
+vi.mock("@/lib/keystore/session", async (orig) => {
+  const real = (await orig()) as { WalletSession: { prototype: { touch(): void } } };
+  const proto = real.WalletSession.prototype;
+  const touch = proto.touch;
+  proto.touch = function (this: unknown) {
+    ctx.touches += 1;
+    touch.call(this);
+  };
+  return real;
+});
 vi.mock("@/lib/keystore", async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   openVault: async () => new Uint8Array(16),
@@ -133,6 +145,28 @@ describe.each(["page", "popup"] as const)("%s: restoring an existing wallet is c
     expectNoWayIn(container);
     fireEvent.click(screen.getByRole("button", { name: en.popup_back }));
     expect(screen.queryByText(en.local_forgot_password_locked_note)).toBeNull();
+  });
+
+  it.each([
+    ["saved before the derivation was corrected: a 0 balance elsewhere is explained", undefined],
+    ["saved since: nothing extra to say", "cip1852"],
+  ] as const)("Forgot password?, %s", async (_name, derivation) => {
+    ctx.wallets = [{ ...saved, derivation }];
+    await show(layout);
+    if (layout === "page") fireEvent.click(await screen.findByRole("button", { name: en.local_unlock_cta }));
+    fireEvent.click(await screen.findByRole("button", { name: en.local_forgot_password_locked }));
+    expect(screen.getByText(en.local_forgot_password_locked_note)).toBeTruthy();
+    expect(screen.queryAllByText(en.local_forgot_password_older_note)).toHaveLength(derivation ? 0 : 1);
+  });
+
+  it("typing counts as being there: the idle lock starts over", async () => {
+    ctx.wallets = [saved];
+    await show(layout);
+    if (layout === "page") fireEvent.click(await screen.findByRole("button", { name: en.local_unlock_cta }));
+    const box = await screen.findByLabelText(en.local_password);
+    const before = ctx.touches;
+    fireEvent.keyDown(box, { key: "a" });
+    expect(ctx.touches).toBe(before + 1);
   });
 });
 

@@ -31,6 +31,7 @@ const row = (epoch_no: number) => ({
   price_mem: 0.0577,
   max_tx_size: 16384,
   max_val_size: "5000",
+  min_fee_ref_script_cost_per_byte: 15,
   drep_deposit: epoch_no === EPOCHS - 1 ? "500000000" : "1",
   gov_action_deposit: epoch_no === EPOCHS - 1 ? "100000000000" : "2",
 });

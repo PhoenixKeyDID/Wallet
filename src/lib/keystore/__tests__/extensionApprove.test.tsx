@@ -27,6 +27,7 @@ import { verifyCip8 } from "./vendor/lamp-drip-pot/cip8";
 import { formatAda } from "@/lib/cardano/provider";
 import { blake2b224, blake2b256 } from "@/lib/cardano/hash";
 import { dripClaimTxHex, AUTH_NAME } from "./fixtures/dripPotClaim";
+import { SHORT_KEY_ENTROPY_HEX } from "./fixtures/shortKeyNode";
 import { PROVIDER_REFUSED_REASON, SubmitRejectedError } from "@/lib/cardano/submitError";
 import { txIdOf, signForeignTx } from "@/lib/keystore/signForeign";
 import { setMainnetSpending } from "@/lib/cardano/mainnetGate";
@@ -277,6 +278,34 @@ describe("the wallet window opens the account the person last used", () => {
     const { view } = await unlocked();
     expect(view.container.textContent).toContain(acct1Primary);
     expect(view.container.textContent).not.toContain(acct0Primary);
+  });
+});
+
+describe("the wallet window opens a wallet the way it was made", () => {
+  it("an older record keeps its own addresses; a newer one gets the standard ones", async () => {
+    const entropy = () => Uint8Array.from(Buffer.from(SHORT_KEY_ENTROPY_HEX, "hex"));
+    const older = primaryAddress(await accountFromEntropy(entropy(), 0, 0, undefined, "library"));
+    const standard = primaryAddress(await accountFromEntropy(entropy(), 0, 0, undefined, "cip1852"));
+    expect(older).not.toBe(standard);
+    const record: StoredWallet = {
+      id: "short",
+      label: "Short",
+      vault: await sealVault(entropy(), PASSWORD),
+      firstAddress: older,
+      network: 0,
+      createdAt: "2026-11-01T00:00:00Z",
+      accountIndex: 0,
+    };
+    const all = mocks.wallets;
+    try {
+      mocks.wallets = [record];
+      expect((await unlocked()).view.container.textContent).toContain(older);
+      cleanup();
+      mocks.wallets = [{ ...record, firstAddress: standard, derivation: "cip1852" }];
+      expect((await unlocked()).view.container.textContent).toContain(standard);
+    } finally {
+      mocks.wallets = all;
+    }
   });
 });
 

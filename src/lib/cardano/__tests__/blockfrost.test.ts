@@ -204,6 +204,28 @@ describe("blockfrost adapter — the shapes that would be silent wrong numbers",
     await expect(bfProtocolParams(EP)).rejects.toThrow(new RegExp(`implausible ${name}`));
   });
 
+  it.each([
+    ["collateral_percent", "collateralPercent"],
+    ["price_step", "priceSteps"],
+    ["price_mem", "priceMem"],
+    ["min_fee_ref_script_cost_per_byte", "minFeeRefScriptCostPerByte"],
+  ])("refuses a missing %s instead of assuming one", async (field, name) => {
+    const real: Record<string, unknown> = {
+      min_fee_a: 44,
+      min_fee_b: 155381,
+      key_deposit: "2000000",
+      coins_per_utxo_size: "4310",
+      collateral_percent: 150,
+      price_step: 0.0000721,
+      price_mem: 0.0577,
+      min_fee_ref_script_cost_per_byte: 15,
+      max_tx_size: 16384,
+      max_val_size: "5000",
+    };
+    routes({ "/epochs/latest/parameters": { body: { ...real, [field]: null } } });
+    await expect(bfProtocolParams(EP)).rejects.toThrow(new RegExp(`no ${name}`));
+  });
+
   it("refuses parameters that are simply missing", async () => {
     routes({ "/epochs/latest/parameters": { body: { min_fee_a: 44, max_tx_size: 16384, max_val_size: "5000" } } });
     await expect(bfProtocolParams(EP)).rejects.toThrow(/returned no minFeeB/);

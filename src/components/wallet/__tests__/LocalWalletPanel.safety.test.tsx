@@ -34,6 +34,7 @@ type FakeWallet = {
   network: number;
   createdAt: string;
   accountIndex: number;
+  derivation?: "cip1852";
 };
 
 const ctx = vi.hoisted(() => ({
@@ -44,6 +45,8 @@ const ctx = vi.hoisted(() => ({
   puts: [] as FakeWallet[],
   /** Every seed buffer handed out by `openVault`, to check it was wiped. */
   handedOut: [] as Uint8Array[],
+  /** What each account was asked to be derived with. */
+  derivations: [] as unknown[],
   /** When set, `openVault` waits for it: a vault that is still opening. */
   gate: null as null | Promise<void>,
   /** The real phrase encoder, kept from the real module (untyped on purpose). */
@@ -92,13 +95,16 @@ vi.mock("@/lib/keystore", async (orig) => {
       if (newPw.length < 10) throw new VaultError("vault_password_too_short");
       return { ...v, pw: newPw };
     },
-    accountFromEntropy: async (_e: Uint8Array, index: number, network: number) => ({
-      index,
-      network,
-      external: [{ address: ctx.ADDRESS }],
-      internal: [],
-      wipe: () => {},
-    }),
+    accountFromEntropy: async (_e: Uint8Array, index: number, network: number, _depth?: unknown, derivation?: unknown) => {
+      ctx.derivations.push(derivation);
+      return {
+        index,
+        network,
+        external: [{ address: ctx.ADDRESS }],
+        internal: [],
+        wipe: () => {},
+      };
+    },
     primaryAddress: () => ctx.ADDRESS,
     allAddresses: () => [ctx.ADDRESS],
     localPort: () => ({ kind: "local" }),
@@ -144,6 +150,7 @@ afterEach(() => {
   ctx.removed = [];
   ctx.puts = [];
   ctx.handedOut = [];
+  ctx.derivations = [];
   ctx.gate = null;
 });
 
@@ -491,9 +498,13 @@ describe("forgot password: restoring the phrase of a saved wallet", () => {
       id: "w1",
       label: "Daily",
       createdAt: "2026-12-06T00:00:00.000Z",
-      derivation: "cip1852",
       vault: { pw: RESTORED_PW, entropyHex: DAILY_SEED },
     });
+    // Saved before the derivation was corrected: it stays marked that way, and
+    // opens that way, or its other accounts would reopen at other addresses.
+    expect(ctx.wallets[0]!.derivation).toBeUndefined();
+    expect(ctx.derivations.at(-1)).toBe("library");
+    expect(ctx.handedOut.every((b) => b.every((x) => x === 0))).toBe(true);
 
     // The forgotten password no longer opens it; the new one does.
     fireEvent.click(screen.getByRole("button", { name: en.local_lock_cta }));
@@ -575,6 +586,13 @@ describe("restore over saved entries: every copy, each with its own name, and sa
     const byId = (id: string) => ctx.wallets.find((w) => w.id === id)! as FakeWallet & { vault: { label?: string } };
     expect(byId("w1")).toMatchObject({ label: "Daily", vault: { label: "Daily" } });
     expect(byId("w1b")).toMatchObject({ label: "Daily copy", vault: { label: "Daily copy" } });
+  });
+
+  it("an entry saved since the correction keeps saying so", async () => {
+    ctx.wallets = [{ ...wallet("w1", "Daily", DAILY_PW, DAILY_SEED), derivation: "cip1852" }];
+    await restoreDaily();
+    expect(ctx.wallets[0]).toMatchObject({ derivation: "cip1852", vault: { pw: RESTORED_PW } });
+    expect(ctx.derivations).not.toContain("library");
   });
 
   it("a typed name goes into the vault as well as the list", async () => {

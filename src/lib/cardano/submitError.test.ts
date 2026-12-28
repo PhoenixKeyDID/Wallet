@@ -98,6 +98,8 @@ describe("submit > isDefiniteRejection says no to everything else", () => {
     "ApplyTxError: All inputs are spent. Transaction has probably already been included",
   ])("a 400 saying the inputs are already spent is not a rejection: %s", (body) => {
     expect(isDefiniteRejection(new SubmitRejectedError(400, body, "Koios /submittx"))).toBe(false);
+    // A proxy that repeats the node's words under another 4xx proves no more.
+    expect(isDefiniteRejection(new SubmitRejectedError(422, body, "Koios /submittx"))).toBe(false);
   });
 
   it("a bare Error is not a rejection, however its message reads", () => {

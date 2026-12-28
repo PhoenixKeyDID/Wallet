@@ -108,8 +108,9 @@ const INPUTS_ALREADY_SPENT = /BadInputsUTxO|inputs are spent|already been includ
 export function isDefiniteRejection(err: unknown): err is SubmitRejectedError {
   if (!(err instanceof SubmitRejectedError)) return false;
   if (err.status < 400 || err.status >= 500) return false;
-  if (err.status !== 400) return true;
+  // Before the status is looked at: a proxy may give the node's words any 4xx.
   if (INPUTS_ALREADY_SPENT.test(err.detail)) return false;
+  if (err.status !== 400) return true;
   return MEASURED_PRE_NODE_400.test(err.detail) || ledgerNames(err.detail).length > 0;
 }
 

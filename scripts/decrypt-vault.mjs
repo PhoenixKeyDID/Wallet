@@ -105,7 +105,8 @@ function askPassword() {
       process.stderr.write("\n");
     };
     const onData = (chunk) => {
-      for (const c of chunk) {
+      // An arrow or function key arrives as an escape sequence, not as typing.
+      for (const c of chunk.replace(/\u001b(\[[0-9;]*[A-Za-z~]|O[A-Za-z])?/g, "")) {
         if (c === "\r" || c === "\n" || c === "\u0004") {
           done();
           resolve(typed);

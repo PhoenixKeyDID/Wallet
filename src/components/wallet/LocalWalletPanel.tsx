@@ -480,12 +480,24 @@ export function LocalWalletPanel({
             vault: name ? { ...bare, label: name } : bare,
             // The entry being opened starts at account 0; the others keep theirs.
             accountIndex: i === 0 ? 0 : e.accountIndex,
-            // Matched by the address the corrected derivation gives.
-            derivation: "cip1852",
+            // `derivation` stays the entry's own: its first address matching says
+            // nothing about its other accounts, which may hold funds at the
+            // addresses the older derivation gave them.
           };
         });
         for (const r of replaced) await store.put(r);
         w = replaced[0]!;
+        if (derivationOf(w) !== "cip1852") {
+          // `acct` was built the corrected way; this entry opens its own way.
+          const again = await openVault(w.vault, pw);
+          try {
+            const own = await accountFromEntropy(again, 0, network, undefined, derivationOf(w));
+            acct.wipe();
+            acct = own;
+          } finally {
+            again.fill(0);
+          }
+        }
         // Said every time an entry is replaced, not only on the "Forgot
         // password?" path: a plain Restore of a phrase already in the list
         // moves that entry to the new password too — something the person
@@ -1045,6 +1057,9 @@ export function LocalWalletPanel({
           <p className="text-xs text-text-hint">{t("local_kdf_note")}</p>
         </div>
   );
+
+  const forgotFor = wallets.find((w) => w.id === activeId) ?? wallets[0];
+  const forgotOlderRecord = !!forgotFor && derivationOf(forgotFor) === "library";
 
   /**
    * "Forgot password?" on the unlock screen. A password cannot be recovered —
@@ -1733,7 +1748,7 @@ export function LocalWalletPanel({
           )}
           {step === "confirm" && confirmCard}
           {step === "restore" && !PHRASE_RESTORE_OPEN && (
-            <RestoreLockedCard onBack={() => setStep("list")} />
+            <RestoreLockedCard olderRecord={forgotOlderRecord} onBack={() => setStep("list")} />
           )}
           {step === "restore" && PHRASE_RESTORE_OPEN && forgotNote}
           {step === "restore" && PHRASE_RESTORE_OPEN && (
@@ -1846,7 +1861,7 @@ export function LocalWalletPanel({
     }
 
     return (
-      <div className="pw-app" onPointerDown={() => session.touch()}>
+      <div className="pw-app" onPointerDown={() => session.touch()} onKeyDownCapture={() => session.touch()}>
         <PopupHeader
           network={headerNetwork}
           title={account && openWallet ? openWallet.label : t("popup_title")}
@@ -1863,7 +1878,7 @@ export function LocalWalletPanel({
   // ── render ────────────────────────────────────────────────────────────────
 
   return (
-    <div className="space-y-4" onPointerDown={() => session.touch()}>
+    <div className="space-y-4" onPointerDown={() => session.touch()} onKeyDownCapture={() => session.touch()}>
       {/* The risk statement sits above every entry point, not below it. The web
           page and the extension get different sentences: the long one explains
           what the extension would have added, which is false (and half a
@@ -1965,7 +1980,7 @@ export function LocalWalletPanel({
       {step === "confirm" && confirmCard}
 
       {step === "restore" && !PHRASE_RESTORE_OPEN && (
-        <RestoreLockedCard onBack={() => setStep("list")} />
+        <RestoreLockedCard olderRecord={forgotOlderRecord} onBack={() => setStep("list")} />
       )}
       {step === "restore" && PHRASE_RESTORE_OPEN && forgotNote}
       {step === "restore" && PHRASE_RESTORE_OPEN && (
@@ -2114,12 +2129,21 @@ function RestoreLockedNotice() {
 /**
  * What "Forgot password?" answers while restoring is closed: the password
  * cannot be recovered, and the written phrase still reaches the funds elsewhere.
+ *
+ * `olderRecord`: saved before the derivation was corrected. About one of those in
+ * 18,700 shows nothing in another wallet, and which one cannot be told without
+ * the password, so all of them are told what an empty balance there means.
  */
-function RestoreLockedCard({ onBack }: { onBack: () => void }) {
+function RestoreLockedCard({ olderRecord, onBack }: { olderRecord: boolean; onBack: () => void }) {
   const { t } = useTranslation("wallet");
   return (
     <div className="rounded-brand border border-border-soft bg-bg1 p-5 space-y-3">
       <p className="text-sm">{t("local_forgot_password_locked_note")}</p>
+      {olderRecord && (
+        <p role="note" className="text-sm text-amber-brand">
+          {t("local_forgot_password_older_note")}
+        </p>
+      )}
       <RestoreLockedNotice />
       <button className={btnCls} onClick={onBack}>
         {t("popup_back")}

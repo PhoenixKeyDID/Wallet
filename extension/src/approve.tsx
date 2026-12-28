@@ -348,7 +348,7 @@ export function Approve() {
    * the new screen puts its button where the last one was: the second click of a
    * double click would sign something nobody read. Browsers hold their own
    * permission buttons back for the same reason. The clock starts again when the
-   * screen changes and when the button becomes usable.
+   * screen changes, which includes the moment its description arrives.
    */
   const offered =
     phase.at === "connect"

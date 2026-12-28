@@ -199,12 +199,12 @@ export async function bfProtocolParams(ep: BlockfrostEndpoint): Promise<Protocol
     minFeeB: checked("minFeeB", p.min_fee_b),
     stakeKeyDeposit: checked("stakeKeyDeposit", p.key_deposit),
     utxoCostPerByte: checked("utxoCostPerByte", p.coins_per_utxo_size),
-    collateralPercent: checked("collateralPercent", p.collateral_percent ?? 150),
-    priceSteps: checked("priceSteps", p.price_step ?? 0),
-    priceMem: checked("priceMem", p.price_mem ?? 0),
+    collateralPercent: checked("collateralPercent", p.collateral_percent),
+    priceSteps: checked("priceSteps", p.price_step),
+    priceMem: checked("priceMem", p.price_mem),
     maxTxSize: p.max_tx_size,
     maxValueSize: Number(p.max_val_size),
-    minFeeRefScriptCostPerByte: checked("minFeeRefScriptCostPerByte", p.min_fee_ref_script_cost_per_byte ?? 15),
+    minFeeRefScriptCostPerByte: checked("minFeeRefScriptCostPerByte", p.min_fee_ref_script_cost_per_byte),
   };
 }
 
