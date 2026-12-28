@@ -157,10 +157,14 @@ async function bf<T>(
  * second source unchecked when someone adds a third.
  */
 const PARAM_CEILING = {
-  minFeeA: 100_000,
-  minFeeB: 100_000_000,
-  stakeKeyDeposit: 1_000_000_000,
-  utxoCostPerByte: 10_000_000,
+  minFeeA: 440,
+  minFeeB: 1_600_000,
+  stakeKeyDeposit: 20_000_000,
+  utxoCostPerByte: 43_100,
+  collateralPercent: 1_500,
+  priceSteps: 0.001,
+  priceMem: 0.6,
+  minFeeRefScriptCostPerByte: 150,
 } as const;
 
 function checked(name: keyof typeof PARAM_CEILING, raw: string | number | undefined): BigNumber {
@@ -195,12 +199,12 @@ export async function bfProtocolParams(ep: BlockfrostEndpoint): Promise<Protocol
     minFeeB: checked("minFeeB", p.min_fee_b),
     stakeKeyDeposit: checked("stakeKeyDeposit", p.key_deposit),
     utxoCostPerByte: checked("utxoCostPerByte", p.coins_per_utxo_size),
-    collateralPercent: new BigNumber(p.collateral_percent ?? 150),
-    priceSteps: new BigNumber(p.price_step ?? 0),
-    priceMem: new BigNumber(p.price_mem ?? 0),
+    collateralPercent: checked("collateralPercent", p.collateral_percent),
+    priceSteps: checked("priceSteps", p.price_step),
+    priceMem: checked("priceMem", p.price_mem),
     maxTxSize: p.max_tx_size,
     maxValueSize: Number(p.max_val_size),
-    minFeeRefScriptCostPerByte: new BigNumber(p.min_fee_ref_script_cost_per_byte ?? 15),
+    minFeeRefScriptCostPerByte: checked("minFeeRefScriptCostPerByte", p.min_fee_ref_script_cost_per_byte),
   };
 }
 

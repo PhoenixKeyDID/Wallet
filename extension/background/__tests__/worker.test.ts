@@ -11,7 +11,7 @@
  * while a wallet window is attached for that site. So a refused `hello` reads
  * `false`, an accepted one `true`.
  */
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { CHANNEL, WALLET_PORT } from "../../src/rpc/protocol";
 import enWallet from "../../../locales/en/wallet.json";
 
@@ -28,6 +28,8 @@ const SITES = {
 
 /** What `chrome.windows.create` answers; a test may swap it. */
 let createWindow: () => Promise<{ id?: number } | undefined> = async () => ({ id: 1 });
+
+const setAccessLevel = vi.fn(async () => {});
 
 type Listener = (m: unknown) => void;
 let onConnect: (p: unknown) => void;
@@ -47,6 +49,7 @@ beforeAll(async () => {
         get: async (key: string) => ({ [key]: granted }),
         set: async () => {},
       },
+      local: { setAccessLevel },
     },
     windows: {
       create: () => createWindow(),
@@ -81,6 +84,12 @@ function isEnabled(origin: string): Promise<unknown> {
     expect(kept).toBe(true);
   });
 }
+
+describe("the stored vaults", () => {
+  it("are closed to content scripts as soon as the worker starts", () => {
+    expect(setAccessLevel).toHaveBeenCalledWith({ accessLevel: "TRUSTED_CONTEXTS" });
+  });
+});
 
 describe("only the approval window's port may attach for a site", () => {
   it("refuses a port opened by another extension page (the toolbar popup)", async () => {

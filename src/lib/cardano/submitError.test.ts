@@ -20,7 +20,7 @@ import {
  * the wrong one was never asserted absent, and the two ends were never joined.
  *
  * What a regression there costs, concretely: a local wallet submits on preprod,
- * the node refuses it outright (`BadInputsUTxO`, expired TTL, fee too low), the
+ * the node refuses it outright (expired TTL, fee too low), the
  * 4xx arrives as an untyped `Error`, `isDefiniteRejection` says no, and the
  * wallet locks every money screen and tells the reader to look up a transaction
  * id that exists nowhere. That is the exact defect this type was added to
@@ -49,14 +49,14 @@ const DOORS: Array<[string, () => Promise<string>]> = [
 describe("submit > a rejection arrives as SubmitRejectedError, from either door", () => {
   for (const [door, call] of DOORS) {
     it(`${door}: a 400 is typed, carries the status, and counts as definite`, async () => {
-      stub(400, "BadInputsUTxO (TxIn (TxId ...))");
+      stub(400, "FeeTooSmallUTxO (Mismatch ...)");
       const err = await call().catch((e: unknown) => e);
       expect(err, door).toBeInstanceOf(SubmitRejectedError);
       expect((err as SubmitRejectedError).status, door).toBe(400);
       expect(isDefiniteRejection(err), door).toBe(true);
       // The node's own words survive to the screen. "Something went wrong"
-      // cannot tell anyone which input was bad.
-      expect((err as Error).message, door).toContain("BadInputsUTxO");
+      // cannot tell anyone what to change.
+      expect((err as Error).message, door).toContain("FeeTooSmallUTxO");
     });
 
     it(`${door}: a 503 is typed too, and does NOT count as definite`, async () => {
@@ -90,6 +90,18 @@ describe("submit > a rejection arrives as SubmitRejectedError, from either door"
 });
 
 describe("submit > isDefiniteRejection says no to everything else", () => {
+  // A provider that forwards the same bytes twice gets the second copy refused
+  // because the first one spent the inputs. Read as "the node said no", that is
+  // a payment that went through being offered for a second try.
+  it.each([
+    "ConwayMempoolFailure (BadInputsUTxO (TxIn (TxId ...)))",
+    "ApplyTxError: All inputs are spent. Transaction has probably already been included",
+  ])("a 400 saying the inputs are already spent is not a rejection: %s", (body) => {
+    expect(isDefiniteRejection(new SubmitRejectedError(400, body, "Koios /submittx"))).toBe(false);
+    // A proxy that repeats the node's words under another 4xx proves no more.
+    expect(isDefiniteRejection(new SubmitRejectedError(422, body, "Koios /submittx"))).toBe(false);
+  });
+
   it("a bare Error is not a rejection, however its message reads", () => {
     // The shape a regression would produce. Asserted explicitly so that the
     // predicate cannot be "loosened" into reading messages.
@@ -133,11 +145,11 @@ describe("submit > isDefiniteRejection says no to everything else", () => {
 describe("submit > the reason a site receives for a rejection", () => {
   it("a 400 carries the node's reason, without the label that names the provider", async () => {
     for (const [door, call] of DOORS) {
-      stub(400, "BadInputsUTxO (spent)");
+      stub(400, "FeeTooSmallUTxO (fee)");
       const err = await call().catch((e: unknown) => e);
       expect(isDefiniteRejection(err), door).toBe(true);
       const reason = rejectionReasonForSite(err as SubmitRejectedError);
-      expect(reason, door).toBe("HTTP 400: BadInputsUTxO");
+      expect(reason, door).toBe("HTTP 400: FeeTooSmallUTxO");
       expect(reason, door).not.toMatch(/koios|chain endpoint|submittx|tx\/submit/i);
     }
   });

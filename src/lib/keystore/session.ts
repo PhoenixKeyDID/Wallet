@@ -173,6 +173,13 @@ export class WalletSession {
   /** Restart the idle countdown — call on any deliberate user action. */
   touch(): void {
     if (this.state.status !== "unlocked") return;
+    // A timer that did not get to run — the machine slept, the browser held it
+    // back — must not turn the first click after the deadline into five more
+    // minutes for whoever clicked. The deadline is what was promised.
+    if (this.state.expiresAt > 0 && nowMs() >= this.state.expiresAt) {
+      this.lock();
+      return;
+    }
     if (this.timer) clearTimeout(this.timer);
     this.state = { ...this.state, expiresAt: nowMs() + this.timeoutMs };
     if (this.timeoutMs < NEVER_LOCK_MS) {

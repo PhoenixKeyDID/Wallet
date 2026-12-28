@@ -22,7 +22,7 @@
  * `visibilitychange` — an approval flow there would lock the wallet at the exact
  * moment the user glanced at the site they were being asked about.
  */
-import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { StrictMode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider, useTranslation } from "react-i18next";
 import { i18n } from "./i18n";
@@ -35,7 +35,7 @@ import {
   primaryAddress,
   type Account,
 } from "../../src/lib/keystore";
-import { vaultStore, type StoredWallet } from "../../src/lib/keystore/storage";
+import { derivationOf, vaultStore, type StoredWallet } from "../../src/lib/keystore/storage";
 import { DEFAULT_LOCK_TIMEOUT_MS } from "../../src/lib/keystore/session";
 import { summariseTx, UndescribableTxError, unconfirmedForeignActions, type TxSummary } from "../../src/lib/cardano/txSummary";
 import { signForeignTx, txIdOf, walletViewFrom, type WalletView } from "../../src/lib/keystore/signForeign";
@@ -70,6 +70,7 @@ import {
   WALLET_PORT,
   type ApiError,
 } from "./rpc/protocol";
+import { DECISION_SETTLE_MS, RECONNECT_MIN_MS } from "./timing";
 import { startAppearance } from "./appearance";
 import "./popup.css";
 
@@ -174,8 +175,18 @@ export async function serveRead(
 type Port = {
   postMessage(m: unknown): void;
   onMessage: { addListener(cb: (m: unknown) => void): void };
+  onDisconnect: { addListener(cb: () => void): void };
   disconnect(): void;
 };
+/** Post to the worker; false when the port is already gone. */
+function postTo(port: Port, m: unknown): boolean {
+  try {
+    port.postMessage(m);
+    return true;
+  } catch {
+    return false;
+  }
+}
 const chromeRuntime = (
   globalThis as unknown as { chrome?: { runtime?: { connect(o: { name: string }): Port } } }
 ).chrome?.runtime;
@@ -308,6 +319,11 @@ export function Approve() {
    * A window that showed "sent" would otherwise keep reading as if it had.
    */
   const [answerDropped, setAnswerDropped] = useState(false);
+  /** The worker's end of the port went away; it is reopened, see the connect effect. */
+  const [portLost, setPortLost] = useState(false);
+  /** Bumped to open a new port for the same unlocked account. */
+  const [connection, setConnection] = useState(0);
+  const lastConnectRef = useRef(0);
   /**
    * True once a site's `signTx`/`submitTx` was refused because mainnet
    * spending is off (`mainnetGate.ts`). The site got its error at once; this
@@ -325,6 +341,26 @@ export function Approve() {
    * value an attacker needs.
    */
   const decidingRef = useRef(false);
+  /**
+   * Whether the approve button on screen has been there long enough to be meant.
+   *
+   * A site can ask for a signature the instant its connection is allowed, and
+   * the new screen puts its button where the last one was: the second click of a
+   * double click would sign something nobody read. Browsers hold their own
+   * permission buttons back for the same reason. The clock starts again when the
+   * screen changes, which includes the moment its description arrives.
+   */
+  const offered =
+    phase.at === "connect"
+      ? phase.req
+      : phase.at === "decide" && (phase.summary ?? phase.dataSign)
+        ? (phase.summary ?? phase.dataSign)
+        : null;
+  const offeredAtRef = useRef(0);
+  useLayoutEffect(() => {
+    offeredAtRef.current = performance.now();
+  }, [offered]);
+  const settled = () => performance.now() - offeredAtRef.current >= DECISION_SETTLE_MS;
   /**
    * The account the port listener answers with, read at the moment a request
    * arrives. The listener lives as long as its port; reading `account` from its
@@ -394,11 +430,13 @@ export function Approve() {
         decidingRef.current &&
         (onScreen.at === "decide" || onScreen.at === "connect")
       ) {
-        portRef.current?.postMessage({
-          type: "result",
-          id: onScreen.req.id,
-          result: { ok: false, error: refused(tRef.current("cip30_window_locked")) },
-        });
+        if (portRef.current) {
+          postTo(portRef.current, {
+            type: "result",
+            id: onScreen.req.id,
+            result: { ok: false, error: refused(tRef.current("cip30_window_locked")) },
+          });
+        }
         setLockCancelled(onScreen.req.origin);
         decidingRef.current = false;
       }
@@ -450,15 +488,45 @@ export function Approve() {
     return () => window.removeEventListener("beforeunload", hold);
   }, [busy]);
 
+  // A mainnet refusal belongs to the account that received it. Locking, or
+  // unlocking another wallet, must not carry its sentence onto this one.
+  useEffect(() => setMainnetRefused(false), [account]);
+
+  // A port the worker dropped is reopened once nothing is being sent: the
+  // answer of a send still out is settled first, on the screen that shows it.
+  useEffect(() => {
+    if (!portLost || busy) return;
+    const wait = Math.max(0, lastConnectRef.current + RECONNECT_MIN_MS - Date.now());
+    const timer = setTimeout(() => {
+      setPortLost(false);
+      setConnection((n) => n + 1);
+    }, wait);
+    return () => clearTimeout(timer);
+  }, [portLost, busy]);
+
   // Connect to the background once unlocked, and answer what it forwards. One
   // port per unlocked account: locking, or unlocking another wallet, closes it,
   // and the background answers whatever this window still owed as refused.
+  //
+  // The browser stops an idle worker after about 30 seconds and the port goes
+  // with it. Left there, this window would keep an unlocked wallet nobody can
+  // reach, and the site's next request would open a second window asking for
+  // the password again. So the drop is heard, and the window connects anew.
   useEffect(() => {
     if (!account || !chromeRuntime) return;
-    // A mainnet refusal belongs to the account that received it. Locking, or
-    // unlocking another wallet, must not carry its sentence onto this one.
-    setMainnetRefused(false);
+    lastConnectRef.current = Date.now();
     const p = chromeRuntime.connect({ name: WALLET_PORT });
+    // Fires only when the other end goes; `disconnect()` below does not.
+    p.onDisconnect.addListener(() => {
+      // A request on screen lost the worker that was waiting for it, so its
+      // answer would reach no one: say so instead of letting it be approved.
+      if (decidingRef.current && !busyRef.current) {
+        decidingRef.current = false;
+        setPhase({ at: "idle" });
+        setAnswerDropped(true);
+      }
+      setPortLost(true);
+    });
     p.onMessage.addListener((raw) => {
       const m = raw as { type?: string; id?: unknown };
       // The worker re-checks the grant after this window answers. A site
@@ -581,9 +649,7 @@ export function Approve() {
         setPhase({ at: "connect", req });
         return;
       }
-      void serveRef.current(acct, req).then((result) =>
-        p.postMessage({ type: "result", id: req.id, result }),
-      );
+      void serveRef.current(acct, req).then((result) => postTo(p, { type: "result", id: req.id, result }));
     });
     p.postMessage({ type: "hello", origin });
     setPort(p);
@@ -594,7 +660,7 @@ export function Approve() {
     };
     // `serve` and `t` are read through refs: a language switch must not close
     // the port, because closing it refuses whatever is on screen.
-  }, [account, origin]);
+  }, [account, origin, connection]);
 
   // Describe a signing request as soon as it arrives, or say it cannot be.
   useEffect(() => {
@@ -664,7 +730,13 @@ export function Approve() {
       // The account the person last used, as the wallet's own panel does —
       // not account 0 for every dApp, which shows a site the wrong addresses
       // and an empty balance while the funds sit in account 1.
-      const acct = await accountFromEntropy(entropy, w.accountIndex ?? 0, w.network as 0 | 1 | 2);
+      const acct = await accountFromEntropy(
+        entropy,
+        w.accountIndex ?? 0,
+        w.network as 0 | 1 | 2,
+        undefined,
+        derivationOf(w),
+      );
       setAccount(acct);
       setPw("");
     } catch (e) {
@@ -689,7 +761,7 @@ export function Approve() {
     const cur = phaseRef.current;
     if ((cur.at !== "decide" && cur.at !== "connect") || !port) return;
     if (forReq !== undefined && cur.req !== forReq) return;
-    port.postMessage({ type: "result", id: cur.req.id, result });
+    if (!postTo(port, { type: "result", id: cur.req.id, result })) setAnswerDropped(true);
     decidingRef.current = false;
     setPhase({ at: "idle" });
   };
@@ -918,7 +990,9 @@ export function Approve() {
           </button>
           <button
             disabled={busy}
-            onClick={() => answer({ ok: true, value: true })}
+            onClick={() => {
+              if (settled()) answer({ ok: true, value: true });
+            }}
             className="approve-primary"
           >
             {t("cip30_connect_allow")}
@@ -1017,9 +1091,11 @@ export function Approve() {
           </button>
           <button
             disabled={busy || signLocked || (req.method === "signData" ? !dataSign : !summary || !!undescribable)}
-            onClick={() =>
-              req.method === "signData" ? signMessage() : void (req.method === "submitTx" ? broadcast() : sign())
-            }
+            onClick={() => {
+              if (!settled()) return;
+              if (req.method === "signData") signMessage();
+              else void (req.method === "submitTx" ? broadcast() : sign());
+            }}
             className="approve-primary"
           >
             {req.method === "submitTx"
@@ -1042,6 +1118,11 @@ export function Approve() {
       <UnknownSend />
       <MainnetRefused />
       <p>{t("cip30_connected")}</p>
+      {answerDropped && (
+        <p className="approve-error" role="alert" data-testid="answer-dropped">
+          {t("cip30_answer_dropped")}
+        </p>
+      )}
       {lockCancelled && (
         <p className="approve-error" role="alert">
           {t("cip30_lock_cancelled", { origin: displayOrigin(lockCancelled) })}

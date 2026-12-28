@@ -68,7 +68,7 @@ The seed is generated in the page (BIP-39, 24 words by default, `crypto.getRando
 
 **Losing your password and losing your recovery phrase are different accidents, and only one of them is fatal.** Say it this way to a user, because the two get confused and the confusion costs money:
 
-- **Password lost, phrase kept** — the vault on this device is unopenable and stays that way; there is no reset, because a reset would mean somebody else could reset it too. Restore from the phrase, choose a new password, and nothing is lost. The funds were never in the vault; the vault only held the key to reach them.
+- **Password lost, phrase kept** — the vault on this device is unopenable and stays that way; there is no reset, because a reset would mean somebody else could reset it too. Open the phrase in another BIP-39 Cardano wallet and nothing is lost. The exception is a very small share of wallets made before the derivation was corrected: other wallets do not find their addresses, so for those the password matters as much as the phrase, and the wallet says so when it opens one. Restoring it in this wallet is closed since 2026-12-28 (`src/components/wallet/phraseRestore.ts`): it opens again once the community has attacked the wallet in the Firetry campaign and what it found is fixed. The funds were never in the vault; the vault only held the key to reach them.
 - **Phrase lost, password kept** — fine only for exactly as long as this browser profile survives. Clear site data, lose the laptop, or reinstall, and the money is gone permanently. Nobody — not Phoenix, not the platform — can recover it.
 
 The practical consequence: the phrase is the asset and the password is a convenience. Back up the phrase off the device.

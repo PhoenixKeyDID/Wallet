@@ -91,3 +91,12 @@ export function anchorAssetNameHex(did: string): string {
   if (did.length === 0) throw new Error("did must not be empty");
   return toHex(blake2b256(new TextEncoder().encode(did)));
 }
+
+/**
+ * Whether a raw address (hex) is locked by a script rather than by a key.
+ * CIP-19: header types 1, 3, 5 and 7 carry a script payment credential.
+ */
+export function isScriptAddress(addressHex: string): boolean {
+  const type = parseInt(addressHex.slice(0, 2), 16) >> 4;
+  return type === 1 || type === 3 || type === 5 || type === 7;
+}

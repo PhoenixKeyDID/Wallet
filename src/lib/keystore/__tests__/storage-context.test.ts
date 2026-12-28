@@ -8,7 +8,7 @@
  * by `isExtensionContext()`, so both are pinned here.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isExtensionContext } from "../storage";
+import { isExtensionContext, vaultStore } from "../storage";
 
 type Mutable = Record<string, unknown>;
 const g = globalThis as Mutable;
@@ -82,5 +82,56 @@ describe("isExtensionContext", () => {
   it("is false where there is no location at all (server render)", () => {
     restore = withGlobals(undefined, fakeStorage);
     expect(isExtensionContext()).toBe(false);
+  });
+});
+
+/**
+ * Every wallet lives in one record. Two saves that each read it before either
+ * wrote would leave only the second one's wallet, and the first one's seed
+ * would be gone with it.
+ */
+describe("two saves at once", () => {
+  function slowArea() {
+    let data: Record<string, unknown> = {};
+    const tick = () => new Promise((r) => setTimeout(r, 1));
+    return {
+      get: async (key: string) => {
+        const seen = structuredClone(data);
+        await tick();
+        return { [key]: seen[key] };
+      },
+      set: async (items: Record<string, unknown>) => {
+        await tick();
+        data = { ...data, ...structuredClone(items) };
+      },
+      remove: async () => {},
+    };
+  }
+  const record = (id: string) => ({ id, label: id, firstAddress: id, network: 0, createdAt: "" }) as never;
+  const ids = async () => (await vaultStore().list()).map((w) => w.id).sort();
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("both wallets are kept, and a removal beside a save loses neither", async () => {
+    vi.stubGlobal("navigator", undefined);
+    restore = withGlobals("chrome-extension:", { storage: { local: slowArea() } });
+    await Promise.all([vaultStore().put(record("a")), vaultStore().put(record("b"))]);
+    expect(await ids()).toEqual(["a", "b"]);
+    await Promise.all([vaultStore().remove("a"), vaultStore().put(record("c"))]);
+    expect(await ids()).toEqual(["b", "c"]);
+  });
+
+  it("the turn is taken through the browser's lock, which other windows see too", async () => {
+    const held: string[] = [];
+    const request = async (name: string, write: () => Promise<void>) => {
+      held.push(name);
+      await write();
+    };
+    vi.stubGlobal("navigator", { locks: { request } });
+    restore = withGlobals("chrome-extension:", { storage: { local: slowArea() } });
+    await vaultStore().put(record("a"));
+    await vaultStore().remove("a");
+    expect(held).toHaveLength(2);
+    expect(new Set(held).size).toBe(1);
   });
 });

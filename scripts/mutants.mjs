@@ -49,8 +49,8 @@ const GOV_LIB = "src/lib/cardano/governance.ts";
 const PROVIDER = "src/lib/cardano/provider.ts";
 const BLOCKFROST = "src/lib/cardano/blockfrost.ts";
 const TX_SUMMARY = "src/lib/cardano/txSummary.ts";
-// The price a swap pays against the pool's own reserves, and the warning above
-// the impact threshold.
+// Whether a site's transaction trades with a contract, so the screen can say
+// the price was not checked.
 const SWAP_PRICE = "src/lib/cardano/swapPrice.ts";
 // The two screens where a token name is the last thing read before signing.
 // Their helpers were pinned long before the screens were: reverting a screen
@@ -117,6 +117,9 @@ const IMPORTED_PANEL = "src/components/wallet/ImportedWalletsPanel.tsx";
 const CHAIN_ENV = "src/lib/cardano/chainEnv.ts";
 // The host switch that keeps send, staking and governance off on mainnet.
 const MAINNET_GATE = "src/lib/cardano/mainnetGate.ts";
+const DERIVE = "src/lib/keystore/derive.ts";
+const STORAGE = "src/lib/keystore/storage.ts";
+const SESSION = "src/lib/keystore/session.ts";
 const TESTS = [
   // A build-time key with no base: refused, never sent to a vendor default.
   "src/lib/cardano/__tests__/chainEnv.test.ts",
@@ -135,6 +138,8 @@ const TESTS = [
   "src/components/wallet/__tests__/LocalWalletPanel.context.test.tsx",
   "src/components/wallet/__tests__/LocalWalletPanel.popup.test.tsx",
   "src/components/wallet/__tests__/LocalWalletPanel.safety.test.tsx",
+  // The shipped restore lock, and the note older wallets get beside it.
+  "src/components/wallet/__tests__/LocalWalletPanel.restoreLock.test.tsx",
   "src/components/wallet/__tests__/Cip30Panel.balance.test.tsx",
   // Where the extension's banners sit relative to the popup's tab bar.
   "extension/src/__tests__/toast.test.ts",
@@ -193,6 +198,15 @@ const TESTS = [
   "src/lib/cardano/__tests__/connect-guard.test.ts",
   // #6: a custody balance shown only when the backend read it.
   "src/components/wallet/__tests__/PhoenixCustodyPanel.test.tsx",
+  // The child derivation against another implementation, and the older record
+  // that keeps the one it was made with.
+  "src/lib/keystore/__tests__/derivation.test.ts",
+  "src/lib/keystore/__tests__/storage-context.test.ts",
+  "src/lib/keystore/__tests__/session.test.ts",
+  // What an indexer may claim: protocol parameters, deposits, the chain tip.
+  "src/lib/cardano/__tests__/hostile-page.test.ts",
+  "src/lib/cardano/__tests__/epochParams.test.ts",
+  "src/components/wallet/__tests__/SendPanel.scriptRecipient.test.tsx",
 ];
 
 /**
@@ -231,7 +245,7 @@ const MUTANTS = [
   {
     name: "network switch: the wallet is not re-derived on the chosen network",
     file: PANEL,
-    from: "      acct = await accountFromEntropy(entropy, index, target);",
+    from: "      acct = await accountFromEntropy(entropy, index, target, undefined, derivationOf(w));",
     to: "      acct = await accountFromEntropy(entropy, index, w.network as PhoenixNetwork); /* MUT_NETWORK_SWITCH_NO_REDERIVE */",
     marker: "MUT_NETWORK_SWITCH_NO_REDERIVE",
   },
@@ -243,11 +257,11 @@ const MUTANTS = [
     marker: "MUT_NETWORK_SWITCH_KEEPS_GRANT",
   },
   {
-    name: "swap price: a high impact is no longer warned about",
+    name: "swap price: a trade with a contract no longer says its price was not checked",
     file: SWAP_PRICE,
-    from: "    high: impact > HIGH_PRICE_IMPACT_BPS,",
-    to: "    high: false, /* MUT_SWAP_PRICE_NO_WARNING */",
-    marker: "MUT_SWAP_PRICE_NO_WARNING",
+    from: 'return paysScript ? "unchecked" : "none";',
+    to: 'return paysScript ? "none" : "none"; /* MUT_SWAP_PRICE_SILENT */',
+    marker: "MUT_SWAP_PRICE_SILENT",
   },
   {
     name: "txSummary counts a withdrawal as the wallet's whatever its reward account header says",
@@ -558,6 +572,238 @@ const MUTANTS = [
     from: "    setLabel(\"\");\n    setForgot(false);",
     to: "    setLabel(\"\");\n    /* MUT_FORGOT_STICKY */",
     marker: "MUT_FORGOT_STICKY",
+  },
+  {
+    name: "attack: a spent input is a definite rejection again",
+    file: SUBMIT_ERROR,
+    from: "  if (INPUTS_ALREADY_SPENT.test(err.detail)) return false;",
+    to: "  /* MUT_SPENT_IS_DEFINITE */",
+    marker: "MUT_SPENT_IS_DEFINITE",
+  },
+  {
+    name: "attack: an own key joined to a foreign stake part is listed as a recipient",
+    file: TX_SUMMARY,
+    from: "ownPaymentHashes.has(addressHex.slice(2, 58).toLowerCase())",
+    to: "ownPaymentHashes.has(\"\") /* MUT_MIXED_ADDRESS */",
+    marker: "MUT_MIXED_ADDRESS",
+  },
+  {
+    name: "attack: Koios may raise the per-byte fee without limit",
+    file: PROVIDER,
+    from: "  minFeeA: 440,",
+    to: "  minFeeA: 100_000, /* MUT_KOIOS_FEE_CEILING */",
+    marker: "MUT_KOIOS_FEE_CEILING",
+  },
+  {
+    name: "attack: Blockfrost may raise the per-byte fee without limit",
+    file: BLOCKFROST,
+    from: "  minFeeA: 440,",
+    to: "  minFeeA: 100_000, /* MUT_BF_FEE_CEILING */",
+    marker: "MUT_BF_FEE_CEILING",
+  },
+  {
+    name: "attack: a governance deposit is taken on the indexer's word",
+    file: PROVIDER,
+    from: "v.isGreaterThan(GOV_DEPOSIT_CEILING[kind])",
+    to: "v.isGreaterThan(Infinity) /* MUT_GOV_DEPOSIT */",
+    marker: "MUT_GOV_DEPOSIT",
+  },
+  {
+    name: "attack: a tip months ahead sets the expiry of a signed transaction",
+    file: PROVIDER,
+    from: "  return clampTipToClock(slot, network);",
+    to: "  return slot; /* MUT_TIP_UNCLAMPED */",
+    marker: "MUT_TIP_UNCLAMPED",
+  },
+  {
+    name: "attack: a slow device clock builds an expired transaction without a word",
+    file: PROVIDER,
+    from: "  if (tip - clockSlot > MAX_CLOCK_LAG_SLOTS) throw new Error(DEVICE_CLOCK_BEHIND);",
+    to: "  /* MUT_CLOCK_SILENT */",
+    marker: "MUT_CLOCK_SILENT",
+  },
+  {
+    name: "attack: the Send button signs to a contract without its own tick",
+    file: SEND,
+    from: "disabled={busy || !checked || (scriptRecipients.length > 0 && !scriptAccepted)}",
+    to: "disabled={busy || !checked /* MUT_SCRIPT_TICK */}",
+    marker: "MUT_SCRIPT_TICK",
+  },
+  {
+    name: "attack: a new wallet is derived with the library again",
+    file: DERIVE,
+    from: "    : childKey;",
+    to: "    : (parent: Bip32PrivateKey, index: number) => parent.derive(index); /* MUT_LIBRARY_CHILD */",
+    marker: "MUT_LIBRARY_CHILD",
+  },
+  {
+    name: "attack: an older record opens with the corrected derivation",
+    file: STORAGE,
+    from: "return w.derivation ?? \"library\";",
+    to: "return w.derivation ?? \"cip1852\"; /* MUT_OLD_RECORD */",
+    marker: "MUT_OLD_RECORD",
+  },
+  {
+    name: "attack: a new record does not say how it was derived",
+    file: PANEL,
+    from: "          accountIndex: 0,\n          derivation: \"cip1852\",",
+    to: "          accountIndex: 0, /* MUT_NO_MARKER_NEW */",
+    marker: "MUT_NO_MARKER_NEW",
+  },
+  {
+    name: "attack: a replaced older record claims the corrected derivation",
+    file: PANEL,
+    from: "            accountIndex: i === 0 ? 0 : e.accountIndex,",
+    to: "            accountIndex: i === 0 ? 0 : e.accountIndex, derivation: \"cip1852\", /* MUT_REPLACED_CLAIMS_CIP1852 */",
+    marker: "MUT_REPLACED_CLAIMS_CIP1852",
+  },
+  {
+    name: "attack: a replaced older record opens at the corrected addresses",
+    file: PANEL,
+    from: "        if (derivationOf(w) !== \"cip1852\") {",
+    to: "        if (false /* MUT_REPLACED_NOT_REOPENED */) {",
+    marker: "MUT_REPLACED_NOT_REOPENED",
+  },
+  {
+    name: "attack: Forgot password? promises an older wallet will show its funds elsewhere",
+    file: PANEL,
+    from: "      {olderRecord && (",
+    to: "      {false /* MUT_NO_OLDER_NOTE */ && (",
+    marker: "MUT_NO_OLDER_NOTE",
+  },
+  {
+    name: "attack: typing in the popup does not count as being there",
+    file: PANEL,
+    from: "      <div className=\"pw-app\" onPointerDown={() => session.touch()} onKeyDownCapture={() => session.touch()}>",
+    to: "      <div className=\"pw-app\" onPointerDown={() => session.touch()} /* MUT_NO_KEY_TOUCH */>",
+    marker: "MUT_NO_KEY_TOUCH",
+  },
+  {
+    name: "attack: a missing Plutus price is assumed to be free",
+    file: PROVIDER,
+    from: "checked(\"priceSteps\", p.price_step)",
+    to: "checked(\"priceSteps\", p.price_step ?? 0 /* MUT_FREE_STEPS */)",
+    marker: "MUT_FREE_STEPS",
+  },
+  {
+    name: "attack: the site window opens an older wallet at the corrected addresses",
+    file: APPROVE,
+    from: "        derivationOf(w),",
+    to: "        \"cip1852\", /* MUT_APPROVE_DERIVATION */",
+    marker: "MUT_APPROVE_DERIVATION",
+  },
+  {
+    name: "attack: a spent input under another 4xx is a definite rejection",
+    file: SUBMIT_ERROR,
+    from: "  if (INPUTS_ALREADY_SPENT.test(err.detail)) return false;\n  if (err.status !== 400) return true;",
+    to: "  if (err.status !== 400) return true;\n  if (INPUTS_ALREADY_SPENT.test(err.detail)) return false; /* MUT_SPENT_400_ONLY */",
+    marker: "MUT_SPENT_400_ONLY",
+  },
+  {
+    name: "attack: two windows saving at once lose a wallet",
+    file: STORAGE,
+    from: "const run = lastWrite.then(write, write);",
+    to: "const run = write(); /* MUT_NO_TURN */",
+    marker: "MUT_NO_TURN",
+  },
+  {
+    name: "attack: the browser lock is not used across windows",
+    file: STORAGE,
+    from: "  if (locks) return",
+    to: "  if (locks && Date.now() < 0 /* MUT_NO_WEB_LOCK */) return",
+    marker: "MUT_NO_WEB_LOCK",
+  },
+  {
+    name: "attack: a click after the idle deadline renews the session",
+    file: SESSION,
+    from: "if (this.state.expiresAt > 0 && nowMs() >= this.state.expiresAt) {",
+    to: "if (this.state.expiresAt < 0 /* MUT_LATE_TOUCH */) {",
+    marker: "MUT_LATE_TOUCH",
+  },
+  {
+    name: "attack: switching network writes back the record read before the vault opened",
+    file: PANEL,
+    from: "if (now) await store.put({ ...now, accountIndex: index, network: target });",
+    to: "if (now) await store.put({ ...w, accountIndex: index, network: target }); /* MUT_STALE_SWITCH */",
+    marker: "MUT_STALE_SWITCH",
+  },
+  {
+    name: "attack: changing the password writes back the record read before it",
+    file: PANEL,
+    from: "await store.put({ ...now, vault });",
+    to: "await store.put({ ...w, vault }); /* MUT_STALE_PASSWORD */",
+    marker: "MUT_STALE_PASSWORD",
+  },
+  {
+    name: "attack: a package without default-src passes the gate",
+    file: PKG_GATE,
+    from: "} else if (cspReadable && !/(^|;)\\s*default-src",
+    to: "} else if (false /* MUT_DEFAULT_SRC */ && !/(^|;)\\s*default-src",
+    marker: "MUT_DEFAULT_SRC",
+  },
+  {
+    name: "attack: a package that loads pictures from any host passes the gate",
+    file: PKG_GATE,
+    from: "    if (outside.length > 0) {",
+    to: "    if (false /* MUT_CSP_SOURCES */) {",
+    marker: "MUT_CSP_SOURCES",
+  },
+  {
+    name: "attack: an older mainnet wallet is told to send where sending is off",
+    file: PANEL,
+    from: "  const blocked = mainnetSpendingBlocked(network);",
+    to: "  const blocked = false; /* MUT_NONSTANDARD_BLOCKED */",
+    marker: "MUT_NONSTANDARD_BLOCKED",
+  },
+  {
+    name: "attack: the vaults stay readable from content scripts",
+    file: WORKER,
+    from: "?.setAccessLevel?.({ accessLevel: \"TRUSTED_CONTEXTS\" })",
+    to: "?.setAccessLevel?.({ accessLevel: \"TRUSTED_AND_UNTRUSTED_CONTEXTS\" /* MUT_ACCESS_LEVEL */ })",
+    marker: "MUT_ACCESS_LEVEL",
+  },
+  {
+    name: "attack: the second click of a double click signs",
+    file: APPROVE,
+    from: "performance.now() - offeredAtRef.current >= DECISION_SETTLE_MS;",
+    to: "DECISION_SETTLE_MS >= 0; /* MUT_NO_SETTLE */",
+    marker: "MUT_NO_SETTLE",
+  },
+  {
+    name: "attack: a window whose worker slept never reconnects",
+    file: APPROVE,
+    from: "      setConnection((n) => n + 1);",
+    to: "      /* MUT_NO_RECONNECT */",
+    marker: "MUT_NO_RECONNECT",
+  },
+  // Restoring an existing phrase stays closed until Firetry is done.
+  {
+    name: "restore-lock: the shipped wallet takes an existing phrase",
+    file: "src/components/wallet/phraseRestore.ts",
+    from: "PHRASE_RESTORE_OPEN: boolean = false;",
+    to: "PHRASE_RESTORE_OPEN: boolean = true; /* MUT_RESTORE_UNLOCKED */",
+    marker: "MUT_RESTORE_UNLOCKED",
+  },
+  {
+    name: "restore-lock: Forgot password in the popup still opens the phrase box",
+    file: PANEL,
+    from: '\n          {step === "restore" && PHRASE_RESTORE_OPEN && (',
+    to: '\n          {step === "restore" && /* MUT_FORGOT_POPUP_OPEN */ (',
+    marker: "MUT_FORGOT_POPUP_OPEN",
+  },
+  {
+    name: "restore-lock: Forgot password on the page still opens the phrase box",
+    file: PANEL,
+    from: '\n      {step === "restore" && PHRASE_RESTORE_OPEN && (',
+    to: '\n      {step === "restore" && /* MUT_FORGOT_PAGE_OPEN */ (',
+    marker: "MUT_FORGOT_PAGE_OPEN",
+  },
+  {
+    name: "restore-lock: the receive screen drops the Snow Drop amount note",
+    file: PANEL,
+    from: '{popupView === "receive" && <SnowDropNote />}',
+    to: '{popupView === "receive" && null /* MUT_SNOW_NOTE */}',
+    marker: "MUT_SNOW_NOTE",
   },
   {
     name: "connected-sites: revoking leaves the origin granted",

@@ -57,10 +57,11 @@
  * One place this file is ahead, and it is worth stating because it is a real
  * limit Lace documents against itself: their key material passes through hex
  * **strings** during account derivation, which JavaScript cannot zero (their
- * own `TODO` in `in-memory-wallet-integration.ts` says so). Nothing here turns
- * a private key into a string — keys stay in `Buffer`s that `wipe()` can
- * overwrite. That narrows the window; it does not close it, and `derive.ts`
- * says as much rather than claiming more.
+ * own `TODO` in `in-memory-wallet-integration.ts` says so). The child
+ * derivation in `derive.ts` works on bytes and `wipe()` overwrites them. The
+ * library underneath still makes strings and big numbers of its own when it
+ * computes a public key or a signature, and those cannot be zeroed. That
+ * narrows the window; it does not close it.
  */
 import { argon2id } from "@noble/hashes/argon2";
 

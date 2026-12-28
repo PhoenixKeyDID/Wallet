@@ -20,6 +20,7 @@
  * assumed readable by an attacker who reaches the machine; the password is
  * what stands between them and the key.
  */
+import type { Derivation } from "./derive";
 import type { Vault } from "./vault";
 
 const DB_NAME = "phoenix-wallet";
@@ -45,7 +46,19 @@ export type StoredWallet = {
    * grants nothing and losing it costs one menu selection.
    */
   accountIndex?: number;
+  /**
+   * `"cip1852"` on every wallet saved since the derivation was corrected.
+   * Absent on an older record, which must then be opened with the derivation it
+   * was created with: about one wallet in 18,700 would otherwise reopen at
+   * addresses other than the ones it was paid at. See `childKey` in `derive.ts`.
+   */
+  derivation?: "cip1852";
 };
+
+/** The derivation a saved wallet has to be opened with. */
+export function derivationOf(w: Pick<StoredWallet, "derivation">): Derivation {
+  return w.derivation ?? "library";
+}
 
 export interface VaultStore {
   list(): Promise<StoredWallet[]>;
@@ -103,6 +116,24 @@ function chromeLocal() {
 
 const CHROME_KEY = "phoenix.wallets";
 
+let lastWrite: Promise<unknown> = Promise.resolve();
+
+/**
+ * Run one read-modify-write of the wallet map at a time.
+ *
+ * Every wallet lives under one key, so two windows of the extension saving at
+ * once would each write back the map they read, and the wallet saved first
+ * would be gone. The Web Lock covers every window of this origin; the promise
+ * chain covers this one where the API is missing.
+ */
+function exclusively(write: () => Promise<void>): Promise<void> {
+  const locks = globalThis.navigator?.locks;
+  if (locks) return locks.request(CHROME_KEY, write).then(() => {});
+  const run = lastWrite.then(write, write);
+  lastWrite = run.catch(() => {});
+  return run;
+}
+
 function chromeStore(): VaultStore {
   const area = chromeLocal()!;
   const all = async (): Promise<Record<string, StoredWallet>> => {
@@ -117,14 +148,18 @@ function chromeStore(): VaultStore {
       return (await all())[id];
     },
     async put(w) {
-      const map = await all();
-      map[w.id] = w;
-      await area.set({ [CHROME_KEY]: map });
+      await exclusively(async () => {
+        const map = await all();
+        map[w.id] = w;
+        await area.set({ [CHROME_KEY]: map });
+      });
     },
     async remove(id) {
-      const map = await all();
-      delete map[id];
-      await area.set({ [CHROME_KEY]: map });
+      await exclusively(async () => {
+        const map = await all();
+        delete map[id];
+        await area.set({ [CHROME_KEY]: map });
+      });
     },
   };
 }

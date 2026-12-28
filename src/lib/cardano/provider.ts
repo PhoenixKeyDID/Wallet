@@ -329,15 +329,20 @@ export async function koiosAll<T>(
  * between the user and a loss; it is a cheap upper bound that turns a garbage
  * response into a refusal instead of a transaction nobody meant to build.
  *
- * The ceilings sit far above real chain values (mainnet today: minFeeA 44,
- * minFeeB 155381, keyDeposit 2 ADA, utxoCostPerByte 4310), so a genuine
- * parameter change will not trip them.
+ * The ceilings sit about ten times above real mainnet values (minFeeA 44,
+ * minFeeB 155381, keyDeposit 2 ADA, utxoCostPerByte 4310): room for a genuine
+ * parameter change, while the largest transaction the chain accepts cannot be
+ * made to pay more than about 9 ADA of size fee.
  */
 const PARAM_CEILING = {
-  minFeeA: 100_000,
-  minFeeB: 100_000_000, // 100 ADA of flat fee — absurd, but not impossible-in-principle
-  stakeKeyDeposit: 1_000_000_000, // 1000 ADA
-  utxoCostPerByte: 10_000_000,
+  minFeeA: 440,
+  minFeeB: 1_600_000,
+  stakeKeyDeposit: 20_000_000,
+  utxoCostPerByte: 43_100,
+  collateralPercent: 1_500,
+  priceSteps: 0.001,
+  priceMem: 0.6,
+  minFeeRefScriptCostPerByte: 150,
 } as const;
 
 function checked(name: keyof typeof PARAM_CEILING, raw: string | number): BigNumber {
@@ -368,6 +373,15 @@ export async function fetchLatestEpochParams<T>(network: PhoenixNetwork): Promis
 }
 
 /**
+ * Ceilings for the two governance deposits, ten times mainnet's 500 ADA and
+ * 100,000 ADA. A deposit leaves the wallet on the indexer's word alone.
+ */
+const GOV_DEPOSIT_CEILING = {
+  drep_deposit: 5_000_000_000,
+  gov_action_deposit: 1_000_000_000_000,
+} as const;
+
+/**
  * The current governance deposit, in lovelace: `drep_deposit` for registering a
  * DRep, `gov_action_deposit` for submitting a proposal. Read from the newest
  * epoch row like every other protocol parameter, so it cannot fall back to a
@@ -380,7 +394,12 @@ export async function fetchGovDeposit(
 ): Promise<BigNumber | undefined> {
   const row = await fetchLatestEpochParams<Record<typeof kind, string | number | null>>(network);
   const raw = row?.[kind];
-  return raw == null ? undefined : new BigNumber(raw);
+  if (raw == null) return undefined;
+  const v = new BigNumber(raw);
+  if (!v.isInteger() || v.isNegative() || v.isGreaterThan(GOV_DEPOSIT_CEILING[kind])) {
+    throw new Error(`Koios returned an implausible ${kind}: ${String(raw)}`);
+  }
+  return v;
 }
 
 /** Current protocol parameters in typhon's `ProtocolParams` shape. */
@@ -397,7 +416,7 @@ export async function fetchProtocolParams(network: PhoenixNetwork): Promise<Prot
     price_mem: number;
     max_tx_size: number;
     max_val_size: string | number;
-    min_fee_ref_script_cost_per_byte?: number;
+    min_fee_ref_script_cost_per_byte: number;
   }>(network);
   if (!p) throw new Error("Koios returned no protocol params");
   return {
@@ -405,23 +424,59 @@ export async function fetchProtocolParams(network: PhoenixNetwork): Promise<Prot
     minFeeB: checked("minFeeB", p.min_fee_b),
     stakeKeyDeposit: checked("stakeKeyDeposit", p.key_deposit),
     utxoCostPerByte: checked("utxoCostPerByte", p.coins_per_utxo_size),
-    collateralPercent: new BigNumber(p.collateral_percent ?? 150),
-    priceSteps: new BigNumber(p.price_step ?? 0),
-    priceMem: new BigNumber(p.price_mem ?? 0),
+    collateralPercent: checked("collateralPercent", p.collateral_percent),
+    priceSteps: checked("priceSteps", p.price_step),
+    priceMem: checked("priceMem", p.price_mem),
     maxTxSize: p.max_tx_size,
     maxValueSize: Number(p.max_val_size),
-    minFeeRefScriptCostPerByte: new BigNumber(p.min_fee_ref_script_cost_per_byte ?? 15),
+    minFeeRefScriptCostPerByte: checked("minFeeRefScriptCostPerByte", p.min_fee_ref_script_cost_per_byte),
   };
+}
+
+/** Unix second of slot 0, counted back from each network's Shelley start (one
+ *  slot per second since): mainnet 1596059091 at slot 4492800, preprod
+ *  1655769600 at slot 86400, preview 1666656000 at slot 0. */
+const SLOT_ZERO_UNIX: Record<PhoenixNetwork, number> = {
+  0: 1_655_683_200,
+  1: 1_591_566_291,
+  2: 1_666_656_000,
+};
+
+/** How far the tip may run ahead of this device's clock. A transaction is given
+ *  7200 slots counted from the clock, so a lag eats into them one for one: up to
+ *  this much still leaves ten minutes to sign, send and be put in a block. */
+const MAX_CLOCK_LAG_SLOTS = 7200 - 600;
+
+/** The message, and locale key, of the refusal in `clampTipToClock`. */
+export const DEVICE_CLOCK_BEHIND = "device_clock_behind";
+
+/**
+ * The tip, but never later than this device's own clock says it can be.
+ *
+ * A transaction's expiry is set a fixed time after the tip. An indexer that
+ * reports a tip months ahead would leave a signed transaction valid for months:
+ * it could be reported as failed, held back, and sent long after the person had
+ * paid again. A tip behind the clock only shortens the validity, so it stands.
+ *
+ * Far ahead, one of the two is wrong and this device cannot tell which. Counting
+ * from its own clock would build a transaction that has expired, or is about to,
+ * when the clock is the slow one, so nothing is built and the message names the
+ * clock. A smaller lag (an hour, from a wrong time zone) still sends.
+ */
+export function clampTipToClock(tip: number, network: PhoenixNetwork, nowMs = Date.now()): number {
+  const clockSlot = Math.floor(nowMs / 1000) - SLOT_ZERO_UNIX[network];
+  if (tip - clockSlot > MAX_CLOCK_LAG_SLOTS) throw new Error(DEVICE_CLOCK_BEHIND);
+  return Math.min(tip, clockSlot);
 }
 
 /** Current chain tip absolute slot — used to set a transaction TTL. */
 export async function fetchTipSlot(network: PhoenixNetwork): Promise<number> {
   const src = getChainSource(network);
-  if (src.kind === "blockfrost") return bfTipSlot(src);
+  if (src.kind === "blockfrost") return clampTipToClock(await bfTipSlot(src), network);
   const rows = await koios<Array<{ abs_slot: number }>>(network, "/tip");
   const slot = rows[0]?.abs_slot;
   if (typeof slot !== "number") throw new Error("Koios returned no tip slot");
-  return slot;
+  return clampTipToClock(slot, network);
 }
 
 /**
