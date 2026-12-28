@@ -7,7 +7,7 @@
  * a mock, so the restore flow itself stays tested for the day it opens again.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, cleanup, fireEvent, screen } from "@testing-library/react";
+import { render, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import i18next from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import en from "../../../../locales/en/wallet.json";
@@ -57,8 +57,10 @@ vi.mock("@/lib/keystore", async (orig) => ({
   primaryAddress: () => ctx.ADDRESS,
   allAddresses: () => [ctx.ADDRESS],
   localPort: () => ({ kind: "local" }),
-  changeAddressHexFor: () => new Promise<string>(() => {}),
+  changeAddressHexFor: async () => "00".repeat(57),
 }));
+// Mounted once the account is ready; its own suites cover what it draws.
+vi.mock("../WalletTabs", () => ({ WalletTabs: () => null }));
 vi.mock("@/lib/cardano", async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   fetchAddressBalance: async () => ({ lovelace: BigInt(0), assets: [] }),
@@ -142,7 +144,9 @@ describe("how much to send here", () => {
     expect(await screen.findByText(en.popup_risk_summary)).toBeTruthy();
     await unlock();
     expect(screen.queryByText(en.snow_drop_amount_note)).toBeNull();
-    fireEvent.click(screen.getAllByRole("button", { name: en.tab_receive })[0]!);
+    const receive = screen.getByRole("button", { name: en.tab_receive }) as HTMLButtonElement;
+    await waitFor(() => expect(receive.disabled).toBe(false));
+    fireEvent.click(receive);
     expect(screen.getByText(en.snow_drop_amount_note)).toBeTruthy();
   });
 

@@ -1983,6 +1983,7 @@ export function LocalWalletPanel({
           <input
             className={inputCls}
             type="password"
+            aria-label={t("local_password")}
             value={pw}
             autoComplete="current-password"
             onChange={(e) => setPw(e.target.value)}
