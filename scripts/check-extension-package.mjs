@@ -613,6 +613,20 @@ if (cspReadable && !/(^|;)\s*script-src\s+'self'\s*(;|$)/.test(csp)) {
   // each has its own directive that allows everything when nothing sets it.
   fail(`extension_pages CSP must set \`default-src 'none'\`, got: ${csp}`);
 }
+if (cspReadable) {
+  // A directive of its own overrides `default-src`, so `img-src https:` would
+  // open the same way out again. `connect-src` is held to the host list below.
+  for (const directive of csp.split(";")) {
+    const [name = "", ...sources] = directive.trim().toLowerCase().split(/\s+/);
+    if (name === "connect-src" || name === "script-src") continue;
+    const outside = sources.filter(
+      (s) => s !== "'self'" && s !== "'none'" && !(s === "data:" && name === "img-src"),
+    );
+    if (outside.length > 0) {
+      fail(`extension_pages CSP \`${name}\` may load only from the package, got: ${outside.join(" ")}`);
+    }
+  }
+}
 
 /*
  * `connect-src` must name the same hosts as `host_permissions`, and no others.

@@ -618,6 +618,8 @@
   "local_forgot_password_locked_note": "Mật khẩu không lấy lại được. Tiền của bạn không mất: cụm từ khôi phục bạn đã ghi ra giấy cho ví này vẫn mở được nó trong Lace, Eternl hoặc Yoroi.",
   "local_forgot_password_older_note": "Ví này được tạo bằng một bản cũ. Một số rất ít ví như vậy hiện số dư 0 ở ví khác. Nếu gặp trường hợp đó, tiền vẫn nằm ở địa chỉ của ví này: hãy giữ cụm từ và đừng xoá ví này ở đây.",
   "snow_drop_amount_note": "Chỉ nên gửi đủ lượng ADA để tham gia Snow Drop. Đừng chuyển phần tiền còn lại của bạn vào ví này.",
+  "local_nonstandard_blocked_title": "Đừng gửi thêm tiền vào ví này",
+  "local_nonstandard_blocked_body": "Một bản trước đã tạo cho ví này các địa chỉ mà ví Cardano khác không tìm thấy từ cùng cụm từ khôi phục. Tiền của bạn vẫn nằm ở các địa chỉ đó. Ví chưa mở tính năng gửi trên Cardano mainnet nên hiện chưa chuyển đi được. Hãy giữ mật khẩu và cụm từ khôi phục, và đừng xoá ví này. Khi tính năng gửi được mở, hãy chuyển toàn bộ sang ví mới.",
   "local_nonstandard_title": "Hãy chuyển tiền sang ví mới",
   "local_nonstandard_body": "Một bản trước đã tạo cho ví này các địa chỉ mà ví Cardano khác không tìm thấy từ cùng cụm từ khôi phục. Tiền của bạn vẫn an toàn và vẫn tiêu được tại đây. Hãy tạo ví mới, gửi toàn bộ sang đó và ngừng dùng ví này."
 }

@@ -59,6 +59,7 @@ import {
   NEVER_LOCK_MS,
 } from "@/lib/keystore/session";
 import { fetchAddressBalance, type PhoenixNetwork } from "@/lib/cardano";
+import { mainnetSpendingBlocked } from "@/lib/cardano/mainnetGate";
 import { BalanceView, type DisplayAsset } from "./BalanceView";
 import { AssetList } from "./BalanceView";
 import { announceNoticesStale, type BalanceState } from "./moneyNotice";
@@ -1448,7 +1449,7 @@ export function LocalWalletPanel({
               onBack={() => setPopupView("home")}
             />
           )}
-          {account.nonStandardAddresses && <NonStandardNotice />}
+          {account.nonStandardAddresses && <NonStandardNotice network={account.network} />}
           {popupView === "receive" && <SnowDropNote />}
           {/* Mounted on every screen, Home included, so the unconfirmed-submit
               notice and the delegation records it keeps outlive a change of
@@ -2027,7 +2028,7 @@ export function LocalWalletPanel({
 
       {step === "open" && account && (
         <div className="space-y-4">
-          {account.nonStandardAddresses && <NonStandardNotice />}
+          {account.nonStandardAddresses && <NonStandardNotice network={account.network} />}
           <div className="rounded-brand border border-border-soft bg-bg1 p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-medium">{t("local_address")}</h3>
@@ -2152,16 +2153,20 @@ function RestoreLockedCard({ olderRecord, onBack }: { olderRecord: boolean; onBa
   );
 }
 
-/** This wallet's phrase opens other addresses elsewhere: move the funds out. */
-function NonStandardNotice() {
+/**
+ * This wallet's phrase opens other addresses elsewhere: move the funds out.
+ * Where sending is blocked that advice cannot be followed, so say to wait.
+ */
+function NonStandardNotice({ network }: { network: PhoenixNetwork }) {
   const { t } = useTranslation("wallet");
+  const blocked = mainnetSpendingBlocked(network);
   return (
     <div
       role="alert"
       className="rounded-brand-sm border border-border-amber bg-amber-brand/10 p-3 space-y-1"
     >
-      <p className="text-xs font-semibold text-amber-brand">{t("local_nonstandard_title")}</p>
-      <p className="text-xs text-text-dim">{t("local_nonstandard_body")}</p>
+      <p className="text-xs font-semibold text-amber-brand">{blocked ? t("local_nonstandard_blocked_title") : t("local_nonstandard_title")}</p>
+      <p className="text-xs text-text-dim">{blocked ? t("local_nonstandard_blocked_body") : t("local_nonstandard_body")}</p>
     </div>
   );
 }

@@ -618,6 +618,8 @@
   "local_forgot_password_locked_note": "密码无法找回。你的资金没有丢失：你为这个钱包抄写下来的助记词仍可在 Lace、Eternl 或 Yoroi 中打开它。",
   "local_forgot_password_older_note": "这个钱包由早期版本创建。其中极少数在其他钱包中会显示余额为 0。如果遇到这种情况，资金仍在这个钱包的地址上：请保管好助记词，不要在这里删除这个钱包。",
   "snow_drop_amount_note": "只转入参加 Snow Drop 所需的 ADA，不要把其余资金转入本钱包。",
+  "local_nonstandard_blocked_title": "请不要再向此钱包转入资金",
+  "local_nonstandard_blocked_body": "早期版本为此钱包生成了其他 Cardano 钱包无法用同一恢复短语找到的地址。您的资金仍在这些地址上。Cardano 主网的发送功能尚未开启，因此目前无法转出。请保管好密码和恢复短语，不要删除此钱包。发送功能开启后，请将全部资金转到新钱包。",
   "local_nonstandard_title": "请将资金转移到新钱包",
   "local_nonstandard_body": "早期版本为此钱包生成了其他 Cardano 钱包无法用同一恢复短语找到的地址。您的资金是安全的，在这里仍可使用。请创建新钱包，将全部资金转过去，并停止使用此钱包。"
 }

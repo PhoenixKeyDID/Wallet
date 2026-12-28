@@ -972,6 +972,15 @@ describe("check:package > a malformed manifest is reported, never a stack trace"
     expect(out).toMatch(/must set `default-src 'none'`/);
   });
 
+  it("refuses a CSP that lets pictures load from another host", () => {
+    const m = BASE_MANIFEST();
+    m.content_security_policy.extension_pages += "; img-src 'self' https:";
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toMatch(/`img-src` may load only from the package, got: https:/);
+  });
+
   it("does not blame the manifest for a host the build reads when the list is unreadable", () => {
     // The second consumer of `hostPermissions`, and the one the first fix
     // missed. No case in this file stages a non-empty `.chain-origins.json`, so

@@ -213,6 +213,13 @@ describe.each(["page", "popup"] as const)("%s: a wallet saved before the derivat
     expect(screen.getByText(en.local_nonstandard_body)).toBeTruthy();
   });
 
+  it("on mainnet, where sending is off, does not tell the person to send", async () => {
+    await open({ ...saved, network: 1 });
+    expect(screen.getByText(en.local_nonstandard_blocked_title)).toBeTruthy();
+    expect(screen.getByText(en.local_nonstandard_blocked_body)).toBeTruthy();
+    expect(screen.queryByText(en.local_nonstandard_body)).toBeNull();
+  });
+
   it("a wallet saved since opens the standard way, with nothing to say", async () => {
     await open({ ...saved, derivation: "cip1852" });
     expect(ctx.derivations).toEqual(["cip1852"]);

@@ -573,7 +573,6 @@ const MUTANTS = [
     to: "    setLabel(\"\");\n    /* MUT_FORGOT_STICKY */",
     marker: "MUT_FORGOT_STICKY",
   },
-  // Restoring an existing phrase stays closed until Firetry is done.
   {
     name: "attack: a spent input is a definite rejection again",
     file: SUBMIT_ERROR,
@@ -736,6 +735,20 @@ const MUTANTS = [
     marker: "MUT_DEFAULT_SRC",
   },
   {
+    name: "attack: a package that loads pictures from any host passes the gate",
+    file: PKG_GATE,
+    from: "    if (outside.length > 0) {",
+    to: "    if (false /* MUT_CSP_SOURCES */) {",
+    marker: "MUT_CSP_SOURCES",
+  },
+  {
+    name: "attack: an older mainnet wallet is told to send where sending is off",
+    file: PANEL,
+    from: "  const blocked = mainnetSpendingBlocked(network);",
+    to: "  const blocked = false; /* MUT_NONSTANDARD_BLOCKED */",
+    marker: "MUT_NONSTANDARD_BLOCKED",
+  },
+  {
     name: "attack: the vaults stay readable from content scripts",
     file: WORKER,
     from: "?.setAccessLevel?.({ accessLevel: \"TRUSTED_CONTEXTS\" })",
@@ -756,6 +769,7 @@ const MUTANTS = [
     to: "      /* MUT_NO_RECONNECT */",
     marker: "MUT_NO_RECONNECT",
   },
+  // Restoring an existing phrase stays closed until Firetry is done.
   {
     name: "restore-lock: the shipped wallet takes an existing phrase",
     file: "src/components/wallet/phraseRestore.ts",

@@ -618,6 +618,8 @@
   "local_forgot_password_locked_note": "A password cannot be recovered. Your funds are not lost: the recovery phrase you wrote down for this wallet still opens it in Lace, Eternl or Yoroi.",
   "local_forgot_password_older_note": "This wallet was made by an earlier version. A very small number of those show a balance of 0 in other wallets. If yours does, your funds are still at this wallet's addresses: keep the phrase, and do not delete this wallet here.",
   "snow_drop_amount_note": "Send only enough ADA to take part in Snow Drop. Do not move the rest of your funds into this wallet.",
+  "local_nonstandard_blocked_title": "Do not send more to this wallet",
+  "local_nonstandard_blocked_body": "An earlier version gave this wallet addresses that other Cardano wallets do not find from the same recovery phrase. Your funds are still at those addresses. Sending on Cardano mainnet is not turned on yet, so they cannot be moved now. Keep your password and your recovery phrase, and do not remove this wallet. Once sending is turned on, move everything to a new wallet.",
   "local_nonstandard_title": "Move your funds to a new wallet",
   "local_nonstandard_body": "An earlier version gave this wallet addresses that other Cardano wallets do not find from the same recovery phrase. Your funds are safe and you can spend them here. Create a new wallet, send everything to it, and stop using this one."
 }

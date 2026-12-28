@@ -277,7 +277,7 @@ session at all — they never touch the Phoenix backend.
 
 ```bash
 bun install
-bun run test          # 2275 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
+bun run test          # 2278 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
 bun run typecheck
 bun run check:locales # 4 languages × 2 namespaces must stay in step
 bun run check:i18n-keys # every key the code asks for has a string — locale parity cannot see a key missing from all four
@@ -433,7 +433,8 @@ salt and ciphertext.
 - **In progress** — Local self-custody wallet (no DID required) — create, unlock and
   auto-lock are implemented and covered by golden vectors against
   `cardano-serialization-lib`, so a phrase made here restores in Lace, Yoroi or
-  Eternl. Restoring an existing phrase is built but closed
+  Eternl. A very small share of wallets made before the derivation was corrected
+  does not; the wallet warns when it opens one. Restoring an existing phrase is built but closed
   (`src/components/wallet/phraseRestore.ts`) until the community has attacked the
   wallet in the Firetry campaign and what it found is fixed. The popup was exercised in a real browser on 2026-08-29 (see the
   extension section above). Unaudited. Local signing is wired into Send,
