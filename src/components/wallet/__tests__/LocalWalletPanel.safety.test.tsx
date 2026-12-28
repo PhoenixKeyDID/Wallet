@@ -601,6 +601,13 @@ describe("restore over saved entries: every copy, each with its own name, and sa
     expect(ctx.wallets[0]).toMatchObject({ label: "Daily (recovered)", vault: { label: "Daily (recovered)" } });
   });
 
+  it("an entry whose address is only claimed by a copy keeps its vault", async () => {
+    ctx.wallets = [{ ...wallet("w9", "Fetched", SAVINGS_PW, DAILY_SEED), addressUnproven: true } as FakeWallet];
+    await restoreDaily();
+    expect(ctx.wallets.find((w) => w.id === "w9")!.vault.pw).toBe(SAVINGS_PW);
+    expect(ctx.puts.map((w) => w.id)).not.toContain("w9");
+  });
+
   it("replacing an entry is announced; restoring a new phrase is not", async () => {
     ctx.wallets = [wallet("w1", "Daily", DAILY_PW, DAILY_SEED)];
     await restoreDaily();

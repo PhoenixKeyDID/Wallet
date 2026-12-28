@@ -14,12 +14,14 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import en from "../../../../locales/en/wallet.json";
 import type { PhoenixAccount } from "../phoenixAccount";
 
-const { ADDRESS, PASSWORD, ID, records, opened } = vi.hoisted(() => ({
+const { ADDRESS, PASSWORD, ID, records, opened, deriving } = vi.hoisted(() => ({
   ADDRESS: "addr_test1qtestaddressforphoenixaccount",
   PASSWORD: "correct horse battery staple",
   ID: "0123456789abcdef",
   records: new Map<string, Record<string, unknown>>(),
   opened: [] as string[],
+  /** Lets a test hold a derivation open. */
+  deriving: { until: Promise.resolve() as Promise<void> },
 }));
 
 vi.mock("@/lib/keystore/storage", async (orig) => {
@@ -45,6 +47,7 @@ vi.mock("@/lib/keystore", async (orig) => {
       return new Uint8Array(16).fill(7);
     },
     accountFromEntropy: async (entropy: Uint8Array, index: number, network: number) => {
+      await deriving.until;
       opened.push([...entropy].join());
       return { index, network, external: [{ address: ADDRESS }], internal: [], wipe: () => {} };
     },
@@ -140,6 +143,7 @@ beforeEach(() => {
   records.clear();
   records.set(ID, wallet());
   opened.length = 0;
+  deriving.until = Promise.resolve();
 });
 afterEach(cleanup);
 
@@ -204,6 +208,70 @@ describe("the copy in the account", () => {
     fireEvent.click(await button(en.account_restore_cta));
     await waitFor(() => expect(records.get(ID)?.label).toBe("Test wallet"));
     expect(opened).toHaveLength(1);
+  });
+});
+
+describe("the copy, when the account misbehaves", () => {
+  const copies = (kept: Record<string, string>) =>
+    host({ backup: { save: async () => {}, list: async () => Object.keys(kept), load: async (id) => kept[id] } }).account;
+  const copyOf = async (id: string, over: object = {}) => {
+    const { backupRecord } = await import("@/lib/keystore/accountBackup");
+    return backupRecord({ ...wallet(), id, label: id, ...over } as never);
+  };
+  const [A, B, C] = ["a", "b", "c"].map((x) => x.repeat(16));
+
+  async function saved() {
+    const { account, kept } = host();
+    const first = await show(account);
+    await openWithPassword();
+    fireEvent.click(await button(en.account_backup_cta));
+    await screen.findByText(en.account_backup_current);
+    first.unmount();
+    return { account, kept };
+  }
+
+  it("says the account lost it, and saves it again", async () => {
+    const { account, kept } = await saved();
+    kept.clear();
+    await show(account);
+    await openWithPassword();
+    await screen.findByText(en.account_backup_missing);
+    fireEvent.click(await button(en.account_backup_again));
+    await screen.findByText(en.account_backup_current);
+    expect(kept.size).toBe(1);
+  });
+
+  it("does not claim a copy it could not check", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { account } = await saved();
+    const backup = { ...account.backup!, list: () => Promise.reject(new Error("offline")) };
+    await show({ ...account, backup });
+    await openWithPassword();
+    await screen.findByText(en.account_backup_unchecked);
+    expect(screen.queryByText(en.account_backup_current)).toBeNull();
+  });
+
+  it("fetches the others when one cannot be read, and counts both", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    records.clear();
+    await show(copies({ [A]: await copyOf(A), [B]: "{damaged", [C]: await copyOf(C) }));
+    fireEvent.click(await button(en.account_restore_cta));
+    const n = (text: string, count: number) => text.replace("{{n}}", String(count));
+    await screen.findByText(`${n(en.account_restore_done, 2)} ${n(en.account_restore_unread, 1)}`);
+    expect([...records.keys()]).toEqual([A, C]);
+  });
+
+  it.each([0, 2])("never shows the address a copy claims (account %i)", async (accountIndex) => {
+    records.clear();
+    await show(copies({ [A]: await copyOf(A, { firstAddress: "addr_test1swapped", accountIndex }) }));
+    fireEvent.click(await button(en.account_restore_cta));
+    await screen.findByText(en.account_address_unproven);
+    expect(document.body.textContent).not.toContain("swapped");
+    await openWithPassword();
+    await waitFor(() => expect(records.get(A)?.firstAddress).toBe(ADDRESS));
+    fireEvent.click(await button(en.local_lock_cta));
+    await screen.findByText(ADDRESS);
+    expect(screen.queryByText(en.account_address_unproven)).toBeNull();
   });
 });
 
@@ -278,6 +346,80 @@ describe("opening with the DID", () => {
     expect(opened).toHaveLength(1);
   });
 
+  it("does not open when Cancel lands while the key is being used", async () => {
+    const first = await show(host().account);
+    await openWithPassword();
+    await turnOn();
+    first.unmount();
+
+    let go = () => {};
+    deriving.until = new Promise((resolve) => (go = resolve));
+    const key = new Uint8Array(32).fill(9);
+    await show(host({ requestUnlockKey: async () => key }).account);
+    fireEvent.click(await button(en.local_unlock_cta));
+    fireEvent.click(await button(en.did_unlock_cta));
+    const cancel = (await screen.findByTestId("phone-approval")).querySelector("button") as HTMLButtonElement;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    fireEvent.click(cancel);
+    go();
+    // Wiped at the end of the attempt: the derivation did run.
+    await waitFor(() => expect(key.every((b) => b === 0)).toBe(true));
+    await button(en.did_unlock_cta);
+    expect(opened).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: en.local_account_switch })).toBeNull();
+  });
+
+  it("gives the password back on Cancel, even if the host never answers", async () => {
+    const first = await show(host().account);
+    await openWithPassword();
+    await turnOn();
+    first.unmount();
+
+    await show(host({ requestUnlockKey: () => new Promise(() => {}) }).account);
+    fireEvent.click(await button(en.local_unlock_cta));
+    fireEvent.click(await button(en.did_unlock_cta));
+    const waiting = await screen.findByTestId("phone-approval");
+    fireEvent.click(waiting.querySelector("button") as HTMLButtonElement);
+    await button(en.did_unlock_cta);
+    typePassword(PASSWORD);
+    fireEvent.click(await button(en.local_unlock_cta));
+    await button(en.local_account_switch);
+  });
+
+  it("drops the request when another DID signs in", async () => {
+    let asked: AbortSignal | undefined;
+    const waiting = host({ requestUnlockKey: ({ signal }) => ((asked = signal), new Promise(() => {})) });
+    const { rerender } = await show(waiting.account);
+    await openWithPassword();
+    typePassword(PASSWORD);
+    fireEvent.click(await button(en.did_unlock_enable));
+    await waitFor(() => expect(asked).toBeDefined());
+    rerender(<LocalWalletPanel phoenixAccount={host({ did: "did:prism:somebody-else" }).account} />);
+    await waitFor(() => expect(asked?.aborted).toBe(true));
+  });
+
+  it("shows a slot another DID turned on, and turns it off", async () => {
+    const first = await show(host({ did: "did:prism:somebody-else" }).account);
+    await openWithPassword();
+    await turnOn();
+    first.unmount();
+
+    await show(host().account);
+    await openWithPassword();
+    await screen.findByText(en.did_unlock_other);
+    fireEvent.click(await button(en.did_unlock_disable));
+    await button(en.did_unlock_enable);
+    expect(records.get(ID)).not.toHaveProperty("didSlot");
+  });
+
+  it("names a key of the wrong type", async () => {
+    await show(host({ requestUnlockKey: async () => "09".repeat(32) as never }).account);
+    await openWithPassword();
+    typePassword(PASSWORD);
+    fireEvent.click(await button(en.did_unlock_enable));
+    await screen.findByText(en.did_key_invalid);
+  });
+
   it("ends when the password changes, and the account copy turns stale", async () => {
     await show(host().account);
     await openWithPassword();
@@ -296,15 +438,17 @@ describe("opening with the DID", () => {
   });
 
   it("shows the host's sentence only when it was written for the owner", async () => {
-    const refusals: unknown[] = [new Error("ERR_RELAY_410"), { ownerMessage: "You declined on your phone." }];
+    const declined = { key: "relay.declined", ownerMessage: "You declined on your phone." };
+    const refusals: unknown[] = [new Error("ERR_RELAY_410"), { key: "relay.gone" }, declined];
     vi.spyOn(console, "error").mockImplementation(() => {});
     await show(host({ requestUnlockKey: () => Promise.reject(refusals.shift()) }).account);
     await openWithPassword();
-    for (const said of [en.phoenix_account_failed, "You declined on your phone."]) {
+    for (const said of [en.phoenix_account_failed, en.phoenix_account_failed, "You declined on your phone."]) {
       typePassword(PASSWORD);
       fireEvent.click(await button(en.did_unlock_enable));
       await screen.findByText(said);
     }
+    expect(refusals).toHaveLength(0);
     expect(document.body.textContent).not.toContain("ERR_RELAY_410");
     expect(records.get(ID)?.didSlot).toBeUndefined();
   });

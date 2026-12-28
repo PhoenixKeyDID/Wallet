@@ -43,7 +43,10 @@ export function PhoneApproval({ shown, onCancel }: { shown: PhoneRequest | null;
 export type PhoenixAccountActions = {
   /** `null` when this host keeps no copies. */
   backup: "none" | "stale" | "current" | null;
-  didUnlock: boolean;
+  /** `other`: turned on by a DID that is not the one signed in. */
+  didUnlock: "on" | "other" | "off";
+  /** Ask the account whether it still has the copy. Rejects when it cannot say. */
+  copyHeld(): Promise<boolean>;
   /** Each resolves to `null`, or to the sentence that says why it did not happen. */
   saveBackup(): Promise<string | null>;
   enableDid(
@@ -54,7 +57,7 @@ export type PhoenixAccountActions = {
   disableDid(): Promise<string | null>;
 };
 
-export function PhoenixAccountCard({ backup, didUnlock, saveBackup, enableDid, disableDid }: PhoenixAccountActions) {
+export function PhoenixAccountCard({ backup, didUnlock, copyHeld, saveBackup, enableDid, disableDid }: PhoenixAccountActions) {
   const { t } = useTranslation("wallet");
   const [busy, setBusy] = useState(false);
   const [pw, setPw] = useState("");
@@ -65,6 +68,41 @@ export function PhoenixAccountCard({ backup, didUnlock, saveBackup, enableDid, d
 
   // Locking unmounts this card. A request still open on the phone ends with it.
   useEffect(() => () => request.current?.abort(), []);
+
+  // This device only remembers saving. The account may have lost the copy since,
+  // so the card says it is there only once the account says so.
+  const copied = backup === "current" || backup === "stale";
+  const [held, setHeld] = useState<"asking" | "yes" | "no" | "unknown">("asking");
+  const latest = useRef(copyHeld);
+  latest.current = copyHeld;
+  useEffect(() => {
+    if (!copied) return;
+    let gone = false;
+    setHeld("asking");
+    latest.current().then(
+      (yes) => !gone && setHeld(yes ? "yes" : "no"),
+      (e) => {
+        console.error("[wallet] account copy not checked:", e);
+        if (!gone) setHeld("unknown");
+      },
+    );
+    return () => {
+      gone = true;
+    };
+  }, [copied]);
+  const copy = !copied
+    ? "none"
+    : held === "yes"
+      ? backup
+      : ({ asking: "checking", no: "missing", unknown: "unchecked" } as const)[held];
+
+  const save = () =>
+    run("backup", async () => {
+      const text = await saveBackup();
+      // Read back a moment ago, which is a better answer than the list's.
+      if (text === null) setHeld("yes");
+      return text;
+    });
 
   const run = async (at: "backup" | "did", work: () => Promise<string | null>) => {
     if (busy) return;
@@ -106,22 +144,20 @@ export function PhoenixAccountCard({ backup, didUnlock, saveBackup, enableDid, d
 
       {backup !== null && (
         <div className="space-y-2">
-          <p className="text-xs text-text-dim">{t(`account_backup_${backup}`)}</p>
+          <p className="text-xs text-text-dim">{t(`account_backup_${copy}`)}</p>
           <p className="text-xs text-text-hint">{t("account_backup_note")}</p>
-          {backup !== "current" && (
-            <button className={btnCls} disabled={busy} onClick={() => void run("backup", saveBackup)}>
-              {t("account_backup_cta")}
-            </button>
-          )}
+          <button className={btnCls} disabled={busy} onClick={() => void save()}>
+            {t(copy === "none" ? "account_backup_cta" : "account_backup_again")}
+          </button>
           {errorAt("backup")}
         </div>
       )}
 
       <div className="space-y-2 border-t border-border-soft pt-3">
         <h4 className="text-xs font-medium">{t("did_unlock_title")}</h4>
-        {didUnlock ? (
+        {didUnlock !== "off" ? (
           <>
-            <p className="text-xs text-text-dim">{t("did_unlock_on")}</p>
+            <p className="text-xs text-text-dim">{t(didUnlock === "on" ? "did_unlock_on" : "did_unlock_other")}</p>
             <button className={btnCls} disabled={busy} onClick={() => void run("did", disableDid)}>
               {t("did_unlock_disable")}
             </button>

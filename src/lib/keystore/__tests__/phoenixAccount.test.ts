@@ -1,7 +1,7 @@
 /** The two records behind the Phoenix account: the DID slot and the account copy. */
 import { describe, it, expect } from "vitest";
 import { newKeyRef, openDidSlot, sealDidSlot } from "../didSlot";
-import { backupRecord, backupState, walletFromBackup } from "../accountBackup";
+import { backupMark, backupRecord, backupState, walletFromBackup } from "../accountBackup";
 import { openVault, sealVault } from "../vault";
 import type { StoredWallet } from "../storage";
 
@@ -60,7 +60,8 @@ describe("account copy", () => {
   it("round-trips and opens with the password it had", async () => {
     const w = await stored();
     const back = walletFromBackup(backupRecord(w));
-    expect(back).toEqual(w);
+    // The address is what the copy says; nothing here has derived it yet.
+    expect(back).toEqual({ ...w, addressUnproven: true });
     expect(await openVault(back.vault, PASSWORD)).toEqual(entropy());
   });
 
@@ -71,11 +72,13 @@ describe("account copy", () => {
   });
 
   it("carries neither the DID slot nor the mark", async () => {
-    const w = await stored({ backup: { did: "did:prism:owner", at: "", vaultCt: "" } });
+    const w = await stored({ addressUnproven: true });
+    w.backup = backupMark(w, "did:prism:owner");
     w.didSlot = await sealDidSlot(entropy(), key(), where());
     const text = backupRecord(w);
     expect(text).not.toContain(w.didSlot.ct);
     expect(Object.keys(JSON.parse(text))).not.toContain("backup");
+    expect(Object.keys(JSON.parse(text))).not.toContain("addressUnproven");
   });
 
   it.each([
@@ -90,12 +93,14 @@ describe("account copy", () => {
     expect(() => walletFromBackup(spoil(text))).toThrow(expect.objectContaining({ key: "backup_malformed" }));
   });
 
-  it("is stale after a password change and absent for another DID", async () => {
+  it("is stale once the password, account or network changed, and absent for another DID", async () => {
     const w = await stored();
     expect(backupState(w, "did:prism:owner")).toBe("none");
-    w.backup = { did: "did:prism:owner", at: "", vaultCt: w.vault.ct };
+    w.backup = backupMark(w, "did:prism:owner");
     expect(backupState(w, "did:prism:owner")).toBe("current");
     expect(backupState(w, "did:prism:x")).toBe("none");
     expect(backupState({ ...w, vault: await sealVault(entropy(), PASSWORD) }, "did:prism:owner")).toBe("stale");
+    expect(backupState({ ...w, accountIndex: 4 }, "did:prism:owner")).toBe("stale");
+    expect(backupState({ ...w, network: 1 }, "did:prism:owner")).toBe("stale");
   });
 });

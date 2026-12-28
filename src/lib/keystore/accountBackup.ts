@@ -19,7 +19,20 @@ export type BackupMark = {
   at: string;
   /** `ct` of the vault that was copied; a new password makes a new one. */
   vaultCt: string;
+  accountIndex: number;
+  network: number;
 };
+
+/** What to remember once `w` is known to be in the account of `did`. */
+export function backupMark(w: StoredWallet, did: string): BackupMark {
+  return {
+    did,
+    at: new Date().toISOString(),
+    vaultCt: w.vault.ct,
+    accountIndex: w.accountIndex ?? 0,
+    network: w.network,
+  };
+}
 
 const KIND = "phoenix-wallet-backup";
 
@@ -41,7 +54,13 @@ export function backupRecord(w: StoredWallet): string {
   });
 }
 
-/** Read a copy back. Anything not written by `backupRecord` is refused. */
+/**
+ * Read a copy back. Anything not written by `backupRecord` is refused.
+ *
+ * The vault proves itself when it is opened; the address beside it does not. So
+ * the wallet comes back marked, and shows no address until the first opening
+ * has derived it.
+ */
 export function walletFromBackup(text: string): StoredWallet {
   let r: Record<string, unknown>;
   try {
@@ -73,6 +92,7 @@ export function walletFromBackup(text: string): StoredWallet {
     label,
     vault,
     firstAddress,
+    addressUnproven: true,
     network,
     createdAt,
     accountIndex,
@@ -81,8 +101,15 @@ export function walletFromBackup(text: string): StoredWallet {
   };
 }
 
-/** `none`: no copy in this account. `stale`: the password changed since. */
+/**
+ * `none`: never copied to this account. `stale`: the password, account or
+ * network changed since. Says what this device remembers; whether the account
+ * still has the copy is asked of the account.
+ */
 export function backupState(w: StoredWallet, did: string): "none" | "stale" | "current" {
-  if (!w.backup || w.backup.did !== did) return "none";
-  return w.backup.vaultCt === w.vault.ct ? "current" : "stale";
+  const m = w.backup;
+  if (!m || m.did !== did) return "none";
+  return m.vaultCt === w.vault.ct && m.accountIndex === (w.accountIndex ?? 0) && m.network === w.network
+    ? "current"
+    : "stale";
 }

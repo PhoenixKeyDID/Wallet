@@ -121,6 +121,8 @@ const DERIVE = "src/lib/keystore/derive.ts";
 const STORAGE = "src/lib/keystore/storage.ts";
 const DID_SLOT = "src/lib/keystore/didSlot.ts";
 const ACCOUNT_BACKUP = "src/lib/keystore/accountBackup.ts";
+const PHOENIX_ACCOUNT = "src/components/wallet/phoenixAccount.ts";
+const PHOENIX_CARD = "src/components/wallet/PhoenixAccountCard.tsx";
 const SESSION = "src/lib/keystore/session.ts";
 const TESTS = [
   "src/lib/cardano/__tests__/koiosBase.test.ts",
@@ -4693,6 +4695,48 @@ const MUTANTS = [
     from: "    derivation: w.derivation ?? \"library\",",
     to: "    derivation: \"cip1852\", /* MUT_BACKUP_DERIVATION_LOST */",
     marker: "MUT_BACKUP_DERIVATION_LOST",
+  },
+  {
+    name: "phoenix-account: the address a copy claims is shown as the wallet's own",
+    file: ACCOUNT_BACKUP,
+    from: "    addressUnproven: true,",
+    to: "    /* MUT_BACKUP_ADDRESS_TRUSTED */",
+    marker: "MUT_BACKUP_ADDRESS_TRUSTED",
+  },
+  {
+    name: "phoenix-account: restoring a phrase replaces a vault by a claimed address",
+    file: PANEL,
+    from: "(s) => !s.addressUnproven && s.firstAddress",
+    to: "(s) => /* MUT_RESTORE_BY_CLAIMED_ADDRESS */ s.firstAddress",
+    marker: "MUT_RESTORE_BY_CLAIMED_ADDRESS",
+  },
+  {
+    name: "phoenix-account: a copy on another account or network counts as current",
+    file: ACCOUNT_BACKUP,
+    from: " && m.accountIndex === (w.accountIndex ?? 0) && m.network === w.network",
+    to: " /* MUT_BACKUP_STALE_PASSWORD_ONLY */",
+    marker: "MUT_BACKUP_STALE_PASSWORD_ONLY",
+  },
+  {
+    name: "phoenix-account: Cancel during the derivation still opens the wallet",
+    file: PANEL,
+    from: "    if (signal?.aborted) {\n      acct.wipe();\n      return false;\n    }",
+    to: "    /* MUT_DID_OPENS_MID_DERIVATION */",
+    marker: "MUT_DID_OPENS_MID_DERIVATION",
+  },
+  {
+    name: "phoenix-account: Cancel waits for a host that ignores it",
+    file: PHOENIX_ACCOUNT,
+    from: "    signal.addEventListener(\"abort\", stop, { once: true });",
+    to: "    /* MUT_CANCEL_NEEDS_HOST */",
+    marker: "MUT_CANCEL_NEEDS_HOST",
+  },
+  {
+    name: "phoenix-account: the card trusts this device about the copy",
+    file: PHOENIX_CARD,
+    from: "      (yes) => !gone && setHeld(yes ? \"yes\" : \"no\"),",
+    to: "      () => !gone && setHeld(\"yes\"), /* MUT_COPY_LOSS_HIDDEN */",
+    marker: "MUT_COPY_LOSS_HIDDEN",
   },
 ];
 

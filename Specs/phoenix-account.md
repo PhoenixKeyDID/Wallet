@@ -23,8 +23,16 @@ slot.
   made. A forgotten password is not recovered this way; the written recovery
   phrase still is the only way back. The screen says so.
 - The wallet says "a locked copy is in your account" only after `save` **and** a
-  `load` that returned the same text. A password change makes the copy `stale`.
-- Fetching adds wallets this device lacks. It never replaces one that is here.
+  `load` that returned the same text. Changing the password, the account index or
+  the network makes the copy `stale`.
+- Each time the card is drawn it asks `list()` whether the account still has the
+  copy. Gone, it says so and offers to save again. No answer, it says the copy
+  could not be checked.
+- Fetching adds wallets this device lacks. It never replaces one that is here. A
+  copy that cannot be read is skipped and counted; the others still arrive.
+- The address in a copy is only a claim. The list hides it until the first
+  opening has derived it from the vault, and then stores the derived one. Until
+  then, restoring a phrase never replaces that wallet by matching its address.
 
 This is separate from typing a recovery phrase, which stays closed for the reason
 in `src/components/wallet/phraseRestore.ts`.
@@ -39,6 +47,12 @@ data binds wallet id, DID and `keyRef`.
 - Turning it on takes the wallet password first; the phone is asked only after.
 - The password always works, and is the way in when the phone is lost.
 - Changing the password or restoring from the phrase deletes the slot.
+- A slot belongs to the DID that made it. Signed in as another DID, the owner sees
+  that it exists and can turn it off. Signed out, the web page draws no card and
+  shows nothing of it.
+- Cancel ends the wait at once, whether or not the host heeds the signal. So does
+  another DID signing in. A key that arrives later is wiped, and a derivation
+  already running does not open the wallet.
 - Showing the phrase, exporting, changing the password, removing the wallet and
   switching account or network take the password, never the DID.
 
@@ -74,8 +88,8 @@ The wallet cannot check these.
 **Saying why it failed**
 
 - Reject with `{ ownerMessage }`, in the owner's language, when the owner should
-  read the reason. Anything else goes to the console, and the wallet shows its
-  own sentence.
+  read the reason. It is shown even when the error carries other fields. Anything
+  else goes to the console, and the wallet shows its own sentence.
 
 **Keeping the copy**
 
@@ -86,6 +100,8 @@ The wallet cannot check these.
 - Then split it into shards, with a signed pointer to them.
 - `save` resolves once the copy is stored for good. `load` reads it from there,
   not from a cache.
+- `list` names every copy the account holds now, and rejects when it cannot tell.
+  An empty answer means there is none. It is called each time the card is drawn.
 - When the account key is replaced, keep the old one readable or report the copy
   as missing.
 
@@ -98,12 +114,14 @@ The wallet cannot check these.
 | Who sees the seed in the clear? | The page, while opening. Not the host's server, the relay, or the account storage. |
 | Who answers "is this the owner"? | The app: approval on the phone plus the DID signature, verified in the page. |
 | Who checks the copy? | The wallet, by reading it back; its vault checks itself when opened. |
+| Who checks the address in a copy? | The wallet, by deriving it at the first opening. |
 
 | Attack | Outcome |
 |---|---|
 | Relaying a QR code so the owner approves a stranger's request | For a copy: the stranger gets a vault still locked by the password. For the key: useless without the slot, which never leaves the device. |
 | Stealing the device's storage | The slot needs the app's key; the vault needs the password. |
 | Stealing the account storage | Sealed for the account, and inside it a vault locked by the password. A weak password can be guessed offline by whoever breaks the first layer. |
+| Changing the address in a stored copy, so deposits go elsewhere | It is never shown; the first opening derives the real one. |
 | A malicious host page | Not defended. It can read what is typed and the opened keys, with or without these features. |
 
 ### Limits to know

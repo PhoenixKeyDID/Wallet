@@ -57,6 +57,11 @@ export type StoredWallet = {
   derivation?: "cip1852";
   /** Present when the owner turned on opening with their Phoenix DID. */
   didSlot?: DidSlot;
+  /**
+   * `firstAddress` came with a copy from the account and nothing here derived
+   * it yet. Not shown until the first opening replaces it.
+   */
+  addressUnproven?: true;
   /** The copy in the owner's Phoenix account, once it was read back. */
   backup?: BackupMark;
 };
