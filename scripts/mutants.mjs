@@ -207,6 +207,7 @@ const TESTS = [
   // that keeps the one it was made with.
   "src/lib/keystore/__tests__/derivation.test.ts",
   "src/lib/keystore/__tests__/storage-context.test.ts",
+  "src/lib/keystore/__tests__/storage.idb.test.ts",
   "src/lib/keystore/__tests__/session.test.ts",
   // What an indexer may claim: protocol parameters, deposits, the chain tip.
   "src/lib/cardano/__tests__/hostile-page.test.ts",
@@ -4796,7 +4797,7 @@ const MUTANTS = [
     name: "phoenix-account: an edit writes outside the read's transaction",
     file: STORAGE,
     from: "          s.put(next);",
-    to: "          void vaultStore().put(next); /* MUT_EDIT_TWO_TRANSACTIONS */",
+    to: "          vaultStore().put(next).catch(() => {}); /* MUT_EDIT_TWO_TRANSACTIONS */",
     marker: "MUT_EDIT_TWO_TRANSACTIONS",
   },
   {
