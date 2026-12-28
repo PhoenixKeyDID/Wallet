@@ -650,7 +650,7 @@
   "account_copy_remove_confirm": "移除",
   "backup_malformed": "您 Phoenix 账户中的副本不完整或已损坏。",
   "did_unlock_title": "使用 DID 打开",
-  "did_unlock_intro": "在手机上批准，无需在本设备输入密码。密码仍然有效。输入一次密码即可开启。",
+  "did_unlock_intro": "在手机上批准，无需在本设备输入密码。请保留密码：如果手机丢失，仍可在此用密码打开钱包。输入一次密码即可开启。",
   "did_unlock_on": "已在本设备开启。任何能在您的 Phoenix 应用中批准的人都可以在此打开此钱包。更改钱包密码会关闭此功能。",
   "did_unlock_other": "已在本设备由另一个 Phoenix DID 开启。任何能在该账户中批准的人都可以在此打开此钱包。如果不是您本人，请关闭。",
   "did_unlock_enable": "开启",

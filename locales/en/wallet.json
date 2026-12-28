@@ -650,7 +650,7 @@
   "account_copy_remove_confirm": "Remove it",
   "backup_malformed": "The copy in your Phoenix account is incomplete or damaged.",
   "did_unlock_title": "Open with your DID",
-  "did_unlock_intro": "Approve on your phone instead of typing the password on this device. The password keeps working. Enter it once to turn this on.",
+  "did_unlock_intro": "Approve on your phone instead of typing the password on this device. Keep the password: it opens the wallet here if you lose the phone. Enter it once to turn this on.",
   "did_unlock_on": "On for this device. Anyone who can approve in your Phoenix app can open this wallet here. Changing the wallet password turns this off.",
   "did_unlock_other": "On for this device, by another Phoenix DID. Anyone who can approve in that account can open this wallet here. Turn it off if that is not you.",
   "did_unlock_enable": "Turn on",
