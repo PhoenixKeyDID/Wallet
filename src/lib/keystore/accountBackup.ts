@@ -45,37 +45,39 @@ export function backupRecord(w: StoredWallet): string {
 export function walletFromBackup(text: string): StoredWallet {
   let r: Record<string, unknown>;
   try {
-    r = JSON.parse(text) as Record<string, unknown>;
+    r = (JSON.parse(text) ?? {}) as Record<string, unknown>;
   } catch {
     throw new VaultError("backup_malformed");
   }
-  const bad =
-    r === null ||
-    typeof r !== "object" ||
-    r.kind !== KIND ||
-    r.v !== 1 ||
-    typeof r.id !== "string" ||
-    !/^[0-9a-f]{16}$/.test(r.id) ||
-    typeof r.label !== "string" ||
-    typeof r.firstAddress !== "string" ||
-    typeof r.createdAt !== "string" ||
-    !(r.network === 0 || r.network === 1 || r.network === 2) ||
-    !Number.isInteger(r.accountIndex) ||
-    (r.accountIndex as number) < 0 ||
-    (r.accountIndex as number) >= 2 ** 31 ||
-    !(r.derivation === "cip1852" || r.derivation === "library");
-  if (bad) throw new VaultError("backup_malformed");
+  const { kind, v, id, label, firstAddress, createdAt, network, accountIndex, derivation } = r;
+  if (
+    kind !== KIND ||
+    v !== 1 ||
+    typeof id !== "string" ||
+    !/^[0-9a-f]{16}$/.test(id) ||
+    typeof label !== "string" ||
+    typeof firstAddress !== "string" ||
+    typeof createdAt !== "string" ||
+    !(network === 0 || network === 1 || network === 2) ||
+    typeof accountIndex !== "number" ||
+    !Number.isInteger(accountIndex) ||
+    accountIndex < 0 ||
+    accountIndex >= 2 ** 31 ||
+    !(derivation === "cip1852" || derivation === "library")
+  ) {
+    throw new VaultError("backup_malformed");
+  }
   const vault: Vault = vaultFromJson(JSON.stringify(r.vault ?? null));
   return {
-    id: r.id as string,
-    label: r.label as string,
+    id,
+    label,
     vault,
-    firstAddress: r.firstAddress as string,
-    network: r.network as number,
-    createdAt: r.createdAt as string,
-    accountIndex: r.accountIndex as number,
+    firstAddress,
+    network,
+    createdAt,
+    accountIndex,
     // Absent means "library": see `StoredWallet.derivation`.
-    ...(r.derivation === "cip1852" ? { derivation: "cip1852" as const } : {}),
+    ...(derivation === "cip1852" ? { derivation } : {}),
   };
 }
 

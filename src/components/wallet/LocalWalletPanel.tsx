@@ -737,7 +737,7 @@ export function LocalWalletPanel({
       const key = await phoenixAccount.requestUnlockKey({
         keyRef: slot.keyRef,
         signal: ctl.signal,
-        onRequest: setPhoneShown,
+        onRequest: (shown) => setPhoneShown(shown),
       });
       try {
         const back = await pageOnScreen(ctl.signal);
