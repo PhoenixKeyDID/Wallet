@@ -92,7 +92,7 @@
   "uncertain_not_kept": "Ví KHÔNG lưu được mã này — đóng tab là mất. Hãy sao nó ra chỗ khác ngay bây giờ.",
   "uncertain_checked_cta": "Tôi đã tra xong — cho tôi làm tiếp",
   "uncertain_blocked": "Có một giao dịch của ví này chưa rõ kết quả. Hãy tra mã của nó trước — thông báo ở đầu màn hình này có mã đó.",
-  "device_clock_behind": "Đồng hồ trên máy này lệch với giờ của mạng, nên giao dịch tạo lúc này sẽ hết hạn ngay. Hãy bật tự động đặt ngày giờ rồi thử lại. Chưa gửi gì.",
+  "device_clock_behind": "Đồng hồ trên máy này lệch với giờ của mạng, nên giao dịch tạo lúc này sẽ hết hạn trước khi kịp được xác nhận. Hãy bật tự động đặt ngày giờ rồi thử lại. Chưa gửi gì.",
   "recipients_title": "Người nhận",
   "remove": "Xoá",
   "send_multi_note_mainnet": "Bạn đang gửi ADA thật trên mainnet — giao dịch gửi đi không lấy lại được. Tính năng gửi đang thử nghiệm, chưa kiểm định.",

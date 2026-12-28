@@ -442,9 +442,10 @@ const SLOT_ZERO_UNIX: Record<PhoenixNetwork, number> = {
   2: 1_666_656_000,
 };
 
-/** How far the tip may run ahead of this device's clock: ten minutes, well inside
- *  the two hours a transaction is given. */
-const MAX_CLOCK_LAG_SLOTS = 600;
+/** How far the tip may run ahead of this device's clock. A transaction is given
+ *  7200 slots counted from the clock, so a lag eats into them one for one: up to
+ *  this much still leaves ten minutes to sign, send and be put in a block. */
+const MAX_CLOCK_LAG_SLOTS = 7200 - 600;
 
 /** The message, and locale key, of the refusal in `clampTipToClock`. */
 export const DEVICE_CLOCK_BEHIND = "device_clock_behind";
@@ -458,8 +459,9 @@ export const DEVICE_CLOCK_BEHIND = "device_clock_behind";
  * paid again. A tip behind the clock only shortens the validity, so it stands.
  *
  * Far ahead, one of the two is wrong and this device cannot tell which. Counting
- * from its own clock would build a transaction that has already expired when the
- * clock is the slow one, so nothing is built and the message names the clock.
+ * from its own clock would build a transaction that has expired, or is about to,
+ * when the clock is the slow one, so nothing is built and the message names the
+ * clock. A smaller lag (an hour, from a wrong time zone) still sends.
  */
 export function clampTipToClock(tip: number, network: PhoenixNetwork, nowMs = Date.now()): number {
   const clockSlot = Math.floor(nowMs / 1000) - SLOT_ZERO_UNIX[network];

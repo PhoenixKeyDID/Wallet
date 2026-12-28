@@ -168,12 +168,15 @@ describe("the chain tip against this device's clock", () => {
 
   it("a tip a little ahead of the clock is brought back to it, on every network", () => {
     expect(clampTipToClock(174_000_600, 1, NOW)).toBe(174_000_000);
+    // A clock set an hour slow still sends; ten minutes of validity is the least left.
+    expect(clampTipToClock(174_003_600, 1, NOW)).toBe(174_000_000);
+    expect(clampTipToClock(174_006_600, 1, NOW)).toBe(174_000_000);
     expect(clampTipToClock(700, 0, (100 + 1_655_683_200) * 1000)).toBe(100);
     expect(clampTipToClock(700, 2, (100 + 1_666_656_000) * 1000)).toBe(100);
   });
 
   it("a tip far ahead of the clock builds nothing: a slow clock would give an expired transaction", () => {
-    expect(() => clampTipToClock(174_000_601, 1, NOW)).toThrow("device_clock_behind");
+    expect(() => clampTipToClock(174_006_601, 1, NOW)).toThrow("device_clock_behind");
     expect(() => clampTipToClock(174_000_000 + 3 * 3600, 1, NOW)).toThrow("device_clock_behind");
     expect(() => clampTipToClock(9_999_999_999, 0, (100 + 1_655_683_200) * 1000)).toThrow("device_clock_behind");
   });
