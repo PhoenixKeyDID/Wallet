@@ -304,4 +304,11 @@ describe("extraChainOrigins > a Koios root is a host the bundle calls too", () =
     expect(() => extraChainOrigins({ VITE_KOIOS_BASE_PREPROD: "/koios/preprod" })).toThrow(/path on a web site/);
     expect(() => extraChainOrigins({ VITE_KOIOS_BASE_PREPROD: "http://localhost" })).toThrow(/not https/);
   });
+
+  it("is refused at build time when the wallet would refuse it on every read", () => {
+    const build = (base: string) => () => extraChainOrigins({ VITE_KOIOS_BASE_PREPROD: base });
+    expect(build("https://koios.example/api/v1")).toThrow(/must be the root/);
+    expect(build("https://koios.example/")).toThrow(/must not end with/);
+    expect(build("https://koios.example?x=1")).toThrow(/no query/);
+  });
 });

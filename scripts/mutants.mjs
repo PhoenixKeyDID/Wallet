@@ -121,6 +121,7 @@ const DERIVE = "src/lib/keystore/derive.ts";
 const STORAGE = "src/lib/keystore/storage.ts";
 const SESSION = "src/lib/keystore/session.ts";
 const TESTS = [
+  "src/lib/cardano/__tests__/koiosBase.test.ts",
   // A build-time key with no base: refused, never sent to a vendor default.
   "src/lib/cardano/__tests__/chainEnv.test.ts",
   "extension/manifestForBuild.test.ts",
@@ -2614,6 +2615,20 @@ const MUTANTS = [
     from: '      if (typeof d !== "object" || typeof d.bytes !== "string") {',
     to: "      if (false /* MUT_KOIOS_DATUM_SHAPE */) {",
     marker: "MUT_KOIOS_DATUM_SHAPE",
+  },
+  {
+    name: "koios base: a path that parses to another host is read as this site",
+    file: "src/lib/cardano/chainSource.ts",
+    from: "    if (u.origin !== site) throw",
+    to: "    if (false /* MUT_KOIOS_OTHER_HOST */) throw",
+    marker: "MUT_KOIOS_OTHER_HOST",
+  },
+  {
+    name: "koios base: the extension builds against a root it will refuse to read",
+    file: "extension/vite.config.ts",
+    from: "    if (koiosRoot) resolveKoiosRoot(koiosRoot, null);",
+    to: "    void resolveKoiosRoot; /* MUT_KOIOS_BUILD_UNCHECKED */",
+    marker: "MUT_KOIOS_BUILD_UNCHECKED",
   },
   {
     name: "Blockfrost reader: drifts back to skipping every datum",
