@@ -101,7 +101,9 @@ export function validateChainSource(src: ChainSource): void {
   if (u.username || u.password) {
     throw new Error(`chain source: "${src.base}" must carry no username or password`);
   }
-  if (u.search || u.hash) throw new Error(`chain source: "${src.base}" must carry no query or fragment`);
+  // Read from the text: a bare "?" or "#" at the end parses to an empty query, and
+  // every path added after it would land in the query instead.
+  if (/[?#]/.test(src.base)) throw new Error(`chain source: "${src.base}" must carry no query or fragment`);
   if (src.base.endsWith("/")) throw new Error(`chain source: "${src.base}" must not end with "/"`);
 }
 

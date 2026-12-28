@@ -68,6 +68,8 @@ describe("koios base > values that are refused before any request", () => {
     ["https://koios.example/", /must not end with/],
     ["https://koios.example/api/v1", /must be the root/],
     ["https://u:p@koios.example", /username or password/],
+    ["https://koios.example?", /no query or fragment/],
+    ["/koios/preprod#", /no query or fragment/],
   ])("%s", async (value, why) => {
     at("https://phoenixkey.me/wallet");
     vi.stubEnv("NEXT_PUBLIC_KOIOS_BASE_PREPROD", value);

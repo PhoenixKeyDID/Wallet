@@ -2624,6 +2624,13 @@ const MUTANTS = [
     marker: "MUT_KOIOS_OTHER_HOST",
   },
   {
+    name: "koios base: a root ending in a bare question mark is accepted",
+    file: "src/lib/cardano/chainSource.ts",
+    from: "  if (/[?#]/.test(src.base)) throw",
+    to: "  if (u.search || u.hash /* MUT_KOIOS_EMPTY_QUERY */) throw",
+    marker: "MUT_KOIOS_EMPTY_QUERY",
+  },
+  {
     name: "koios base: the extension builds against a root it will refuse to read",
     file: "extension/vite.config.ts",
     from: "    if (koiosRoot) resolveKoiosRoot(koiosRoot, null);",

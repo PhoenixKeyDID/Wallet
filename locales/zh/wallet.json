@@ -82,6 +82,7 @@
   "custody_balance_unread": "这次未能读取您托管钱包的余额。这并不表示钱包为空 — 请稍后再试。",
   "phoenix_no_backend": "未找到该 DID 的钱包。可能尚未注册，或系统繁忙 — 请稍后再试。",
   "balance_unavailable": "未读取到余额——回复没有到达此页面。地址显示如下。",
+  "chain_read_not_set_up": "此网站尚未设置好读取 Cardano 的这部分数据。您的资金不受影响。",
   "balance_loading": "正在读取余额…",
   "local_balance_loading": "正在读取余额…",
   "fiat_testnet_note": "测试网络 — 此余额不是真实资金，也没有汇率。",
