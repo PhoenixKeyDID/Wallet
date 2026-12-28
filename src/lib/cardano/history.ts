@@ -440,18 +440,23 @@ export async function fetchTxDetails(
   if (txHashes.length === 0) return { entries: [], unreadable: [] };
   const own = new Set(ownAddresses);
   const ownStake = new Set(ownStakeAddresses);
-  const rows = await koios<KoiosTx[]>(network, "/tx_info", {
-    _tx_hashes: txHashes,
-    _inputs: true,
-    _withdrawals: true,
-    _assets: true,
-    _certs: true,
-  });
-  // Asked for N, told about fewer: a transaction the listing named has no
-  // detail. Mapping what came back would drop it from the history with nothing
-  // said, in a module built on refusing rather than being quietly short.
-  if (rows.length !== txHashes.length) {
-    bad("the indexer did not describe every transaction it listed");
+  const rows: KoiosTx[] = [];
+  for (let at = 0; at < txHashes.length; at += TX_INFO_BATCH) {
+    const asked = txHashes.slice(at, at + TX_INFO_BATCH);
+    const told = await koios<KoiosTx[]>(network, "/tx_info", {
+      _tx_hashes: asked,
+      _inputs: true,
+      _withdrawals: true,
+      _assets: true,
+      _certs: true,
+    });
+    // Asked for N, told about fewer: a transaction the listing named has no
+    // detail. Mapping what came back would drop it from the history with nothing
+    // said, in a module built on refusing rather than being quietly short.
+    if (told.length !== asked.length) {
+      bad("the indexer did not describe every transaction it listed");
+    }
+    rows.push(...told);
   }
 
   /*
@@ -561,6 +566,12 @@ export type HistoryPage = {
 /** Rows in one page of history, and how far "Show more" may widen it. */
 export const HISTORY_PAGE = 25;
 export const HISTORY_MAX = 200;
+/**
+ * Transactions asked about in one request. Koios refuses a body over 5120 bytes
+ * (measured 2026-12-29 on mainnet and preprod: 5100 answers 200, 5130 answers
+ * 413) and a hash takes 67 of them, so one question for `HISTORY_MAX` fails.
+ */
+const TX_INFO_BATCH = 50;
 
 export async function fetchHistory(
   network: PhoenixNetwork,

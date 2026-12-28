@@ -142,7 +142,7 @@ export function chainSourceFromEnv(network: PhoenixNetwork, env: BuildEnv): Chai
  *
  * The value is the **root**, and `/api/v1/…` is appended here, so one value is
  * one server whichever version this wallet calls. It is either an absolute URL
- * or a path on the page's own origin (`/koios/preprod`).
+ * or a path on the page's own origin (`/koios-api/preprod`).
  */
 export function koiosRootFromEnv(network: PhoenixNetwork, env: BuildEnv): string | null {
   return pick(env, `KOIOS_BASE_${SUFFIX[network]}`) ?? null;

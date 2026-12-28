@@ -1281,6 +1281,20 @@ const MUTANTS = [
     ],
   },
   {
+    name: "history: every transaction is asked about in one body Koios refuses",
+    file: HISTORY,
+    from: "const TX_INFO_BATCH = 50;",
+    to: "const TX_INFO_BATCH = 200; /* MUT_TX_INFO_ONE_BODY */",
+    marker: "MUT_TX_INFO_ONE_BODY",
+  },
+  {
+    name: "history: a short answer to one request goes unsaid",
+    file: HISTORY,
+    from: "    if (told.length !== asked.length) {",
+    to: "    if (false /* MUT_TX_INFO_SHORT */) {",
+    marker: "MUT_TX_INFO_SHORT",
+  },
+  {
     name: "withdrawal ownership filter removed (a stranger's reward counts as ours)",
     file: HISTORY,
     from: "    if (ownStakeAddresses.has(stake)) withdrawn += amount;",
