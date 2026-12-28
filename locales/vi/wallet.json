@@ -658,6 +658,7 @@
   "did_unlock_cta": "Mở bằng DID",
   "did_unlock_scan": "Mở app Phoenix, quét mã này rồi duyệt. Chỉ duyệt yêu cầu do chính bạn vừa mở.",
   "did_unlock_same_phone": "Mở app Phoenix trên máy này",
+  "did_unlock_other_device": "Đang mở trang này trên chính điện thoại? Hãy bật ở một thiết bị khác, như máy tính.",
   "did_unlock_bad_code": "Không hiện được mã từ tài khoản Phoenix. Hãy thử lại.",
   "did_unlock_late": "Đã duyệt, nhưng trang này không được mở lại kịp. Hãy thử lại.",
   "did_key_invalid": "App Phoenix gửi về khoá mà ví không dùng được. Hãy mở bằng mật khẩu.",

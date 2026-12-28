@@ -65,6 +65,7 @@ import {
 import { fetchAddressBalance, type PhoenixNetwork } from "@/lib/cardano";
 import { mainnetSpendingBlocked } from "@/lib/cardano/mainnetGate";
 import { BalanceView, type DisplayAsset } from "./BalanceView";
+import { chainReadError } from "./chainReadError";
 import { AssetList } from "./BalanceView";
 import { announceNoticesStale, type BalanceState } from "./moneyNotice";
 import { WalletTabs, type WalletTab } from "./WalletTabs";
@@ -625,7 +626,9 @@ export function LocalWalletPanel({
     let provenAddress: string | null = null;
     try {
       acct = await accountFromEntropy(entropy, index, target, undefined, derivationOf(w));
-      if (w.addressUnproven) {
+      // Also when it is an address of the other network: the wallet was moved, and
+      // the list would go on showing where it used to receive.
+      if (w.addressUnproven || w.firstAddress.startsWith("addr1") !== (target === 1)) {
         const first = index === 0 ? acct : await accountFromEntropy(entropy, 0, target, undefined, derivationOf(w));
         try {
           provenAddress = primaryAddress(first);
@@ -684,12 +687,9 @@ export function LocalWalletPanel({
       // Onto the record as it is now, not the one read before the derivation:
       // another window may have changed its password in those seconds, and
       // writing the old copy back would bring the old password back with it.
-      const now = await store.get(w.id);
-      if (now) {
-        const proven = provenAddress === null ? {} : { firstAddress: provenAddress, addressUnproven: undefined };
-        await store.put({ ...now, accountIndex: index, network: target, ...proven });
-        await refresh();
-      }
+      const proven = provenAddress === null ? {} : { firstAddress: provenAddress, addressUnproven: undefined };
+      await store.edit(w.id, (now) => now && { ...now, accountIndex: index, network: target, ...proven });
+      await refresh();
     }
     setStep("open");
     void loadBalance(acct);
@@ -741,6 +741,8 @@ export function LocalWalletPanel({
     return () => {
       phoneRequest.current?.abort();
       fetchRequest.current?.abort();
+      // What it had come to belongs to the DID that has just left.
+      fetchRequest.current = null;
     };
   }, [phoenixAccount?.did]);
 
@@ -780,9 +782,7 @@ export function LocalWalletPanel({
         onRequest: (shown) => setPhoneShown(shown),
       });
       try {
-        const back = await pageOnScreen(ctl.signal);
-        if (ctl.signal.aborted) return;
-        if (!back) throw { key: "did_unlock_late" };
+        if (!(await pageOnScreen(ctl.signal))) throw { key: "did_unlock_late" };
         // The slot as it is now: a password change meanwhile has ended it.
         await openAccount(
           w.id,
@@ -942,7 +942,7 @@ export function LocalWalletPanel({
     } finally {
       if (unread > 0) said.unshift(t("account_restore_unread", { n: unread }));
       if (added > 0) said.unshift(t("account_restore_done", { n: added }));
-      setAccountRestore(said.join(" ") || null);
+      if (fetchRequest.current === ctl) setAccountRestore(said.join(" ") || null);
       setFetching(false);
     }
   };
@@ -1080,12 +1080,14 @@ export function LocalWalletPanel({
       const w = await store.get(activeId);
       if (!w) throw new Error("local_wallet_missing");
       const vault = await changeVaultPassword(w.vault, oldPw, newPw);
-      const saved = await store.get(activeId);
-      if (!saved) throw new Error("local_wallet_missing");
       // A person changes the password to shut somebody out. A slot turned on by
       // whoever knew the old one would leave them a way in, so it goes too.
-      const { didSlot: _ended, ...now } = saved;
-      await store.put({ ...now, vault });
+      const kept = await store.edit(activeId, (saved) => {
+        if (!saved) return undefined;
+        const { didSlot: _ended, ...now } = saved;
+        return { ...now, vault };
+      });
+      if (!kept) throw new Error("local_wallet_missing");
       await refresh();
       if (session.epoch() !== epoch) return;
       setOldPw("");
@@ -1221,7 +1223,7 @@ export function LocalWalletPanel({
       if (!current()) return;
       // A dead indexer must not look like an empty wallet.
       setBalanceState("failed");
-      toastApiError(e);
+      toastApiError(chainReadError(e, t));
     }
   };
 

@@ -658,6 +658,7 @@
   "did_unlock_cta": "DID で開く",
   "did_unlock_scan": "Phoenix アプリを開き、このコードを読み取って承認してください。自分で始めたリクエストだけを承認してください。",
   "did_unlock_same_phone": "このスマートフォンの Phoenix アプリを開く",
+  "did_unlock_other_device": "このページをスマートフォンで開いている場合は、パソコンなど別の端末から有効にしてください。",
   "did_unlock_bad_code": "Phoenix アカウントのコードを表示できませんでした。もう一度お試しください。",
   "did_unlock_late": "承認されましたが、時間内にこのページに戻りませんでした。もう一度お試しください。",
   "did_key_invalid": "Phoenix アプリから届いた鍵はこのウォレットでは使えません。パスワードで開いてください。",

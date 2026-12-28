@@ -251,9 +251,9 @@ function tx<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<
         // A request's `error` bubbles here BEFORE the transaction aborts, and
         // `t.error` is only set by that abort — so at this point it is still
         // null and the real cause (ConstraintError, DataError…) lives on the
-        // request. This reject wins; the later one from `onabort` is ignored.
-        t.onerror = () => {
-          reject(req.error ?? t.error ?? new Error("indexeddb_request_failed"));
+        // request that failed, which for an edit is not the one it began with. This reject wins; the later one from `onabort` is ignored.
+        t.onerror = (event) => {
+          reject((event.target as IDBRequest).error ?? t.error ?? new Error("indexeddb_request_failed"));
         };
       }),
   );

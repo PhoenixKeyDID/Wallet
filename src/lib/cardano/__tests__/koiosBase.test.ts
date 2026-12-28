@@ -8,7 +8,7 @@
  * the extension.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { KoiosBaseMissingError, chainReadHost, koios } from "../provider";
+import { KoiosBaseError, KoiosBaseMissingError, chainReadHost, koios } from "../provider";
 import { getStakeAccountState } from "../staking";
 
 const at = (href: string) => vi.stubGlobal("location", new URL(href));
@@ -74,7 +74,9 @@ describe("koios base > values that are refused before any request", () => {
     at("https://phoenixkey.me/wallet");
     vi.stubEnv("NEXT_PUBLIC_KOIOS_BASE_PREPROD", value);
     const spy = answering();
-    await expect(koios(0, "/tip")).rejects.toThrow(why);
+    const refused = await koios(0, "/tip").catch((err: unknown) => err);
+    expect(refused).toBeInstanceOf(KoiosBaseError);
+    expect((refused as Error).message).toMatch(why);
     expect(spy).not.toHaveBeenCalled();
   });
 

@@ -29,10 +29,13 @@ slot.
   asks `list()` whether the account still has the copy, and under which `rev`.
   Gone, or another `rev` because another device saved over it, it says which and
   offers to save again. No answer, it says the copy could not be checked. What
-  the card itself has just read back beats a list that lags.
+  the card itself has just read back beats a list that lags. A later save that
+  fails or is called off ends that: it may have replaced the copy, so the card
+  asks again.
 - Saving and fetching wait as long as the host does, because it may be asking the
   owner. Each has a Cancel, and neither holds up the password or the DID switch.
-  Another DID signing in ends a fetch.
+  Another DID signing in ends a fetch, and what it had come to is not shown to
+  them.
 - Fetching adds wallets this device lacks. It never replaces one that is here,
   even one that arrived while its copy was loading. A
   copy that cannot be read, or whose vault could not open with any password, is
@@ -74,7 +77,7 @@ has to release one, much as it grants a session key.
 Leaving for the app hides the page, and a hidden page locks the wallet. Opening
 still works: the key waits up to three minutes, by the clock, for the page to come back.
 **Turning it on does not**: the lock closes the wallet and drops the request.
-Turn it on from a device other than the phone.
+So turning it on shows no same-phone link, and says to use another device.
 
 ## 3. What the host and the SDK must guarantee
 
@@ -95,6 +98,8 @@ The wallet cannot check these.
 - The app shows the page's origin and allows only origins on its list.
 - The key is a fixed function of (DID, `keyRef`, origin). Rotating a device key
   must not change it, or every slot stops opening.
+- `signal` also fires when the wallet refuses the code it was given. Nothing sent
+  to `onRequest` after the request has ended is shown.
 
 **Saying why it failed**
 

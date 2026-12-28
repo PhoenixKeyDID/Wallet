@@ -4660,13 +4660,6 @@ const MUTANTS = [
     marker: "MUT_ACCOUNT_RESTORE_OVERWRITES",
   },
   {
-    name: "phoenix-account: an approval after Cancel still opens the wallet",
-    file: PANEL,
-    from: "        const back = await pageOnScreen(ctl.signal);\n        if (ctl.signal.aborted) return;",
-    to: "        const back = await pageOnScreen(ctl.signal); /* MUT_DID_UNLOCK_AFTER_CANCEL */",
-    marker: "MUT_DID_UNLOCK_AFTER_CANCEL",
-  },
-  {
     name: "phoenix-account: the phone is asked before the password is proved",
     file: PANEL,
     from: "      (await openVault(w.vault, password)).fill(0);\n      if (signal.aborted) return null;",
@@ -4676,8 +4669,8 @@ const MUTANTS = [
   {
     name: "phoenix-account: a password change leaves DID opening on",
     file: PANEL,
-    from: "      const { didSlot: _ended, ...now } = saved;\n      await store.put({ ...now, vault });",
-    to: "      const now = saved; /* MUT_DID_SLOT_SURVIVES_PASSWORD */\n      await store.put({ ...now, vault });",
+    from: "        const { didSlot: _ended, ...now } = saved;\n        return { ...now, vault };",
+    to: "        const now = saved; /* MUT_DID_SLOT_SURVIVES_PASSWORD */\n        return { ...now, vault };",
     marker: "MUT_DID_SLOT_SURVIVES_PASSWORD",
   },
   {
@@ -4746,8 +4739,8 @@ const MUTANTS = [
   {
     name: "phoenix-account: Cancel waits for a host that ignores it",
     file: PHOENIX_ACCOUNT,
-    from: "    signal.addEventListener(\"abort\", stop, { once: true });",
-    to: "    /* MUT_CANCEL_NEEDS_HOST */",
+    from: "    signal.addEventListener(\"abort\", stop, { once: true });\n    const show",
+    to: "    signal.addEventListener(\"abort\", () => asking.abort(), { once: true }); /* MUT_CANCEL_NEEDS_HOST */\n    const show",
     marker: "MUT_CANCEL_NEEDS_HOST",
   },
   {
@@ -4805,6 +4798,76 @@ const MUTANTS = [
     from: "          s.put(next);",
     to: "          void vaultStore().put(next); /* MUT_EDIT_TWO_TRANSACTIONS */",
     marker: "MUT_EDIT_TWO_TRANSACTIONS",
+  },
+  {
+    name: "phoenix-account: a copy of one wallet is stored under another's name",
+    file: PANEL,
+    from: "          if (w.id !== id) throw",
+    to: "          if (/* MUT_COPY_ANY_NAME */ false) throw",
+    marker: "MUT_COPY_ANY_NAME",
+  },
+  {
+    name: "phoenix-account: the wallet opens behind a hidden page",
+    file: PANEL,
+    from: "        if (!(await pageOnScreen(ctl.signal))) throw",
+    to: "        if (/* MUT_OPENS_HIDDEN */ false) throw",
+    marker: "MUT_OPENS_HIDDEN",
+  },
+  {
+    name: "phoenix-account: a failed save leaves the card sure of the old copy",
+    file: PHOENIX_CARD,
+    from: "      if (copied) ask();",
+    to: "      /* MUT_FAILED_SAVE_STILL_HELD */",
+    marker: "MUT_FAILED_SAVE_STILL_HELD",
+  },
+  {
+    name: "phoenix-account: a wallet moved to the other network keeps its old address",
+    file: PANEL,
+    from: "if (w.addressUnproven || w.firstAddress.startsWith(\"addr1\") !== (target === 1)) {",
+    to: "if (w.addressUnproven /* MUT_ADDRESS_OF_OLD_NETWORK */) {",
+    marker: "MUT_ADDRESS_OF_OLD_NETWORK",
+  },
+  {
+    name: "phoenix-account: turning on offers a link that ends it",
+    file: PHOENIX_CARD,
+    from: "{shown?.appLink && !turningOn && (",
+    to: "{shown?.appLink && /* MUT_LINK_WHEN_TURNING_ON */ (",
+    marker: "MUT_LINK_WHEN_TURNING_ON",
+  },
+  {
+    name: "phoenix-account: the last DID's result is shown to the next",
+    file: PANEL,
+    from: "      if (fetchRequest.current === ctl) setAccountRestore(",
+    to: "      /* MUT_RESULT_OUTLIVES_DID */ setAccountRestore(",
+    marker: "MUT_RESULT_OUTLIVES_DID",
+  },
+  {
+    name: "phoenix-account: a request outlives a DID change",
+    file: PANEL,
+    from: "  }, [phoenixAccount?.did]);",
+    to: "  }, [/* MUT_REQUEST_OUTLIVES_DID */]);",
+    marker: "MUT_REQUEST_OUTLIVES_DID",
+  },
+  {
+    name: "phoenix-account: the host is not told its code was refused",
+    file: PHOENIX_ACCOUNT,
+    from: "      reject(why);\n      asking.abort();",
+    to: "      reject(why); /* MUT_HOST_NOT_STOPPED */",
+    marker: "MUT_HOST_NOT_STOPPED",
+  },
+  {
+    name: "phoenix-account: a refused write is reported by its read",
+    file: STORAGE,
+    from: "(event.target as IDBRequest).error ??",
+    to: "/* MUT_EDIT_ERROR_OF_READ */ req.error ??",
+    marker: "MUT_EDIT_ERROR_OF_READ",
+  },
+  {
+    name: "koios base: the owner reads the builder's words when a balance fails",
+    file: PANEL,
+    from: "      toastApiError(chainReadError(e, t));",
+    to: "      toastApiError(e); /* MUT_BALANCE_BUILDER_WORDS */",
+    marker: "MUT_BALANCE_BUILDER_WORDS",
   },
 ];
 

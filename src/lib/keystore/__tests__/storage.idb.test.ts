@@ -10,7 +10,7 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { vaultStore, type StoredWallet } from "../storage";
 
-type Outcome = "complete" | "abort" | "request-error" | "throw";
+type Outcome = "complete" | "abort" | "request-error" | "write-error" | "throw";
 
 type FakeReq = {
   result?: unknown;
@@ -36,7 +36,7 @@ function fakeIndexedDB(outcome: Outcome) {
             error: unknown;
             oncomplete?: () => void;
             onabort?: () => void;
-            onerror?: () => void;
+            onerror?: (event: { target: FakeReq }) => void;
             objectStore: () => unknown;
           } = {
             error: null,
@@ -44,7 +44,7 @@ function fakeIndexedDB(outcome: Outcome) {
               put: (w: StoredWallet) => {
                 // structured clone runs synchronously inside put()
                 if (outcome === "throw") throw new Error("DataCloneError");
-                return request(() => (data.set(w.id, w), w.id));
+                return request(() => (data.set(w.id, w), w.id), outcome === "write-error" || undefined);
               },
               get: (k: string) => request(() => data.get(k)),
               getAll: () => request(() => [...data.values()]),
@@ -53,19 +53,19 @@ function fakeIndexedDB(outcome: Outcome) {
           };
           // A transaction commits once every request made in it has been answered.
           let open = 0;
-          const request = (op: () => unknown) => {
+          const request = (op: () => unknown, fails = outcome === "request-error") => {
             const listeners: (() => void)[] = [];
             const r: FakeReq = { addEventListener: (_type, heard) => listeners.push(heard) };
             open += 1;
             setTimeout(() => {
-              if (outcome === "request-error") {
+              if (fails) {
                 // Spec order (IndexedDB §5.10 then §5.5): the error event
                 // reaches the request and bubbles to the transaction while
                 // `transaction.error` is still null; only the abort that
                 // follows sets it.
                 r.error = new Error("ConstraintError");
                 r.onerror?.();
-                t.onerror?.();
+                t.onerror?.({ target: r });
                 t.error = r.error;
                 t.onabort?.();
                 return;
@@ -158,6 +158,12 @@ describe("idb vault store", () => {
     const f = fakeIndexedDB("abort");
     vi.stubGlobal("indexedDB", f.indexedDB);
     await expect(vaultStore().edit("w1", () => wallet)).rejects.toThrow("QuotaExceededError");
+  });
+
+  it("an edit whose write is refused says why, not that the read went well", async () => {
+    const f = fakeIndexedDB("write-error");
+    vi.stubGlobal("indexedDB", f.indexedDB);
+    await expect(vaultStore().edit("w1", () => wallet)).rejects.toThrow("ConstraintError");
   });
 
   it("a remove whose commit aborts rejects", async () => {

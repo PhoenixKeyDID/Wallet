@@ -13,6 +13,7 @@ import {
   type PhoenixNetwork,
 } from "@/lib/cardano";
 import { BalanceView, type DisplayAsset } from "./BalanceView";
+import { chainReadError } from "./chainReadError";
 import type { BalanceState } from "./moneyNotice";
 import { CopyBtn } from "@/components/CopyBtn";
 
@@ -74,7 +75,7 @@ export function WatchOnlyPanel() {
       setBalanceState("ok");
     } catch (err) {
       setBalanceState("failed");
-      toastApiError(err);
+      toastApiError(chainReadError(err, t));
     } finally {
       setBusy(false);
     }
@@ -107,7 +108,7 @@ export function WatchOnlyPanel() {
       setBalanceState("ok");
     } catch (err) {
       setBalanceState("failed");
-      toastApiError(err);
+      toastApiError(chainReadError(err, t));
     } finally {
       setBusy(false);
     }

@@ -15,19 +15,31 @@ const btnCls =
 const inputCls =
   "w-full rounded-brand-sm border border-border-soft bg-bg0 px-3 py-2 text-sm focus:border-border-amber outline-none";
 
-/** Waiting for the phone: the code to scan, the link for the same phone, and a way out. */
-export function PhoneApproval({ shown, onCancel }: { shown: PhoneRequest | null; onCancel: () => void }) {
+/**
+ * Waiting for the phone: the code to scan, the link for the same phone, and a way
+ * out. Turning it on has no link: going to the app would lock this page and end it.
+ */
+export function PhoneApproval({
+  shown,
+  onCancel,
+  turningOn = false,
+}: {
+  shown: PhoneRequest | null;
+  onCancel: () => void;
+  turningOn?: boolean;
+}) {
   const { t } = useTranslation("wallet");
   return (
     <div className="space-y-3" role="status" data-testid="phone-approval">
       <p className="text-xs text-text-dim">{t("did_unlock_scan")}</p>
+      {turningOn && <p className="text-xs text-text-dim">{t("did_unlock_other_device")}</p>}
       {shown && (
         <div className="flex justify-center rounded-brand-sm bg-white p-3">
           <QRCodeSVG value={shown.qr} size={176} />
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        {shown?.appLink && (
+        {shown?.appLink && !turningOn && (
           <a className={btnCls} href={shown.appLink}>
             {t("did_unlock_same_phone")}
           </a>
@@ -81,20 +93,22 @@ export function PhoenixAccountCard({ backup, didUnlock, copyHeld, saveBackup, en
   const readBack = useRef(false);
   const latest = useRef(copyHeld);
   latest.current = copyHeld;
-  useEffect(() => {
-    if (!copied || readBack.current) return;
-    let gone = false;
+  const asked = useRef(0);
+  const ask = () => {
+    const run = ++asked.current;
     const answer = (now: typeof held) => {
-      if (!gone && !readBack.current) setHeld(now);
+      if (run === asked.current) setHeld(now);
     };
     setHeld("asking");
     latest.current().then(answer, (e) => {
       console.error("[wallet] account copy not checked:", e);
       answer("unknown");
     });
-    return () => {
-      gone = true;
-    };
+  };
+  useEffect(() => {
+    if (!copied || readBack.current) return;
+    ask();
+    return () => void (asked.current += 1);
   }, [copied]);
   const copy = !copied
     ? "none"
@@ -108,9 +122,16 @@ export function PhoenixAccountCard({ backup, didUnlock, copyHeld, saveBackup, en
     setSaveError(null);
     const text = await saveBackup(ctl.signal);
     setSaving(null);
-    if (ctl.signal.aborted) return;
-    if (text !== null) return setSaveError(text);
+    if (ctl.signal.aborted || text !== null) {
+      if (!ctl.signal.aborted) setSaveError(text);
+      // It may have replaced the earlier copy before it failed, so what this
+      // card knew about that one no longer holds.
+      readBack.current = false;
+      if (copied) ask();
+      return;
+    }
     readBack.current = true;
+    asked.current += 1;
     setHeld("held");
   };
 
@@ -179,7 +200,7 @@ export function PhoenixAccountCard({ backup, didUnlock, copyHeld, saveBackup, en
             </button>
           </>
         ) : waiting ? (
-          <PhoneApproval shown={shown} onCancel={() => request.current?.abort()} />
+          <PhoneApproval turningOn shown={shown} onCancel={() => request.current?.abort()} />
         ) : (
           <>
             <p className="text-xs text-text-dim">{t("did_unlock_intro")}</p>

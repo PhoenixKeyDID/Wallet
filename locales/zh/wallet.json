@@ -658,6 +658,7 @@
   "did_unlock_cta": "使用我的 DID 打开",
   "did_unlock_scan": "打开 Phoenix 应用，扫描此代码并批准。只批准您自己发起的请求。",
   "did_unlock_same_phone": "在此手机上打开 Phoenix 应用",
+  "did_unlock_other_device": "正在手机上打开此页面？请改用其他设备（例如电脑）开启。",
   "did_unlock_bad_code": "无法显示来自 Phoenix 账户的代码。请重试。",
   "did_unlock_late": "已批准，但未及时返回此页面。请重试。",
   "did_key_invalid": "Phoenix 应用发送的密钥无法用于此钱包。请使用密码打开。",

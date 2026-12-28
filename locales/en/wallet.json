@@ -658,6 +658,7 @@
   "did_unlock_cta": "Open with my DID",
   "did_unlock_scan": "Open the Phoenix app, scan this code and approve. Approve only a request you started yourself.",
   "did_unlock_same_phone": "Open the Phoenix app on this phone",
+  "did_unlock_other_device": "On the phone itself? Turn this on from another device, such as a computer.",
   "did_unlock_bad_code": "The code from your Phoenix account could not be shown. Try again.",
   "did_unlock_late": "The approval came, but this page was not opened again in time. Try again.",
   "did_key_invalid": "The Phoenix app sent a key this wallet cannot use. Open it with the password.",

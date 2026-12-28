@@ -97,6 +97,14 @@ function publicKoiosBase(network: PhoenixNetwork): string {
   return KOIOS_BASE.preprod;
 }
 
+/** This build's Koios root is missing or malformed. The words are for whoever builds the page. */
+export class KoiosBaseError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "KoiosBaseError";
+  }
+}
+
 /**
  * Thrown on a web page built without a Koios root it can read.
  *
@@ -105,7 +113,7 @@ function publicKoiosBase(network: PhoenixNetwork): string {
  * told them the stake address. So the page asks nobody and says which variable
  * is missing, instead of reporting a healthy server as unreachable.
  */
-export class KoiosBaseMissingError extends Error {
+export class KoiosBaseMissingError extends KoiosBaseError {
   constructor(network: PhoenixNetwork) {
     super(
       `No Koios endpoint this page can read. A browser discards replies from the public Koios ` +
@@ -134,8 +142,11 @@ function koiosBase(network: PhoenixNetwork): string {
     if (onWebPage()) throw new KoiosBaseMissingError(network);
     return publicKoiosBase(network);
   }
-  const base = resolveKoiosRoot(root, onWebPage() ? location.origin : null);
-  return `${base}/api/v1`;
+  try {
+    return `${resolveKoiosRoot(root, onWebPage() ? location.origin : null)}/api/v1`;
+  } catch (err) {
+    throw new KoiosBaseError((err as Error).message);
+  }
 }
 
 /**

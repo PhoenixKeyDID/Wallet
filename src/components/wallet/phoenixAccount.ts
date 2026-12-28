@@ -23,6 +23,7 @@ const RETURN_WINDOW_MS = 3 * 60_000;
  * and only for a while.
  */
 export function pageOnScreen(signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false);
   if (document.visibilityState !== "hidden") return Promise.resolve(true);
   const since = Date.now();
   return new Promise((resolve) => {
@@ -82,6 +83,8 @@ export type PhoenixAccount = {
 
 const KEY_BYTES = 32;
 const QR_BYTES = 2953;
+const BAD_CODE = "did_unlock_bad_code";
+const BAD_KEY = "did_key_invalid";
 
 /** The copies the account names. Throws when the answer is not a list of them. */
 export async function copiesIn(backup: NonNullable<PhoenixAccount["backup"]>) {
@@ -104,46 +107,50 @@ export function untilAborted<T>(signal: AbortSignal, work: Promise<T>): Promise<
 
 /**
  * Ask the phone for a key, and stop waiting the moment the person cancels,
- * whether or not the host heeds `signal`, or the host shows a code that cannot
- * be drawn. A key that arrives after that is wiped here, because nobody is left
- * to do it.
+ * whether or not the host heeds its signal, or the host shows a code that cannot
+ * be drawn. Either one tells the host to stop. A key that arrives after that is
+ * wiped here, because nobody is left to do it.
  */
 export function askPhone(
   account: PhoenixAccount,
   { keyRef, signal, onRequest }: Parameters<PhoenixAccount["requestUnlockKey"]>[0],
 ): Promise<Uint8Array> {
   return new Promise((resolve, reject) => {
+    // The host's own signal: a code that cannot be drawn ends the request too.
+    const asking = new AbortController();
     let ended = false;
     const end = (why: unknown) => {
       ended = true;
       reject(why);
+      asking.abort();
     };
     const stop = () => end(new DOMException("cancelled", "AbortError"));
     if (signal.aborted) return stop();
     signal.addEventListener("abort", stop, { once: true });
-    const asked = account.requestUnlockKey({
-      keyRef,
-      signal,
-      onRequest: (shown) => {
-        if (ended) return;
-        const qr: unknown = shown?.qr;
-        // Drawing one that is too long throws, and takes the whole wallet down.
-        if (typeof qr !== "string" || !qr || new TextEncoder().encode(qr).length > QR_BYTES) {
-          return end({ key: "did_unlock_bad_code" });
-        }
-        onRequest(shown);
-      },
-    });
-    Promise.resolve(asked)
-      .then((key: unknown) => {
-        if (!(key instanceof Uint8Array)) throw { key: "did_key_invalid" };
+    const show = (shown: PhoneRequest) => {
+      if (ended) return;
+      const qr: unknown = shown?.qr;
+      // Drawing one that is too long throws, and takes the whole wallet down.
+      if (typeof qr !== "string" || !qr || new TextEncoder().encode(qr).length > QR_BYTES) {
+        return end({ key: BAD_CODE });
+      }
+      onRequest(shown);
+    };
+    // Inside a promise: a host that throws at once is a refusal like any other.
+    new Promise<unknown>((answer) => answer(account.requestUnlockKey({ keyRef, signal: asking.signal, onRequest: show })))
+      .then((key) => {
+        if (!(key instanceof Uint8Array)) throw { key: BAD_KEY };
         if (ended || key.length !== KEY_BYTES) {
           key.fill(0);
-          throw { key: "did_key_invalid" };
+          throw { key: BAD_KEY };
         }
         resolve(key);
       })
       .catch(reject)
-      .finally(() => signal.removeEventListener("abort", stop));
+      .finally(() => {
+        // Whatever the host shows from here on is for a request that is over.
+        ended = true;
+        signal.removeEventListener("abort", stop);
+      });
   });
 }

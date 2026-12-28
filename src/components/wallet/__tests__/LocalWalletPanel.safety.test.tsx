@@ -66,6 +66,13 @@ vi.mock("@/lib/keystore/storage", async (orig) => {
         ctx.puts.push(w);
         ctx.wallets = ctx.wallets.map((x) => (x.id === w.id ? w : x));
       },
+      edit: async (id: string, change: (now?: FakeWallet) => FakeWallet | undefined) => {
+        const next = change(ctx.wallets.find((w) => w.id === id));
+        if (!next) return false;
+        ctx.puts.push(next);
+        ctx.wallets = ctx.wallets.map((x) => (x.id === id ? next : x));
+        return true;
+      },
       remove: async (id: string) => {
         ctx.removed.push(id);
         ctx.wallets = ctx.wallets.filter((w) => w.id !== id);

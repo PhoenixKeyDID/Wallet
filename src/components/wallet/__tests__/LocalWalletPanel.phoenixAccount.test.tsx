@@ -12,14 +12,19 @@ import { act, render, cleanup, fireEvent, screen, waitFor, within } from "@testi
 import i18next from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import en from "../../../../locales/en/wallet.json";
-import { pageOnScreen, type PhoenixAccount } from "../phoenixAccount";
+import { KoiosBaseMissingError } from "@/lib/cardano/provider";
+import * as toast from "@/lib/toast";
+import { askPhone, pageOnScreen, type PhoenixAccount } from "../phoenixAccount";
 
-const { ADDRESS, PASSWORD, ID, records, opened, deriving } = vi.hoisted(() => ({
+const { ADDRESS, MAINNET, BAD, PASSWORD, ID, records, opened, reading, deriving } = vi.hoisted(() => ({
   ADDRESS: "addr_test1qtestaddressforphoenixaccount",
+  MAINNET: "addr1qmainnetaddressforphoenixaccount",
+  BAD: "vault_bad_password",
   PASSWORD: "correct horse battery staple",
   ID: "0123456789abcdef",
   records: new Map<string, Record<string, unknown>>(),
   opened: [] as string[],
+  reading: { balance: (): unknown => ({ lovelace: BigInt(0), assets: [] }) },
   /** Lets a test hold a derivation open. */
   deriving: { until: Promise.resolve() as Promise<void>, proofFails: false, wiped: 0 },
 }));
@@ -48,7 +53,7 @@ vi.mock("@/lib/keystore", async (orig) => {
     ...real,
     changeVaultPassword: async (v: Record<string, unknown>) => ({ ...v, ct: btoa("y".repeat(32)) }),
     openVault: async (_v: unknown, password: string) => {
-      if (password !== PASSWORD) throw Object.assign(new Error("vault_wrong_password"), { key: "vault_wrong_password" });
+      if (password !== PASSWORD) throw Object.assign(new Error(BAD), { key: BAD });
       return new Uint8Array(16).fill(7);
     },
     accountFromEntropy: async (entropy: Uint8Array, index: number, network: number) => {
@@ -56,9 +61,9 @@ vi.mock("@/lib/keystore", async (orig) => {
       opened.push([...entropy].join());
       return { index, network, external: [{ address: ADDRESS }], internal: [], wipe: () => void (deriving.wiped += 1) };
     },
-    primaryAddress: () => {
+    primaryAddress: (acct: { network: number }) => {
       if (deriving.proofFails) throw new Error("no address");
-      return ADDRESS;
+      return acct.network === 1 ? MAINNET : ADDRESS;
     },
     allAddresses: () => [ADDRESS],
     localPort: () => ({ kind: "local" }),
@@ -67,7 +72,7 @@ vi.mock("@/lib/keystore", async (orig) => {
 });
 vi.mock("@/lib/cardano", async (orig) => {
   const real = (await orig()) as Record<string, unknown>;
-  return { ...real, fetchAddressBalance: async () => ({ lovelace: BigInt(0), assets: [] }) };
+  return { ...real, fetchAddressBalance: async () => reading.balance() };
 });
 
 import { LocalWalletPanel } from "../LocalWalletPanel";
@@ -122,11 +127,15 @@ async function show(account?: PhoenixAccount) {
     resources: { en: { wallet: en } },
     interpolation: { escapeValue: false },
   });
-  return render(
+  const panel = (as?: PhoenixAccount) => (
     <I18nextProvider i18n={i}>
-      <LocalWalletPanel phoenixAccount={account} />
-    </I18nextProvider>,
+      <LocalWalletPanel phoenixAccount={as} />
+    </I18nextProvider>
   );
+  const drawn = render(panel(account));
+  /** The same page, and so the same panel, with another DID signed in. */
+  const signInAs = (did: string) => drawn.rerender(panel(host({ did }).account));
+  return { ...drawn, signInAs };
 }
 
 const button = (name: string) => screen.findByRole("button", { name });
@@ -157,6 +166,7 @@ beforeEach(() => {
   records.clear();
   records.set(ID, wallet());
   opened.length = 0;
+  reading.balance = () => ({ lovelace: BigInt(0), assets: [] });
   Object.assign(deriving, { until: Promise.resolve(), proofFails: false, wiped: 0 });
 });
 afterEach(() => {
@@ -165,6 +175,23 @@ afterEach(() => {
 });
 
 describe("without a Phoenix account", () => {
+  it("keeps the address of the network the wallet was moved to", async () => {
+    records.set(ID, { ...wallet(), network: 1 });
+    await show();
+    await openWithPassword();
+    await waitFor(() => expect(records.get(ID)?.firstAddress).toBe(MAINNET));
+  });
+
+  it("does not tell the owner how the page should have been built", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const said = vi.spyOn(toast, "toastApiError").mockImplementation(() => {});
+    reading.balance = () => Promise.reject(new KoiosBaseMissingError(0));
+    await show();
+    await openWithPassword();
+    await waitFor(() => expect(said).toHaveBeenCalled());
+    expect((said.mock.calls[0]![0] as Error).message).toBe(en.chain_read_not_set_up);
+  });
+
   it("draws nothing about it", async () => {
     await show();
     await openWithPassword();
@@ -325,14 +352,56 @@ describe("the copy, when the account misbehaves", () => {
 
   it("stops fetching when another DID signs in", async () => {
     const { account, load, arrive } = slowFetch();
-    const { rerender } = await show(account);
+    const { signInAs } = await show(account);
     fireEvent.click(await button(en.account_restore_cta));
     await waitFor(() => expect(load).toHaveBeenCalled());
-    rerender(<LocalWalletPanel phoenixAccount={host({ did: "did:prism:somebody-else" }).account} />);
+    signInAs("did:prism:somebody-else");
     arrive();
     await settled();
     expect([...records.keys()]).toEqual([ID]);
     await screen.findByText(en.account_restore_note);
+  });
+
+  it("does not show the last DID's result to the next one", async () => {
+    const { account } = host();
+    const load = async (id: string) => (id === A ? copyOf(A) : new Promise<string>(() => {}));
+    const list = async () => [A, B].map((id) => ({ id, rev: "1" }));
+    const { signInAs } = await show({ ...account, backup: { ...account.backup!, list, load } });
+    fireEvent.click(await button(en.account_restore_cta));
+    await waitFor(() => expect(records.has(A)).toBe(true));
+    signInAs("did:prism:somebody-else");
+    await settled();
+    await screen.findByText(en.account_restore_note);
+  });
+
+  it("does not store a copy under another wallet's name", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await show(copies({ [A]: copyOf(ID, { label: "Swapped in" }) }));
+    fireEvent.click(await button(en.account_restore_cta));
+    await screen.findByText(en.account_restore_unread.replace("{{n}}", "1"));
+    expect([...records.keys()]).toEqual([ID]);
+    expect(records.get(ID)?.label).toBe("Test wallet");
+  });
+
+  it.each(["fails", "is called off"])("asks the account again when saving again %s", async (how) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { account, kept } = host();
+    let ends: Promise<string> | null = null;
+    const load = (id: string) => ends ?? account.backup!.load(id);
+    await show({ ...account, backup: { ...account.backup!, load } });
+    await openWithPassword();
+    fireEvent.click(await button(en.account_backup_cta));
+    await screen.findByText(en.account_backup_current);
+    const before = kept.get(ID)?.rev;
+    ends = how === "fails" ? Promise.resolve("{}") : new Promise(() => {});
+    fireEvent.click(await button(en.account_backup_again));
+    if (how === "fails") await screen.findByText(en.account_backup_unconfirmed);
+    else {
+      await waitFor(() => expect(kept.get(ID)?.rev).not.toBe(before));
+      fireEvent.click(await button(en.local_cancel));
+    }
+    await screen.findByText(en.account_backup_replaced);
+    expect(screen.queryByText(en.account_backup_current)).toBeNull();
   });
 
   it("refuses a list that is not one", async () => {
@@ -434,7 +503,7 @@ describe("opening with the DID", () => {
     await openWithPassword();
     typePassword("not the password");
     fireEvent.click(await button(en.did_unlock_enable));
-    await waitFor(() => expect(cardAlert()).not.toBeNull());
+    await waitFor(() => expect(cardAlert()?.textContent).toBe(en[BAD as keyof typeof en]));
     expect(ask).not.toHaveBeenCalled();
     expect(records.get(ID)?.didSlot).toBeUndefined();
   });
@@ -527,12 +596,12 @@ describe("opening with the DID", () => {
   it("drops the request when another DID signs in", async () => {
     let asked: AbortSignal | undefined;
     const waiting = host({ requestUnlockKey: ({ signal }) => ((asked = signal), new Promise(() => {})) });
-    const { rerender } = await show(waiting.account);
+    const { signInAs } = await show(waiting.account);
     await openWithPassword();
     typePassword(PASSWORD);
     fireEvent.click(await button(en.did_unlock_enable));
     await waitFor(() => expect(asked).toBeDefined());
-    rerender(<LocalWalletPanel phoenixAccount={host({ did: "did:prism:somebody-else" }).account} />);
+    signInAs("did:prism:somebody-else");
     await waitFor(() => expect(asked?.aborted).toBe(true));
   });
 
@@ -589,6 +658,87 @@ describe("opening with the DID", () => {
     seen = "visible";
     document.dispatchEvent(new Event("visibilitychange"));
     expect(await back).toBe(good);
+  });
+
+  it("waits for the page to be back on screen before it opens", async () => {
+    const first = await show(host().account);
+    await openWithPassword();
+    await turnOn();
+    first.unmount();
+
+    await show(host().account);
+    fireEvent.click(await button(en.local_unlock_cta));
+    let seen: DocumentVisibilityState = "hidden";
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => seen);
+    fireEvent.click(await button(en.did_unlock_cta));
+    await settled();
+    expect(opened).toHaveLength(1);
+    seen = "visible";
+    document.dispatchEvent(new Event("visibilitychange"));
+    await button(en.local_account_switch);
+    expect(opened).toHaveLength(2);
+  });
+
+  it("does not wait for the page once called off", async () => {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    expect(await pageOnScreen(AbortSignal.abort())).toBe(false);
+  });
+
+  it("offers the same-phone link to open, not to turn on", async () => {
+    const asking = ({ onRequest }: Parameters<PhoenixAccount["requestUnlockKey"]>[0]) => {
+      onRequest({ qr: "x", appLink: "phoenix-app:unlock" });
+      return new Promise<Uint8Array>(() => {});
+    };
+    const first = await show(host().account);
+    await openWithPassword();
+    await turnOn();
+    const slotted = records.get(ID);
+    first.unmount();
+
+    records.set(ID, wallet());
+    const second = await show(host({ requestUnlockKey: asking }).account);
+    await openWithPassword();
+    typePassword(PASSWORD);
+    fireEvent.click(await button(en.did_unlock_enable));
+    await screen.findByText(en.did_unlock_other_device);
+    expect(screen.queryByText(en.did_unlock_same_phone)).toBeNull();
+    second.unmount();
+
+    records.set(ID, slotted!);
+    await show(host({ requestUnlockKey: asking }).account);
+    fireEvent.click(await button(en.local_unlock_cta));
+    fireEvent.click(await button(en.did_unlock_cta));
+    await screen.findByText(en.did_unlock_same_phone);
+    expect(screen.queryByText(en.did_unlock_other_device)).toBeNull();
+  });
+
+  it("tells the host to stop when its code cannot be drawn", async () => {
+    let asked: AbortSignal | undefined;
+    const requestUnlockKey: PhoenixAccount["requestUnlockKey"] = ({ signal, onRequest }) => {
+      asked = signal;
+      onRequest({ qr: "" });
+      return new Promise(() => {});
+    };
+    const work = askPhone(host({ requestUnlockKey }).account, {
+      keyRef: "k",
+      signal: new AbortController().signal,
+      onRequest: () => {},
+    });
+    await expect(work).rejects.toHaveProperty("key", "did_unlock_bad_code");
+    expect(asked?.aborted).toBe(true);
+  });
+
+  it("shows nothing for a request that is over", async () => {
+    let late = (_shown: { qr: string }) => {};
+    const requestUnlockKey: PhoenixAccount["requestUnlockKey"] = async ({ onRequest }) => {
+      late = onRequest;
+      return new Uint8Array(32).fill(9);
+    };
+    const onRequest = vi.fn();
+    await askPhone(host({ requestUnlockKey }).account, { keyRef: "k", signal: new AbortController().signal, onRequest });
+    await settled();
+    late({ qr: "x" });
+    expect(onRequest).not.toHaveBeenCalled();
   });
 
   it("names a key of the wrong type", async () => {
