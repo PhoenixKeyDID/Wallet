@@ -6,6 +6,7 @@ import { Buffer } from "buffer";
 import { useTranslation } from "react-i18next";
 import { utils as tyUtils, types as tyTypes } from "@stricahq/typhonjs";
 import { toastApiError, toastError, toastSuccess } from "@/lib/toast";
+import { chainReadError } from "./chainReadError";
 import { CopyBtn } from "@/components/CopyBtn";
 import {
   ConfirmGate,
@@ -90,7 +91,7 @@ function SendPanelInner({ port, network, changeAddress, uncertainHash, onUncerta
       .then((inputs) => {
         if (!cancelled) setHeldAssets(sumAssets(inputs));
       })
-      .catch((err) => toastApiError(err));
+      .catch((err) => toastApiError(chainReadError(err, t)));
     return () => {
       cancelled = true;
     };
@@ -188,7 +189,7 @@ function SendPanelInner({ port, network, changeAddress, uncertainHash, onUncerta
       // row is not silently shown as "0 ADA".
       setReviewOutputs(normalizeSendOutputs(outputs, params));
     } catch (err) {
-      toastApiError(err);
+      toastApiError(chainReadError(err, t));
     } finally {
       setBusy(false);
     }

@@ -215,8 +215,6 @@ const TESTS = [
   // The Phoenix account: the copy kept there, and opening with the DID.
   "src/components/wallet/__tests__/LocalWalletPanel.phoenixAccount.test.tsx",
   "src/lib/keystore/__tests__/phoenixAccount.test.ts",
-  // Where a web page may read Koios from.
-  "src/lib/cardano/__tests__/koiosBase.test.ts",
 ];
 
 /**
@@ -2631,6 +2629,13 @@ const MUTANTS = [
     from: "    if (u.origin !== site) throw",
     to: "    if (false /* MUT_KOIOS_OTHER_HOST */) throw",
     marker: "MUT_KOIOS_OTHER_HOST",
+  },
+  {
+    name: "koios base: a root ending in a bare question mark is accepted",
+    file: "src/lib/cardano/chainSource.ts",
+    from: "  if (/[?#]/.test(src.base)) throw",
+    to: "  if (u.search || u.hash /* MUT_KOIOS_EMPTY_QUERY */) throw",
+    marker: "MUT_KOIOS_EMPTY_QUERY",
   },
   {
     name: "koios base: the extension builds against a root it will refuse to read",

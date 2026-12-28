@@ -82,6 +82,7 @@
   "custody_balance_unread": "The balance of your custody wallet could not be read this time. This does not mean the wallet is empty — try again later.",
   "phoenix_no_backend": "No wallet found for this DID. It may not be registered yet, or the system is busy — try again later.",
   "balance_unavailable": "Balance not read — the reply never reached this page. Addresses are shown below.",
+  "chain_read_not_set_up": "This site is not set up to read this part of Cardano yet. Your funds are not affected.",
   "balance_loading": "Reading the balance…",
   "local_balance_loading": "Reading the balance…",
   "fiat_testnet_note": "Test network — this balance is not real money and has no exchange rate.",

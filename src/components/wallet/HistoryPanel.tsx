@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { utils as tyUtils } from "@stricahq/typhonjs";
 import { toastApiError } from "@/lib/toast";
 import { CopyBtn } from "@/components/CopyBtn";
+import { chainReadError } from "./chainReadError";
 import {
   formatAda,
   assetNameOnly,
@@ -152,7 +153,7 @@ export function HistoryPanel({
         // reader should hear about. Both leave `stake` empty, so a row carrying
         // a withdrawal shows no amount either way — the difference is whether
         // it is reported.
-        if (!(err instanceof Error) || !/stake_account/.test(err.message)) toastApiError(err);
+        if (!(err instanceof Error) || !/stake_account/.test(err.message)) toastApiError(chainReadError(err, t));
       }
       const page = await fetchHistory(network, owned, stake, limit);
       if (!current()) return;
@@ -167,7 +168,7 @@ export function HistoryPanel({
       setFailed(false);
     } catch (err) {
       if (!current()) return;
-      toastApiError(err);
+      toastApiError(chainReadError(err, t));
       setFailed(true);
       // Leave `entries` as it was. Replacing a loaded list with an empty one on
       // a failed refresh would say "you have no transactions" because the
