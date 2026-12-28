@@ -20,7 +20,6 @@ import {
   type PhoenixNetwork,
   type BuiltTx,
   fetchProtocolParams,
-  fetchTipSlot,
   fetchTxSeen,
   formatAda,
 } from "@/lib/cardano";
@@ -35,6 +34,7 @@ import {
 } from "@/lib/cardano/staking";
 import { DREP_ALWAYS_ABSTAIN, buildVoteDelegation } from "@/lib/cardano/governance";
 import { mainnetSpendingBlocked } from "@/lib/cardano/mainnetGate";
+import { fetchExpiryTip } from "./expiryTip";
 import { MainnetBlocked } from "./MainnetBlocked";
 import {
   DELEGATION_WATCH_LIMIT_MS,
@@ -610,7 +610,7 @@ function StakingPanelInner({
     const [inputs, params, tip] = await Promise.all([
       port.getInputs(),
       fetchProtocolParams(network),
-      fetchTipSlot(network),
+      fetchExpiryTip(network, t),
     ]);
     if (inputs.length === 0) throw new Error(t("no_utxos"));
     const changeAddr = tyUtils.getAddressFromHex(

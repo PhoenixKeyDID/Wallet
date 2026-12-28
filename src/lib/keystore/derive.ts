@@ -307,7 +307,9 @@ function differsFromStandard(
     return Object.values(ROLE).some((role) => {
       const branch = childKey(acct, role);
       const node = childKey(branch, 0);
-      const known = keyByHash.has(node.toPrivateKey().toPublicKey().hash().toString("hex"));
+      const prv = node.toPrivateKey();
+      const known = keyByHash.has(prv.toPublicKey().hash().toString("hex"));
+      zeroLiveBytes(prv);
       zeroLiveBytes(node);
       zeroLiveBytes(branch);
       return !known;

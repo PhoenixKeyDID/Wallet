@@ -23,7 +23,6 @@ import {
   type AssetAmount,
   sumAssets,
   fetchProtocolParams,
-  fetchTipSlot,
   formatAda,
   assetLabel,
 } from "@/lib/cardano";
@@ -36,6 +35,7 @@ import {
   type SendOutput,
 } from "@/lib/cardano/send";
 import { mainnetSpendingBlocked } from "@/lib/cardano/mainnetGate";
+import { fetchExpiryTip } from "./expiryTip";
 import { MainnetBlocked } from "./MainnetBlocked";
 
 /**
@@ -168,7 +168,7 @@ function SendPanelInner({ port, network, changeAddress, uncertainHash, onUncerta
       const [inputs, params, tip] = await Promise.all([
         port.getInputs(),
         fetchProtocolParams(network),
-        fetchTipSlot(network),
+        fetchExpiryTip(network, t),
       ]);
       if (inputs.length === 0) throw new Error(t("no_utxos"));
       const changeAddr = tyUtils.getAddressFromHex(

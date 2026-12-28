@@ -442,6 +442,13 @@ const SLOT_ZERO_UNIX: Record<PhoenixNetwork, number> = {
   2: 1_666_656_000,
 };
 
+/** How far the tip may run ahead of this device's clock: ten minutes, well inside
+ *  the two hours a transaction is given. */
+const MAX_CLOCK_LAG_SLOTS = 600;
+
+/** The message, and locale key, of the refusal in `clampTipToClock`. */
+export const DEVICE_CLOCK_BEHIND = "device_clock_behind";
+
 /**
  * The tip, but never later than this device's own clock says it can be.
  *
@@ -449,9 +456,15 @@ const SLOT_ZERO_UNIX: Record<PhoenixNetwork, number> = {
  * reports a tip months ahead would leave a signed transaction valid for months:
  * it could be reported as failed, held back, and sent long after the person had
  * paid again. A tip behind the clock only shortens the validity, so it stands.
+ *
+ * Far ahead, one of the two is wrong and this device cannot tell which. Counting
+ * from its own clock would build a transaction that has already expired when the
+ * clock is the slow one, so nothing is built and the message names the clock.
  */
 export function clampTipToClock(tip: number, network: PhoenixNetwork, nowMs = Date.now()): number {
-  return Math.min(tip, Math.floor(nowMs / 1000) - SLOT_ZERO_UNIX[network]);
+  const clockSlot = Math.floor(nowMs / 1000) - SLOT_ZERO_UNIX[network];
+  if (tip - clockSlot > MAX_CLOCK_LAG_SLOTS) throw new Error(DEVICE_CLOCK_BEHIND);
+  return Math.min(tip, clockSlot);
 }
 
 /** Current chain tip absolute slot — used to set a transaction TTL. */

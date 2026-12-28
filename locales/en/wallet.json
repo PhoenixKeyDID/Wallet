@@ -92,6 +92,7 @@
   "uncertain_not_kept": "This wallet could NOT store the id — closing the tab loses it. Copy it somewhere else now.",
   "uncertain_checked_cta": "I have looked it up — let me continue",
   "uncertain_blocked": "A transaction from this wallet has an unknown outcome. Look up its id above first — the notice at the top of this screen has it.",
+  "device_clock_behind": "This device's clock does not agree with the network's time, so a transaction made now would already have expired. Turn on automatic date and time, then try again. Nothing was sent.",
   "recipients_title": "Recipients",
   "remove": "Remove",
   "send_multi_note_mainnet": "You're sending real ADA on mainnet — a sent transaction can't be undone. Sending is an experimental, unaudited feature.",

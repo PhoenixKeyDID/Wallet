@@ -7,6 +7,7 @@
  * below answers the way PostgREST does: an unbounded request gets 1000 rows and
  * a `206`, a bounded one gets exactly what it asked for.
  */
+import { fetchExpiryTip } from "@/components/wallet/expiryTip";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -165,10 +166,23 @@ describe("the chain tip against this device's clock", () => {
   // Mainnet slot 174_000_000 is 2025-12-09T03:58:11Z.
   const NOW = (174_000_000 + 1_591_566_291) * 1000;
 
-  it("a tip ahead of the clock is brought back to it, on every network", () => {
-    expect(clampTipToClock(999_999_999, 1, NOW)).toBe(174_000_000);
-    expect(clampTipToClock(9_999_999_999, 0, (100 + 1_655_683_200) * 1000)).toBe(100);
-    expect(clampTipToClock(9_999_999_999, 2, (100 + 1_666_656_000) * 1000)).toBe(100);
+  it("a tip a little ahead of the clock is brought back to it, on every network", () => {
+    expect(clampTipToClock(174_000_600, 1, NOW)).toBe(174_000_000);
+    expect(clampTipToClock(700, 0, (100 + 1_655_683_200) * 1000)).toBe(100);
+    expect(clampTipToClock(700, 2, (100 + 1_666_656_000) * 1000)).toBe(100);
+  });
+
+  it("a tip far ahead of the clock builds nothing: a slow clock would give an expired transaction", () => {
+    expect(() => clampTipToClock(174_000_601, 1, NOW)).toThrow("device_clock_behind");
+    expect(() => clampTipToClock(174_000_000 + 3 * 3600, 1, NOW)).toThrow("device_clock_behind");
+    expect(() => clampTipToClock(9_999_999_999, 0, (100 + 1_655_683_200) * 1000)).toThrow("device_clock_behind");
+  });
+
+  it("the refusal reaches the person in their language, and other failures are left alone", async () => {
+    answer([{ abs_slot: 9_999_999_999 }]);
+    await expect(fetchExpiryTip(1, (k) => `said:${k}`)).rejects.toThrow("said:device_clock_behind");
+    answer([]);
+    await expect(fetchExpiryTip(1, (k) => `said:${k}`)).rejects.toThrow("Koios returned no tip slot");
   });
 
   it("a tip at or behind the clock is kept", () => {
@@ -177,10 +191,12 @@ describe("the chain tip against this device's clock", () => {
   });
 
   it("the slot a transaction's expiry is counted from goes through it", async () => {
-    answer([{ abs_slot: 9_999_999_999 }]);
     const now = Math.floor(Date.now() / 1000) - 1_591_566_291;
+    answer([{ abs_slot: now + 300 }]);
     const slot = await fetchTipSlot(1);
     expect(slot).toBeGreaterThanOrEqual(now);
     expect(slot).toBeLessThan(now + 60);
+    answer([{ abs_slot: 9_999_999_999 }]);
+    await expect(fetchTipSlot(1)).rejects.toThrow("device_clock_behind");
   });
 });

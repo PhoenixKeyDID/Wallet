@@ -616,6 +616,13 @@ const MUTANTS = [
     marker: "MUT_TIP_UNCLAMPED",
   },
   {
+    name: "attack: a slow device clock builds an expired transaction without a word",
+    file: PROVIDER,
+    from: "  if (tip - clockSlot > MAX_CLOCK_LAG_SLOTS) throw new Error(DEVICE_CLOCK_BEHIND);",
+    to: "  /* MUT_CLOCK_SILENT */",
+    marker: "MUT_CLOCK_SILENT",
+  },
+  {
     name: "attack: the Send button signs to a contract without its own tick",
     file: SEND,
     from: "disabled={busy || !checked || (scriptRecipients.length > 0 && !scriptAccepted)}",
