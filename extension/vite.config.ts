@@ -24,7 +24,7 @@ import react from "@vitejs/plugin-react";
 import { resolve, dirname, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { copyFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { chainSourceFromEnv } from "../src/lib/cardano/chainEnv";
+import { chainSourceFromEnv, koiosRootFromEnv } from "../src/lib/cardano/chainEnv";
 import { copyManifestIcons } from "./manifestIcons";
 import type { PhoenixNetwork } from "../src/lib/cardano/address";
 
@@ -60,8 +60,16 @@ export function extraChainOrigins(env: Record<string, string | undefined>): stri
     // into a scheme is a host nobody reviewed. Nothing is assembled here. The
     // whole origin is parsed out of one value that already exists, so there is
     // no seam where a different host could be introduced.
-    if (src && src.kind === "blockfrost") {
-      const u = new URL(src.base);
+    const bases = [src?.kind === "blockfrost" ? src.base : null, koiosRootFromEnv(network, viteOnly)];
+    for (const base of bases) {
+      if (!base) continue;
+      if (base.startsWith("/")) {
+        throw new Error(
+          `Chain endpoint "${base}" is a path on a web site, and an extension has no site ` +
+            `behind it. Give the full https address, or build the web app.`,
+        );
+      }
+      const u = new URL(base);
       // Refused at the point of writing, not left for the packaging gate.
       //
       // A Chrome match pattern has no place for a port: `https://host:8443/*`
@@ -76,7 +84,7 @@ export function extraChainOrigins(env: Record<string, string | undefined>): stri
       // restriction belongs to this target, so it is stated here.
       if (u.port) {
         throw new Error(
-          `Chain endpoint "${src.base}" carries a port, and a Chrome match pattern has no ` +
+          `Chain endpoint "${base}" carries a port, and a Chrome match pattern has no ` +
             `place for one — an extension built against it would reach nothing. Point the ` +
             `endpoint at 443, or build the web app, where ports are ordinary.`,
         );
@@ -96,7 +104,7 @@ export function extraChainOrigins(env: Record<string, string | undefined>): stri
       // later set to.
       if (u.protocol !== "https:") {
         throw new Error(
-          `Chain endpoint "${src.base}" is not https, and an extension cannot be granted ` +
+          `Chain endpoint "${base}" is not https, and an extension cannot be granted ` +
             `reach over a plain-HTTP host — the grant would stay in the manifest whatever ` +
             `the chain source is later set to. Serve the endpoint over https, or build the ` +
             `web app, where a loopback endpoint over HTTP is allowed.`,

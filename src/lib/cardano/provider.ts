@@ -24,7 +24,8 @@ import { types as tyTypes, utils as tyUtils } from "@stricahq/typhonjs";
 
 type ProtocolParams = tyTypes.ProtocolParams;
 import type { PhoenixNetwork } from "./address";
-import { getChainSource } from "./chainSource";
+import { getChainSource, validateChainSource } from "./chainSource";
+import { koiosRootFromEnv, koiosRootVariables, readBuildEnv } from "./chainEnv";
 import { addressHexOf, readChainDatum, walletOwnsOutput, walletOwnsRefScriptOutput, type WalletInput } from "./ownUtxo";
 import { SUBMIT_DETAIL_LIMIT, SubmitRejectedError } from "./submitError";
 import {
@@ -81,13 +82,69 @@ export function chainReadHost(network: PhoenixNetwork): string {
       return src.base;
     }
   }
-  return new URL(koiosBase(network)).host;
+  try {
+    return new URL(koiosBase(network)).host;
+  } catch {
+    // Nothing is queried in this state (`koiosBase` refuses first). The screen
+    // still needs a name, and the public host is the one the build was left on.
+    return new URL(publicKoiosBase(network)).host;
+  }
 }
 
-function koiosBase(network: PhoenixNetwork): string {
+function publicKoiosBase(network: PhoenixNetwork): string {
   if (network === 1) return KOIOS_BASE.mainnet;
   if (network === 2) return KOIOS_BASE.preview;
   return KOIOS_BASE.preprod;
+}
+
+/**
+ * Thrown on a web page built without a Koios root it can read.
+ *
+ * The public hosts are not a fallback for a page: the browser discards their
+ * replies (no `access-control-allow-origin`), and the request would still have
+ * told them the stake address. So the page asks nobody and says which variable
+ * is missing, instead of reporting a healthy server as unreachable.
+ */
+export class KoiosBaseMissingError extends Error {
+  constructor(network: PhoenixNetwork) {
+    super(
+      `No Koios endpoint this page can read. A browser discards replies from the public Koios ` +
+        `hosts, so set ${koiosRootVariables(network)} to a proxy on this site (for example ` +
+        `/koios/preprod) or to a server that allows cross-origin reads.`,
+    );
+    this.name = "KoiosBaseMissingError";
+  }
+}
+
+/** An ordinary web page, as opposed to an extension page, a server or a test runner. */
+function onWebPage(): boolean {
+  const at = (globalThis as { location?: Location }).location;
+  return at?.protocol === "https:" || at?.protocol === "http:";
+}
+
+/**
+ * Where Koios-only reads go: always an absolute URL, `/api/v1` included.
+ *
+ * Read per call rather than cached. The values are string constants once a
+ * bundler has run, so there is nothing expensive to save.
+ */
+function koiosBase(network: PhoenixNetwork): string {
+  const root = koiosRootFromEnv(network, readBuildEnv());
+  if (!root) {
+    if (onWebPage()) throw new KoiosBaseMissingError(network);
+    return publicKoiosBase(network);
+  }
+  // Two leading slashes name another host, however local they look.
+  const samePage = root.startsWith("/") && root[1] !== "/";
+  if (samePage && !onWebPage()) {
+    throw new Error(`Koios endpoint "${root}" is a path on a site, and this is not running on one`);
+  }
+  const base = samePage ? new URL(root, location.origin).href : root;
+  if (/\/api\/v\d+\/?$/.test(base)) {
+    throw new Error(`Koios endpoint "${root}" must be the root: "/api/v1" is added by the wallet`);
+  }
+  validateChainSource({ kind: "blockfrost", base });
+  return `${base}/api/v1`;
 }
 
 /**
@@ -208,8 +265,11 @@ export async function koios<T>(
   // server. Naming it here rather than letting a `TypeError` travel upward is
   // what lets a screen stop claiming the indexer stayed silent when it did not.
   let res: Response;
+  // Resolved outside the `try`: a missing or malformed endpoint is a mistake in
+  // the build, and must not be reported as a server that did not answer.
+  const base = koiosBase(network);
   try {
-    res = await fetch(`${koiosBase(network)}${path}${query}`, {
+    res = await fetch(`${base}${path}${query}`, {
       method: body ? "POST" : "GET",
       headers: {
         "content-type": "application/json",
@@ -233,7 +293,7 @@ export async function koios<T>(
   } catch (cause) {
     throw new ProviderUnreachableError(`Koios ${path}`, cause);
   }
-  assertNoRedirect(res, `Koios ${path}`, koiosBase(network));
+  assertNoRedirect(res, `Koios ${path}`, base);
   // `res.ok` covers 200–299, so it is true for the 206 that says "partial".
   // Checking the range rather than the status is what closes that.
   if (!res.ok) throw new Error(`Koios ${path} → HTTP ${res.status}`);

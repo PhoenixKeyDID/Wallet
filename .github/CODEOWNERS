@@ -78,6 +78,7 @@
 # and every signed transaction it submits, so it stays listed.
 /src/lib/cardano/chainEnv.ts                   @AladinContract @GreenSun-Tech
 /src/lib/cardano/__tests__/chainEnv.test.ts    @AladinContract @GreenSun-Tech
+/src/lib/cardano/__tests__/koiosBase.test.ts   @AladinContract @GreenSun-Tech
 # Carries example URLs, including one asserted to be REFUSED. The addresses are
 # reserved-for-documentation names that resolve nowhere, so they add nobody to
 # the list of hosts this wallet can reach — but a URL in a test is still a URL

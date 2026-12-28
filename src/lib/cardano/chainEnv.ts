@@ -132,9 +132,32 @@ export function chainSourceFromEnv(network: PhoenixNetwork, env: BuildEnv): Chai
 }
 
 /**
+ * The Koios root this build was given for one network, or `null` for "none".
+ *
+ * Koios answers what the Blockfrost dialect has no route for — the pool list,
+ * the DRep list, governance actions, history — so a build pointed at its own
+ * chain endpoint still needs this. A web page needs it most: Koios omits
+ * `access-control-allow-origin` on the reply that carries the data, so only a
+ * same-origin proxy (or a server that adds the header) can hand it to a page.
+ *
+ * The value is the **root**, and `/api/v1/…` is appended here, so one value is
+ * one server whichever version this wallet calls. It is either an absolute URL
+ * or a path on the page's own origin (`/koios/preprod`).
+ */
+export function koiosRootFromEnv(network: PhoenixNetwork, env: BuildEnv): string | null {
+  return pick(env, `KOIOS_BASE_${SUFFIX[network]}`) ?? null;
+}
+
+/** The variable names that set the Koios root for a network, for an error to name. */
+export function koiosRootVariables(network: PhoenixNetwork): string {
+  const name = `KOIOS_BASE_${SUFFIX[network]}`;
+  return `NEXT_PUBLIC_${name} (Next) or VITE_${name} (Vite)`;
+}
+
+/**
  * Everything the bundler inlined, gathered from whichever of the two ran.
  *
- * Every one of the twelve reads below is spelled out in full, and that is not
+ * Every one of the eighteen reads below is spelled out in full, and that is not
  * clumsiness — it is the only form that works. Both bundlers replace the
  * **text** of a complete member expression with a string constant; neither
  * builds an object you can copy. `Object.assign(out, import.meta.env)` was
@@ -169,6 +192,9 @@ export function readBuildEnv(): BuildEnv {
     keep("VITE_CHAIN_BASE_MAINNET", import.meta.env.VITE_CHAIN_BASE_MAINNET);
     keep("VITE_CHAIN_BASE_PREPROD", import.meta.env.VITE_CHAIN_BASE_PREPROD);
     keep("VITE_CHAIN_BASE_PREVIEW", import.meta.env.VITE_CHAIN_BASE_PREVIEW);
+    keep("VITE_KOIOS_BASE_MAINNET", import.meta.env.VITE_KOIOS_BASE_MAINNET);
+    keep("VITE_KOIOS_BASE_PREPROD", import.meta.env.VITE_KOIOS_BASE_PREPROD);
+    keep("VITE_KOIOS_BASE_PREVIEW", import.meta.env.VITE_KOIOS_BASE_PREVIEW);
   } catch {
     // `import.meta` is a syntax-level form; a bundler that left it unreplaced
     // throws here rather than at module load.
@@ -182,10 +208,10 @@ export function readBuildEnv(): BuildEnv {
      *
      * Next replaces the **text** `process.env.NEXT_PUBLIC_…` with a string
      * constant, so in a working build there is no `process` left to guard: the
-     * six reads below are six literals. Wrapping them in
+     * nine reads below are nine literals. Wrapping them in
      * `typeof process !== "undefined"` therefore asks a question about an
      * identifier that no longer appears, gets `false` in the browser, and skips
-     * six values that were sitting right there. Measured in the real app: the
+     * nine values that were sitting right there. Measured in the real app: the
      * page went on reading the default source with the variables correctly set.
      *
      * Where the replacement did *not* happen — the extension's bundler — the
@@ -199,6 +225,9 @@ export function readBuildEnv(): BuildEnv {
     keep("NEXT_PUBLIC_CHAIN_BASE_MAINNET", process.env.NEXT_PUBLIC_CHAIN_BASE_MAINNET);
     keep("NEXT_PUBLIC_CHAIN_BASE_PREPROD", process.env.NEXT_PUBLIC_CHAIN_BASE_PREPROD);
     keep("NEXT_PUBLIC_CHAIN_BASE_PREVIEW", process.env.NEXT_PUBLIC_CHAIN_BASE_PREVIEW);
+    keep("NEXT_PUBLIC_KOIOS_BASE_MAINNET", process.env.NEXT_PUBLIC_KOIOS_BASE_MAINNET);
+    keep("NEXT_PUBLIC_KOIOS_BASE_PREPROD", process.env.NEXT_PUBLIC_KOIOS_BASE_PREPROD);
+    keep("NEXT_PUBLIC_KOIOS_BASE_PREVIEW", process.env.NEXT_PUBLIC_KOIOS_BASE_PREVIEW);
   } catch {
     // No `process` in this bundle, or a shim whose `env` is empty. Both mean
     // "nothing was inlined", which is a normal build.
