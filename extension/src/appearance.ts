@@ -3,7 +3,8 @@
  *
  * Light is what a new install shows. The choice is a display preference and
  * nothing else, so it sits in `localStorage`: that read is synchronous, and the
- * page is in the right colours before its first paint. The popup and the
+ * wallet's own screens never appear in the wrong colours. (The empty page may:
+ * this runs once the bundle has loaded.) The popup and the
  * approval window share the extension's origin, so they share the choice.
  *
  * The stylesheet knows two looks only: `:root` (light) and
@@ -26,6 +27,7 @@ export function readAppearance(): AppearanceChoice {
 }
 
 let current: AppearanceChoice = "light";
+const watchers = new Set<() => void>();
 
 function paint(): void {
   const dark = current === "dark" || (current === "system" && systemDark()?.matches === true);
@@ -42,11 +44,16 @@ export function startAppearance(): void {
     if (e.key !== KEY && e.key !== null) return;
     current = readAppearance();
     paint();
+    watchers.forEach((w) => w());
   });
 }
 
 export const appearance: Appearance = {
   read: () => current,
+  subscribe(onChange) {
+    watchers.add(onChange);
+    return () => watchers.delete(onChange);
+  },
   choose(next) {
     current = next;
     paint();
@@ -55,5 +62,6 @@ export const appearance: Appearance = {
     } catch {
       // Not saved: it holds until this window closes.
     }
+    watchers.forEach((w) => w());
   },
 };

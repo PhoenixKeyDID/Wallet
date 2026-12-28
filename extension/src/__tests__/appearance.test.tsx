@@ -78,4 +78,29 @@ describe("appearance", () => {
     expect(look()).toBe("dark");
     await act(async () => root.unmount());
   });
+
+  it("takes on a choice made in the other window, button included", async () => {
+    const a = await openWindow();
+    a.choose("light");
+    const key = localStorage.key(0)!;
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    await act(async () => root.render(<AppearanceCard appearance={a} />));
+    const pressed = () => host.querySelector('[aria-pressed="true"]')?.textContent;
+    const fromElsewhere = (k: string | null) => act(async () => void dispatchEvent(new StorageEvent("storage", { key: k })));
+
+    localStorage.setItem(key, "dark");
+    await fromElsewhere("something.else");
+    expect(look()).toBe("light");
+    await fromElsewhere(key);
+    expect(look()).toBe("dark");
+    expect(pressed()).toBe("popup_appearance_dark");
+
+    // `null` is what clearing the whole store sends.
+    localStorage.clear();
+    await fromElsewhere(null);
+    expect(look()).toBe("light");
+    expect(pressed()).toBe("popup_appearance_light");
+    await act(async () => root.unmount());
+  });
 });

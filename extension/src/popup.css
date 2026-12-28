@@ -421,7 +421,7 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
  */
 .pw-hero {
   --text: #f4f8f7;
-  --text-dim: #dcecea;
+  --text-dim: #e2f0ee;
   --text-hint: #d3e6e4;
   --amber: #ffd982;
   --bg1: rgba(255, 255, 255, .08);
@@ -436,7 +436,7 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   padding: 20px 18px 18px;
   border-radius: 22px;
   color: var(--text);
-  background: linear-gradient(150deg, #14827d 0%, #11696d 45%, #0f4c5a 100%);
+  background: linear-gradient(150deg, #0f716d 0%, #106267 45%, #0f4c5a 100%);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14), 0 16px 32px -16px rgba(12, 84, 92, .75);
   min-width: 0;
 }
@@ -447,7 +447,7 @@ ol, ul { margin: 0; padding: 0; list-style: none; }
   right: -90px;
   width: 300px;
   height: 300px;
-  background: radial-gradient(closest-side, rgba(255, 190, 84, .6), rgba(240, 122, 60, .2) 55%, transparent);
+  background: radial-gradient(closest-side, rgba(255, 190, 84, .45), rgba(240, 122, 60, .16) 55%, transparent);
 }
 .pw-hero::after {
   top: -14px;
