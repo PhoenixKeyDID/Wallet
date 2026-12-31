@@ -81,6 +81,7 @@
   "custody_address_unread": "The server found your custody wallet but did not return its address this time. This does not mean the wallet is empty — try again later.",
   "custody_balance_unread": "The balance of your custody wallet could not be read this time. This does not mean the wallet is empty — try again later.",
   "custody_tokens_unread": "Not read this time: {{tokens}}. This does not mean you have none — try again later.",
+  "custody_tokens_not_minted": "Not issued on this network yet: {{tokens}}.",
   "vault_title": "Your Wakeme LAMP",
   "vault_locked": "Still locked",
   "vault_owned": "Already yours",

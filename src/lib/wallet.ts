@@ -54,8 +54,16 @@ export type WalletEntry = {
 /** What a custody entry says, with `null` for each part that cannot be read. */
 export type CustodyView = {
   address: string | null;
-  /** `unread` names the tokens the backend sent no figure for: not the same as 0. */
-  balance: { lovelace: bigint; assets: CustodyAsset[]; unread: CustodyToken[] } | null;
+  /**
+   * `unread` names the tokens the backend sent no figure for, `notMinted` those
+   * it says do not exist on this network yet: neither is the same as 0.
+   */
+  balance: {
+    lovelace: bigint;
+    assets: CustodyAsset[];
+    unread: CustodyToken[];
+    notMinted: CustodyToken[];
+  } | null;
 };
 
 type CustodyToken = "lamp" | "ring";
@@ -77,8 +85,13 @@ function readQuantity(v: unknown): bigint | null {
  * Reads a phoenix entry without trusting its shape. The panel renders the
  * result, so a throw here would take the whole page down, and a default would
  * show an unread balance as an empty wallet.
+ *
+ * The backend sends 0 for a token it marks `not_minted`, a figure that means
+ * nothing. Only that word sets a token aside: no status, or one this version does
+ * not know, leaves the figure as it is, and an amount above 0 is shown whatever
+ * the status says.
  */
-export function readCustodyEntry(entry: WalletEntry): CustodyView {
+export function readCustodyEntry(entry: WalletEntry, status?: TokenStatus | null): CustodyView {
   const fixed: unknown = entry.addresses?.fixed;
   const address = typeof fixed === "string" && fixed.trim() !== "" ? fixed.trim() : null;
 
@@ -86,21 +99,32 @@ export function readCustodyEntry(entry: WalletEntry): CustodyView {
   if (lovelace === null) return { address, balance: null };
   const assets: CustodyAsset[] = [];
   const unread: CustodyToken[] = [];
+  const notMinted: CustodyToken[] = [];
   for (const unit of ["lamp", "ring"] as const) {
     const sent = entry.balances?.[unit];
+    const absent = status?.[unit] === "not_minted";
     if (sent == null) {
-      unread.push(unit);
+      (absent ? notMinted : unread).push(unit);
       continue;
     }
     const quantity = readQuantity(sent);
     if (quantity === null) return { address, balance: null };
+    if (absent && quantity === BigInt(0)) {
+      notMinted.push(unit);
+      continue;
+    }
     assets.push({ unit, quantity });
   }
-  return { address, balance: { lovelace, assets, unread } };
+  return { address, balance: { lovelace, assets, unread, notMinted } };
 }
+
+/** Whether each token exists on the backend's network: `enabled` or `not_minted`. */
+export type TokenStatus = { [token: string]: unknown };
 
 export type AllWalletsResponse = {
   wallets: WalletEntry[];
+  /** Absent on a backend older than PhoenixKey-Database#1160. */
+  token_status?: TokenStatus | null;
   /**
    * MAGIC is a Vault accounting balance, not a wallet balance. Values are
    * **nanogic** (10⁹ nanogic = 1 MAGIC), as strings for the same overflow reason.

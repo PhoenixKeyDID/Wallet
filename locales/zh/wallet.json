@@ -81,6 +81,7 @@
   "custody_address_unread": "服务器找到了您的托管钱包，但这次没有返回地址。这并不表示钱包为空 — 请稍后再试。",
   "custody_balance_unread": "这次未能读取您托管钱包的余额。这并不表示钱包为空 — 请稍后再试。",
   "custody_tokens_unread": "这次未能读取：{{tokens}}。这并不表示您没有 — 请稍后再试。",
+  "custody_tokens_not_minted": "在此网络上尚未发行：{{tokens}}。",
   "vault_title": "您的 Wakeme LAMP",
   "vault_locked": "仍锁定",
   "vault_owned": "已归您所有",

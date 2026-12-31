@@ -81,6 +81,7 @@
   "custody_address_unread": "Máy chủ tìm thấy ví custody của bạn nhưng lần này không trả về địa chỉ. Điều này không có nghĩa là ví trống — hãy thử lại sau.",
   "custody_balance_unread": "Lần này chưa đọc được số dư ví custody của bạn. Điều này không có nghĩa là ví trống — hãy thử lại sau.",
   "custody_tokens_unread": "Lần này chưa đọc được: {{tokens}}. Điều này không có nghĩa là bạn không có — hãy thử lại sau.",
+  "custody_tokens_not_minted": "Chưa phát hành trên mạng này: {{tokens}}.",
   "vault_title": "LAMP Wakeme của bạn",
   "vault_locked": "Đang khoá",
   "vault_owned": "Đã thuộc về bạn",

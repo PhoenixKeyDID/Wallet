@@ -81,6 +81,7 @@
   "custody_address_unread": "サーバーはカストディウォレットを見つけましたが、今回はアドレスが返されませんでした。ウォレットが空という意味ではありません — 後でもう一度お試しください。",
   "custody_balance_unread": "今回はカストディウォレットの残高を読み取れませんでした。ウォレットが空という意味ではありません — 後でもう一度お試しください。",
   "custody_tokens_unread": "今回は読み取れませんでした: {{tokens}}。残高がないという意味ではありません — 後でもう一度お試しください。",
+  "custody_tokens_not_minted": "このネットワークではまだ発行されていません: {{tokens}}。",
   "vault_title": "あなたの Wakeme LAMP",
   "vault_locked": "ロック中",
   "vault_owned": "すでにあなたのもの",

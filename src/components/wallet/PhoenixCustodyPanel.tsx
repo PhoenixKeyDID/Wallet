@@ -10,8 +10,8 @@ import {
   getAllWallets,
   readCustodyEntry,
   readWakemeVault,
+  type CustodyView,
   type WakemeVaultRead,
-  type WalletEntry,
 } from "@/lib/wallet";
 import { BalanceView } from "./BalanceView";
 import { ImportedWalletsPanel } from "./ImportedWalletsPanel";
@@ -36,7 +36,7 @@ type Props = {
 export function PhoenixCustodyPanel({ did }: Props) {
   const { t } = useTranslation("wallet");
   const sessionDid = did?.trim() ?? "";
-  const [phoenix, setPhoenix] = useState<WalletEntry | null>(null);
+  const [custody, setCustody] = useState<CustodyView | null>(null);
   const [anchorName, setAnchorName] = useState<string | null>(null);
   const [vault, setVault] = useState<WakemeVaultRead | null>(null);
   const vaultRun = useRef(0);
@@ -46,7 +46,7 @@ export function PhoenixCustodyPanel({ did }: Props) {
   const resolve = async () => {
     if (!sessionDid) return;
     setBusy(true);
-    setPhoenix(null);
+    setCustody(null);
     setVault(null);
     setDenied(false);
     try {
@@ -59,7 +59,7 @@ export function PhoenixCustodyPanel({ did }: Props) {
       });
       const all = await getAllWallets(sessionDid);
       const p = all.wallets.find((w) => w.kind === "phoenix") ?? null;
-      setPhoenix(p);
+      setCustody(p && readCustodyEntry(p, all.token_status));
     } catch (err) {
       // 401 here means the session expired or belongs to a different DID. Say so
       // in the panel — a toast alone is easy to miss and reads as a generic fault.
@@ -81,7 +81,6 @@ export function PhoenixCustodyPanel({ did }: Props) {
   // than the panel.
   // The old `addresses.custody ?? addresses.fixed` fallback read a field the
   // backend never sends; only the fallback kept it working.
-  const custody = phoenix ? readCustodyEntry(phoenix) : null;
   const custodyAddress = custody?.address ?? null;
   /**
    * Which network this custody address is on, read off the address itself.
@@ -177,6 +176,11 @@ export function PhoenixCustodyPanel({ did }: Props) {
           {custodyAddress && custody.balance && custody.balance.unread.length > 0 && (
             <p role="alert" className="text-xs text-amber-brand px-1">
               {t("custody_tokens_unread", { tokens: custody.balance.unread.join(", ").toUpperCase() })}
+            </p>
+          )}
+          {custodyAddress && custody.balance && custody.balance.notMinted.length > 0 && (
+            <p className="text-xs text-text-hint px-1">
+              {t("custody_tokens_not_minted", { tokens: custody.balance.notMinted.join(", ").toUpperCase() })}
             </p>
           )}
           {custodyAddress && !custody.balance && (

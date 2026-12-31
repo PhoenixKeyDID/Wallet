@@ -53,8 +53,8 @@ beforeEach(async () => {
 });
 afterEach(cleanup);
 
-function resolveWith(entry: Record<string, unknown> | null) {
-  m.all.mockResolvedValue({ wallets: entry ? [{ kind: "phoenix", ...entry }] : [] });
+function resolveWith(entry: Record<string, unknown> | null, status?: unknown) {
+  m.all.mockResolvedValue({ wallets: entry ? [{ kind: "phoenix", ...entry }] : [], token_status: status });
   render(
     <I18nextProvider i18n={i18n}>
       <PhoenixCustodyPanel did="did:phoenix:preprod:7f3a" />
@@ -104,6 +104,32 @@ describe("PhoenixCustodyPanel — incomplete entries", () => {
     await screen.findByText(en.custody_tokens_unread.replace("{{tokens}}", named));
     const { assets } = m.balance.mock.lastCall![0] as { assets: { unit: string }[] };
     expect(assets.map((a) => a.unit)).toEqual(Object.keys(tokens).filter((k) => tokens[k as keyof typeof tokens] !== null));
+  });
+
+  it.each([
+    ["the 0 the backend sends", { lamp: "4", ring: "0" }],
+    ["no figure at all", { lamp: "4" }],
+  ])("RING not minted, with %s: says so instead of a 0", async (_name, tokens) => {
+    resolveWith({ addresses: { fixed: ADDRESS }, balances: { lovelace: "5", ...tokens } }, { lamp: "enabled", ring: "not_minted" });
+    await screen.findByText(en.custody_tokens_not_minted.replace("{{tokens}}", "RING"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    const { assets } = m.balance.mock.lastCall![0] as { assets: { unit: string }[] };
+    expect(assets.map((a) => a.unit)).toEqual(["lamp"]);
+  });
+
+  it.each([
+    ["no status (an older backend)", undefined, "0"],
+    ["a null status", null, "0"],
+    ["a status of another shape", "not_minted", "0"],
+    ["a word this version does not know", { ring: "paused" }, "0"],
+    ["an amount the status contradicts", { ring: "not_minted" }, "7"],
+  ])("%s: the figure is shown as sent", async (_name, status, ring) => {
+    resolveWith({ addresses: { fixed: ADDRESS }, balances: { lovelace: "5", lamp: "0", ring } }, status);
+    await screen.findByTestId("balance");
+    expect(m.balance).toHaveBeenLastCalledWith(
+      expect.objectContaining({ assets: expect.arrayContaining([expect.objectContaining({ unit: "ring", quantity: BigInt(ring) })]) }),
+    );
+    expect(screen.queryByText(en.custody_tokens_not_minted.replace("{{tokens}}", "RING"))).toBeNull();
   });
 
   it("a complete entry reaches the balance card unchanged", async () => {
