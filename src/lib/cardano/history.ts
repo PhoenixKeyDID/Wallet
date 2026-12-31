@@ -453,7 +453,12 @@ export async function fetchTxDetails(
     // Asked for N, told about fewer: a transaction the listing named has no
     // detail. Mapping what came back would drop it from the history with nothing
     // said, in a module built on refusing rather than being quietly short.
-    if (told.length !== asked.length) {
+    // The same row sent twice in place of another is short too. A row without a
+    // hash is left for `readTx` to report by name.
+    const named = new Set(told.map((r) => r.tx_hash));
+    const missing = asked.filter((h) => !named.has(h)).length;
+    const nameless = told.filter((r) => typeof r.tx_hash !== "string").length;
+    if (told.length !== asked.length || missing > nameless) {
       bad("the indexer did not describe every transaction it listed");
     }
     rows.push(...told);

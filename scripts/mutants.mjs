@@ -1290,9 +1290,16 @@ const MUTANTS = [
   {
     name: "history: a short answer to one request goes unsaid",
     file: HISTORY,
-    from: "    if (told.length !== asked.length) {",
+    from: "    if (told.length !== asked.length || missing > nameless) {",
     to: "    if (false /* MUT_TX_INFO_SHORT */) {",
     marker: "MUT_TX_INFO_SHORT",
+  },
+  {
+    name: "history: a transaction sent twice hides the one it replaced",
+    file: HISTORY,
+    from: " || missing > nameless) {",
+    to: ") { /* MUT_TX_INFO_TWICE */",
+    marker: "MUT_TX_INFO_TWICE",
   },
   {
     name: "withdrawal ownership filter removed (a stranger's reward counts as ours)",
