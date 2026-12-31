@@ -930,11 +930,16 @@ export function LocalWalletPanel({
           console.error("[wallet] account copy not read:", e);
           continue;
         }
-        // Looked at again as it is written: loading may have taken minutes.
-        const isNew = await store.edit(id, (now) => (now ? undefined : { ...w, backup: backupMark(w, did, rev) }));
-        if (!isNew) continue;
-        added += 1;
-        await refresh();
+        // Looked at again as it is written: loading may have taken minutes, and
+        // another DID may have signed in since.
+        const isNew = await store.edit(id, (now) =>
+          now || ctl.signal.aborted ? undefined : { ...w, backup: backupMark(w, did, rev) },
+        );
+        if (isNew) {
+          added += 1;
+          await refresh();
+        }
+        ctl.signal.throwIfAborted();
       }
       if (added === 0 && unread === 0) said.push(t("account_restore_none"));
     } catch (e) {
@@ -957,7 +962,7 @@ export function LocalWalletPanel({
     if (busy) return;
     setBusy(true);
     try {
-      if ((await store.get(id))?.addressUnproven) await store.remove(id);
+      await store.removeIf(id, (now) => now.addressUnproven === true);
       setDroppingCopy(null);
       await refresh();
     } catch (e) {

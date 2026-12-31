@@ -16,7 +16,7 @@ import { KoiosBaseMissingError } from "@/lib/cardano/provider";
 import * as toast from "@/lib/toast";
 import { askPhone, pageOnScreen, type PhoenixAccount } from "../phoenixAccount";
 
-const { ADDRESS, MAINNET, BAD, PASSWORD, ID, records, opened, reading, deriving } = vi.hoisted(() => ({
+const { ADDRESS, MAINNET, BAD, PASSWORD, ID, records, opened, reading, deriving, writing } = vi.hoisted(() => ({
   ADDRESS: "addr_test1qtestaddressforphoenixaccount",
   MAINNET: "addr1qmainnetaddressforphoenixaccount",
   BAD: "vault_bad_password",
@@ -25,6 +25,8 @@ const { ADDRESS, MAINNET, BAD, PASSWORD, ID, records, opened, reading, deriving 
   records: new Map<string, Record<string, unknown>>(),
   opened: [] as string[],
   reading: { balance: (): unknown => ({ lovelace: BigInt(0), assets: [] }) },
+  /** Lets a test hold a write open. */
+  writing: { until: Promise.resolve() as Promise<void> },
   /** Lets a test hold a derivation open. */
   deriving: { until: Promise.resolve() as Promise<void>, proofFails: false, wiped: 0 },
 }));
@@ -39,11 +41,16 @@ vi.mock("@/lib/keystore/storage", async (orig) => {
       get: async (id: string) => records.get(id),
       put: async (w: Record<string, unknown>) => void records.set(w.id as string, w),
       edit: async (id: string, change: (now?: Record<string, unknown>) => Record<string, unknown> | undefined) => {
+        await writing.until;
         const next = change(records.get(id));
         if (next) records.set(id, next);
         return next !== undefined;
       },
       remove: async (id: string) => void records.delete(id),
+      removeIf: async (id: string, test: (now: Record<string, unknown>) => boolean) => {
+        const now = records.get(id);
+        if (now && test(now)) records.delete(id);
+      },
     }),
   };
 });
@@ -360,6 +367,22 @@ describe("the copy, when the account misbehaves", () => {
     await settled();
     expect([...records.keys()]).toEqual([ID]);
     await screen.findByText(en.account_restore_note);
+  });
+
+  it("stores nothing when another DID signs in while a copy is being written", async () => {
+    const { account, load, arrive } = slowFetch();
+    const { signInAs } = await show(account);
+    fireEvent.click(await button(en.account_restore_cta));
+    await waitFor(() => expect(load).toHaveBeenCalled());
+    let write = () => {};
+    writing.until = new Promise((resolve) => (write = resolve));
+    arrive();
+    await settled();
+    signInAs("did:prism:somebody-else");
+    write();
+    await settled();
+    writing.until = Promise.resolve();
+    expect([...records.keys()]).toEqual([ID]);
   });
 
   it("does not show the last DID's result to the next one", async () => {
@@ -686,7 +709,7 @@ describe("opening with the DID", () => {
 
   it("offers the same-phone link to open, not to turn on", async () => {
     const asking = ({ onRequest }: Parameters<PhoenixAccount["requestUnlockKey"]>[0]) => {
-      onRequest({ qr: "x", appLink: "phoenix-app:unlock" });
+      onRequest({ qr: "x", appLink: "https://app.example/unlock" });
       return new Promise<Uint8Array>(() => {});
     };
     const first = await show(host().account);
@@ -726,6 +749,21 @@ describe("opening with the DID", () => {
     });
     await expect(work).rejects.toHaveProperty("key", "did_unlock_bad_code");
     expect(asked?.aborted).toBe(true);
+  });
+
+  it.each(["javascript:alert(1)", "http://app.example/unlock", "/unlock"])("refuses the app link %s", async (appLink) => {
+    const requestUnlockKey: PhoenixAccount["requestUnlockKey"] = ({ onRequest }) => {
+      onRequest({ qr: "x", appLink });
+      return new Promise(() => {});
+    };
+    const onRequest = vi.fn();
+    const work = askPhone(host({ requestUnlockKey }).account, {
+      keyRef: "k",
+      signal: new AbortController().signal,
+      onRequest,
+    });
+    await expect(work).rejects.toHaveProperty("key", "did_unlock_bad_code");
+    expect(onRequest).not.toHaveBeenCalled();
   });
 
   it("shows nothing for a request that is over", async () => {

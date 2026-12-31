@@ -51,7 +51,7 @@ export type PhoneRequest = {
    * At most 2,953 bytes, all that a QR code holds.
    */
   qr: string;
-  /** A verified link into the app, for a page open on the phone itself. */
+  /** A verified `https:` link into the app, for a page open on the phone itself. */
   appLink?: string;
 };
 
@@ -85,6 +85,16 @@ const KEY_BYTES = 32;
 const QR_BYTES = 2953;
 const BAD_CODE = "did_unlock_bad_code";
 const BAD_KEY = "did_key_invalid";
+
+/** Whether the page may draw this as a link: `javascript:` would run in it. */
+function isHttps(link: unknown): boolean {
+  if (typeof link !== "string") return false;
+  try {
+    return new URL(link).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
 
 /** The copies the account names. Throws when the answer is not a list of them. */
 export async function copiesIn(backup: NonNullable<PhoenixAccount["backup"]>) {
@@ -134,6 +144,7 @@ export function askPhone(
       if (typeof qr !== "string" || !qr || new TextEncoder().encode(qr).length > QR_BYTES) {
         return end({ key: BAD_CODE });
       }
+      if (shown.appLink !== undefined && !isHttps(shown.appLink)) return end({ key: BAD_CODE });
       onRequest(shown);
     };
     // Inside a promise: a host that throws at once is a refusal like any other.

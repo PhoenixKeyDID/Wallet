@@ -92,7 +92,8 @@ The wallet cannot check these.
   sealed bytes, accepts them only from a session of the right DID, serves them
   once, and never receives the secret in the QR code.
 - The QR code is not a web address, and holds at most 2,953 bytes of UTF-8; the
-  wallet refuses a longer one. The same-phone link is a verified app link.
+  wallet refuses a longer one. The same-phone link is a verified app link;
+  the wallet refuses one that is not `https:`.
 - A request expires within 180 seconds. It is never pushed to a phone as a
   notification: only a person looking at the page can start one.
 - The app shows the page's origin and allows only origins on its list.

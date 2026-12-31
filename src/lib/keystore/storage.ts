@@ -78,10 +78,24 @@ export interface VaultStore {
   /**
    * Read one record and write what `change` makes of it, with nothing else able
    * to write in between. `undefined` from `change` leaves the record as it is.
-   * Resolves to whether something was written.
+   * Resolves to whether something was written. Rejects when `change` hands back
+   * a record with another id.
    */
   edit(id: string, change: (now: StoredWallet | undefined) => StoredWallet | undefined): Promise<boolean>;
   remove(id: string): Promise<void>;
+  /** Remove a record if it still passes `test`, with nothing able to write in between. */
+  removeIf(id: string, test: (now: StoredWallet) => boolean): Promise<void>;
+}
+
+/** What `change` makes of a record, which must still be the same wallet. */
+function changed(
+  id: string,
+  now: StoredWallet | undefined,
+  change: (now: StoredWallet | undefined) => StoredWallet | undefined,
+): StoredWallet | undefined {
+  const next = change(now);
+  if (next && next.id !== id) throw new Error("an edit may not change a wallet's id");
+  return next;
 }
 
 // ─── chrome.storage.local (extension) ─────────────────────────────────────────
@@ -175,7 +189,7 @@ function chromeStore(): VaultStore {
       let written = false;
       await exclusively(async () => {
         const map = await all();
-        const next = change(map[id]);
+        const next = changed(id, map[id], change);
         if (!next) return;
         map[id] = next;
         await area.set({ [CHROME_KEY]: map });
@@ -186,6 +200,15 @@ function chromeStore(): VaultStore {
     async remove(id) {
       await exclusively(async () => {
         const map = await all();
+        delete map[id];
+        await area.set({ [CHROME_KEY]: map });
+      });
+    },
+    async removeIf(id, test) {
+      await exclusively(async () => {
+        const map = await all();
+        const now = map[id];
+        if (!now || !test(now)) return;
         delete map[id];
         await area.set({ [CHROME_KEY]: map });
       });
@@ -259,6 +282,32 @@ function tx<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<
   );
 }
 
+/**
+ * Read one record, then act on it inside the same transaction, so no other
+ * window writes in between. If `act` throws, nothing is written, and the caller
+ * gets that error rather than the abort it causes.
+ */
+function readThen(id: string, act: (s: IDBObjectStore, now: StoredWallet | undefined) => void): Promise<void> {
+  let thrown: { why: unknown } | undefined;
+  return tx("readwrite", (s) => {
+    const read: IDBRequest<StoredWallet | undefined> = s.get(id);
+    read.addEventListener("success", () => {
+      try {
+        act(s, read.result);
+      } catch (why) {
+        thrown = { why };
+        s.transaction.abort();
+      }
+    });
+    return read;
+  }).then(
+    () => undefined,
+    (err) => {
+      throw thrown ? thrown.why : err;
+    },
+  );
+}
+
 function idbStore(): VaultStore {
   return {
     list: () => tx<StoredWallet[]>("readonly", (s) => s.getAll() as IDBRequest<StoredWallet[]>),
@@ -266,19 +315,18 @@ function idbStore(): VaultStore {
     put: (w) => tx("readwrite", (s) => s.put(w)).then(() => undefined),
     edit: (id, change) => {
       let written = false;
-      return tx("readwrite", (s) => {
-        const read: IDBRequest<StoredWallet | undefined> = s.get(id);
-        // Still inside the transaction, so no other window writes in between.
-        read.addEventListener("success", () => {
-          const next = change(read.result);
-          if (!next) return;
-          s.put(next);
-          written = true;
-        });
-        return read;
+      return readThen(id, (s, now) => {
+        const next = changed(id, now, change);
+        if (!next) return;
+        s.put(next);
+        written = true;
       }).then(() => written);
     },
     remove: (id) => tx("readwrite", (s) => s.delete(id)).then(() => undefined),
+    removeIf: (id, test) =>
+      readThen(id, (s, now) => {
+        if (now && test(now)) s.delete(id);
+      }),
   };
 }
 
@@ -297,12 +345,16 @@ function memoryStore(): VaultStore {
       map.set(w.id, w);
     },
     async edit(id, change) {
-      const next = change(map.get(id));
+      const next = changed(id, map.get(id), change);
       if (next) map.set(id, next);
       return next !== undefined;
     },
     async remove(id) {
       map.delete(id);
+    },
+    async removeIf(id, test) {
+      const now = map.get(id);
+      if (now && test(now)) map.delete(id);
     },
   };
 }

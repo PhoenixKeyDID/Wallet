@@ -37,10 +37,16 @@ function fakeIndexedDB(outcome: Outcome) {
             oncomplete?: () => void;
             onabort?: () => void;
             onerror?: (event: { target: FakeReq }) => void;
+            abort: () => void;
             objectStore: () => unknown;
           } = {
             error: null,
+            abort: () => {
+              aborted = true;
+              t.onabort?.();
+            },
             objectStore: () => ({
+              transaction: t,
               put: (w: StoredWallet) => {
                 // structured clone runs synchronously inside put()
                 if (outcome === "throw") throw new Error("DataCloneError");
@@ -53,6 +59,7 @@ function fakeIndexedDB(outcome: Outcome) {
           };
           // A transaction commits once every request made in it has been answered.
           let open = 0;
+          let aborted = false;
           const request = (op: () => unknown, fails = outcome === "request-error") => {
             const listeners: (() => void)[] = [];
             const r: FakeReq = { addEventListener: (_type, heard) => listeners.push(heard) };
@@ -74,7 +81,7 @@ function fakeIndexedDB(outcome: Outcome) {
               r.onsuccess?.();
               for (const heard of listeners) heard();
               open -= 1;
-              if (open > 0) return;
+              if (open > 0 || aborted) return;
               // The commit is a separate, later step.
               setTimeout(() => {
                 if (outcome === "abort") {
@@ -164,6 +171,26 @@ describe("idb vault store", () => {
     const f = fakeIndexedDB("write-error");
     vi.stubGlobal("indexedDB", f.indexedDB);
     await expect(vaultStore().edit("w1", () => wallet)).rejects.toThrow("ConstraintError");
+  });
+
+  it("an edit that turns one wallet into another writes nothing and says why", async () => {
+    const f = fakeIndexedDB("complete");
+    vi.stubGlobal("indexedDB", f.indexedDB);
+    const store = vaultStore();
+    await expect(store.edit("w0", () => wallet)).rejects.toThrow(/may not change/);
+    await expect(store.list()).resolves.toEqual([]);
+  });
+
+  it("a conditional remove looks and removes in one transaction", async () => {
+    const f = fakeIndexedDB("complete");
+    vi.stubGlobal("indexedDB", f.indexedDB);
+    const store = vaultStore();
+    await store.put(wallet);
+    await store.removeIf("w1", () => false);
+    await expect(store.get("w1")).resolves.toEqual(wallet);
+    await store.removeIf("w1", (now) => now.id === "w1");
+    await expect(store.get("w1")).resolves.toBeUndefined();
+    expect(f.opened()).toBe(5);
   });
 
   it("a remove whose commit aborts rejects", async () => {

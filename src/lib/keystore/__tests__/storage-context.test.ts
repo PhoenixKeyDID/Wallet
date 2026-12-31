@@ -129,6 +129,23 @@ describe("two saves at once", () => {
     expect(await ids()).toEqual(["a"]);
   });
 
+  it("removes a record only while it passes the test", async () => {
+    vi.stubGlobal("navigator", undefined);
+    restore = withGlobals("chrome-extension:", { storage: { local: slowArea() } });
+    await vaultStore().put(record("a"));
+    await vaultStore().removeIf("a", () => false);
+    expect(await ids()).toEqual(["a"]);
+    await vaultStore().removeIf("a", (now) => now.label === "a");
+    expect(await ids()).toEqual([]);
+  });
+
+  it("refuses an edit that turns one wallet into another", async () => {
+    vi.stubGlobal("navigator", undefined);
+    restore = withGlobals("chrome-extension:", { storage: { local: slowArea() } });
+    await expect(vaultStore().edit("a", () => record("b"))).rejects.toThrow(/may not change/);
+    expect(await ids()).toEqual([]);
+  });
+
   it("the turn is taken through the browser's lock, which other windows see too", async () => {
     const held: string[] = [];
     const request = async (name: string, write: () => Promise<void>) => {

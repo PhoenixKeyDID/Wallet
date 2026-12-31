@@ -4740,7 +4740,7 @@ const MUTANTS = [
   {
     name: "phoenix-account: an opened wallet can be removed without its password",
     file: PANEL,
-    from: "      if ((await store.get(id))?.addressUnproven) await store.remove(id);",
+    from: "      await store.removeIf(id, (now) => now.addressUnproven === true);",
     to: "      await store.remove(id); /* MUT_COPY_REMOVE_ANY_WALLET */",
     marker: "MUT_COPY_REMOVE_ANY_WALLET",
   },
@@ -4817,8 +4817,8 @@ const MUTANTS = [
   {
     name: "phoenix-account: an edit writes outside the read's transaction",
     file: STORAGE,
-    from: "          s.put(next);",
-    to: "          vaultStore().put(next).catch(() => {}); /* MUT_EDIT_TWO_TRANSACTIONS */",
+    from: "        s.put(next);",
+    to: "        vaultStore().put(next).catch(() => {}); /* MUT_EDIT_TWO_TRANSACTIONS */",
     marker: "MUT_EDIT_TWO_TRANSACTIONS",
   },
   {
@@ -4827,6 +4827,34 @@ const MUTANTS = [
     from: "          if (w.id !== id) throw",
     to: "          if (/* MUT_COPY_ANY_NAME */ false) throw",
     marker: "MUT_COPY_ANY_NAME",
+  },
+  {
+    name: "phoenix-account: a copy lands after another DID signed in",
+    file: PANEL,
+    from: "now || ctl.signal.aborted ? undefined",
+    to: "now /* MUT_WRITE_OUTLIVES_DID */ ? undefined",
+    marker: "MUT_WRITE_OUTLIVES_DID",
+  },
+  {
+    name: "phoenix-account: the app link may run code in the page",
+    file: PHOENIX_ACCOUNT,
+    from: "    return new URL(link).protocol === \"https:\";",
+    to: "    return new URL(link).protocol !== \"\"; /* MUT_APP_LINK_ANY_SCHEME */",
+    marker: "MUT_APP_LINK_ANY_SCHEME",
+  },
+  {
+    name: "phoenix-account: an edit stores one wallet as another",
+    file: STORAGE,
+    from: "  if (next && next.id !== id) throw",
+    to: "  if (/* MUT_EDIT_ANY_ID */ false) throw",
+    marker: "MUT_EDIT_ANY_ID",
+  },
+  {
+    name: "phoenix-account: a conditional remove ignores its condition",
+    file: STORAGE,
+    from: "        if (now && test(now)) s.delete(id);",
+    to: "        s.delete(id); /* MUT_REMOVE_UNTESTED */",
+    marker: "MUT_REMOVE_UNTESTED",
   },
   {
     name: "phoenix-account: the wallet opens behind a hidden page",
