@@ -575,7 +575,7 @@ describe("the widest history page the screen can ask for", () => {
   const KOIOS_BODY_LIMIT = 5120;
   const hashes = Array.from({ length: HISTORY_MAX }, (_, i) => i.toString(16).padStart(64, "0"));
 
-  function indexer(forget?: string) {
+  function indexer(forget?: string, instead: string[] = []) {
     const bodies: string[] = [];
     vi.stubGlobal(
       "fetch",
@@ -584,7 +584,7 @@ describe("the widest history page the screen can ask for", () => {
         bodies.push(body);
         const asked = (JSON.parse(body) as { _tx_hashes: string[] })._tx_hashes;
         const rows = asked
-          .filter((h) => h !== forget)
+          .flatMap((h) => (h === forget ? instead : [h]))
           .map((h) => ({
             tx_hash: h,
             tx_timestamp: 1_700_000_000 - parseInt(h, 16),
@@ -613,6 +613,11 @@ describe("the widest history page the screen can ask for", () => {
 
   it("is refused when the last request comes back one transaction short", async () => {
     indexer(hashes[HISTORY_MAX - 1]);
+    await expect(fetchTxDetails(0, hashes, [MINE])).rejects.toThrow(/did not describe every transaction/);
+  });
+
+  it("is refused when one transaction comes back twice in place of another", async () => {
+    indexer(hashes[1], [hashes[0]]);
     await expect(fetchTxDetails(0, hashes, [MINE])).rejects.toThrow(/did not describe every transaction/);
   });
 });
