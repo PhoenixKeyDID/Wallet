@@ -173,7 +173,7 @@ describe("check:package > the closing sentence says what was measured", () => {
     const m = BASE_MANIFEST();
     m.host_permissions = ["https://api.koios.rest/*"];
     m.content_security_policy.extension_pages =
-      "script-src 'self'; connect-src 'self' https://api.koios.rest; object-src 'none'";
+      "default-src 'none'; script-src 'self'; connect-src 'self' https://api.koios.rest; object-src 'none'";
     stage({ manifest: m, receipt: ["https://api.koios.rest"] });
     const { code, out } = runGate([src]);
     expect(code).toBe(0);
@@ -185,7 +185,7 @@ describe("check:package > the closing sentence says what was measured", () => {
     const m = BASE_MANIFEST();
     m.host_permissions = ["https://api.koios.rest/*", "https://my-node.example/*"];
     m.content_security_policy.extension_pages =
-      "script-src 'self'; connect-src 'self' https://api.koios.rest https://my-node.example; object-src 'none'";
+      "default-src 'none'; script-src 'self'; connect-src 'self' https://api.koios.rest https://my-node.example; object-src 'none'";
     stage({ manifest: m, receipt: ["https://my-node.example"] });
     const { code, out } = runGate([src]);
     expect(code).toBe(0);
@@ -950,13 +950,35 @@ describe("check:package > a malformed manifest is reported, never a stack trace"
     // "CSP allows no remote code" for a package that allows exactly that.
     const m = BASE_MANIFEST();
     m.content_security_policy.extension_pages =
-      "script-src 'self' https://evil.example; connect-src 'self' https://api.koios.rest " +
+      "default-src 'none'; script-src 'self' https://evil.example; connect-src 'self' https://api.koios.rest " +
       "https://preprod.koios.rest https://preview.koios.rest https://api.coingecko.com";
     stage({ manifest: m });
     const { code, out } = runGate();
     expect(code).toBe(1);
     expect(out).toMatch(/must be exactly `script-src 'self'`/);
     expect(out).not.toMatch(/Extension package OK/);
+  });
+
+  it("refuses a CSP that says nothing about images, styles and frames", () => {
+    // `connect-src` covers `fetch` only; without a `default-src` a picture URL
+    // on any host still leaves the page with data in it.
+    const m = BASE_MANIFEST();
+    const shipped: string = m.content_security_policy.extension_pages;
+    expect(shipped).toContain("default-src 'none'; ");
+    m.content_security_policy.extension_pages = shipped.replace("default-src 'none'; ", "");
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toMatch(/must set `default-src 'none'`/);
+  });
+
+  it("refuses a CSP that lets pictures load from another host", () => {
+    const m = BASE_MANIFEST();
+    m.content_security_policy.extension_pages += "; img-src 'self' https:";
+    stage({ manifest: m });
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toMatch(/`img-src` may load only from the package, got: https:/);
   });
 
   it("does not blame the manifest for a host the build reads when the list is unreadable", () => {

@@ -450,6 +450,8 @@ describe("local signing", () => {
     };
     await expect(signAndSubmitLocal(built, mainnet, 1, submit)).rejects.toThrow("mainnet_spending_blocked");
     expect(submits).toBe(0);
+    // A host calling the exported signer directly is held to the same switch.
+    expect(() => witnessesFor(built, mainnet)).toThrow("mainnet_spending_blocked");
     setMainnetSpending(true);
     try {
       await expect(signAndSubmitLocal(built, mainnet, 1, submit)).resolves.toBe("ff".repeat(32));
@@ -499,6 +501,8 @@ describe("local signing", () => {
     ).rejects.toThrow("sign_body_names_no_network");
     expect(submits).toBe(0);
     expect(() => assertBodyNamesNetwork(built, NETWORK)).toThrow(LocalSignError);
+    // The exported signer on its own refuses too, not only the submit path.
+    expect(() => witnessesFor(built, account)).toThrow("sign_body_names_no_network");
   });
 
   it("refuses a body whose only outputs are on another network", async () => {
@@ -541,13 +545,22 @@ describe("local signing", () => {
     // there — and after that, the notice means nothing to them.
     const { account, built } = await walletWithFunds();
     const err = await signAndSubmitLocal(built, account, NETWORK, async () => {
-      throw new SubmitRejectedError(400, "BadInputsUTxO", "Koios /submittx");
+      throw new SubmitRejectedError(400, "FeeTooSmallUTxO", "Koios /submittx");
     }).catch((e) => e);
     expect(err).toBeInstanceOf(SubmitRejectedError);
     expect(err).not.toBeInstanceOf(SubmitUncertainError);
     // The node's own words reach the screen. "Something went wrong" cannot tell
-    // anyone which input was bad.
-    expect((err as Error).message).toContain("BadInputsUTxO");
+    // anyone what to change.
+    expect((err as Error).message).toContain("FeeTooSmallUTxO");
+  });
+
+  it("calls a 400 for already spent inputs unknown, and hands the hash back to look up", async () => {
+    const { account, built } = await walletWithFunds();
+    const err = await signAndSubmitLocal(built, account, NETWORK, async () => {
+      throw new SubmitRejectedError(400, "BadInputsUTxO", "Koios /submittx");
+    }).catch((e) => e);
+    expect(err).toBeInstanceOf(SubmitUncertainError);
+    expect((err as SubmitUncertainError).txHash).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it("calls a 400 with no ledger rule unknown — a proxy can answer it after the bytes reached a node", async () => {
@@ -612,11 +625,15 @@ describe("independent recovery", () => {
     try {
       writeFileSync(file, vaultToJson(vault));
       const out = execFileSync(process.execPath, ["scripts/decrypt-vault.mjs", file], {
-        env: { ...process.env, VAULT_PASSWORD: PASSWORD },
+        // On stdin, never in the environment or the command line: both are
+        // readable by other programs of the same user.
+        input: PASSWORD,
         encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
+        stdio: ["pipe", "pipe", "ignore"],
       });
       expect(out).toContain(VECTORS[0].entropyHex);
+      // The words too: they are what every other wallet asks for.
+      expect(out).toContain(VECTORS[0].phrase);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

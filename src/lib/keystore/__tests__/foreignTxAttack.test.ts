@@ -414,17 +414,80 @@ describe("thân không gọi tên mạng — chữ ký preprod phát lại đư�
     expect(() => signForeignTx(tx(spendAllAsFee()), a, ownView(a), false)).toThrow(/sign_foreign_names_no_network/);
   });
 
-  // Ca này do bộ tóm tắt màn duyệt chặn trước (đầu ra trả về địa chỉ mạng
-  // khác), không phải chốt mới: nó giữ cho thân "chỉ có đầu ra mạng khác"
-  // không lọt qua khe giữa hai chốt, nên chỉ khẳng định là bị từ chối.
-  it("vẫn từ chối khi đầu ra duy nhất nằm ở mạng khác (mainnet) và không có trường 15", async () => {
+  // Chốt gọi tên mạng chạy trước `summariseTx`, nên chính nó từ chối ca này.
+  it("từ chối (sign_foreign_names_no_network) khi đầu ra duy nhất nằm ở mainnet và không có trường 15", async () => {
     const a = await acct();
     const mainnetPayee = baseAddress("ab".repeat(28), "cd".repeat(28), 1);
     const body = spendAllAsFee([
       [1, [[Buffer.from(addrHex(mainnetPayee), "hex"), 900_000]]],
       [2, 100_000],
     ]);
-    expect(() => signForeignTx(tx(body), a, ownView(a), false)).toThrow();
+    expect(() => signForeignTx(tx(body), a, ownView(a), false)).toThrow(/sign_foreign_names_no_network/);
+  });
+
+  // Trường 15 nêu đúng mạng của ví nên chốt trên cho qua; đầu ra mainnet khi đó
+  // chỉ còn `summariseTx` của màn duyệt từ chối.
+  it("bộ tóm tắt màn duyệt từ chối đầu ra mainnet khi trường 15 nêu mạng của ví", async () => {
+    const a = await acct();
+    const mainnetPayee = baseAddress("ab".repeat(28), "cd".repeat(28), 1);
+    const body = spendAllAsFee([
+      [1, [[Buffer.from(addrHex(mainnetPayee), "hex"), 900_000]]],
+      [2, 100_000],
+      [15, 0],
+    ]);
+    expect(() => signForeignTx(tx(body), a, ownView(a), false)).toThrow(
+      /sign_foreign_undescribable: this transaction pays an address on another network/,
+    );
+  });
+
+  /** Thân không đầu ra, chỉ rút thưởng về phí từ tài khoản thưởng có header `header`. */
+  const withdrawOnly = (a: Account, header: number) => {
+    const reward = Buffer.from(addrHex(a.rewardAddress), "hex");
+    reward[0] = header;
+    return spendAllAsFee([
+      [2, 1_500_000],
+      [5, new Map([[reward, 500_000]])],
+    ]);
+  };
+
+  it("ký thân không đầu ra khi tài khoản thưởng (trường 5) nằm ở mạng của ví", async () => {
+    const a = await acct();
+    expect(() => signForeignTx(tx(withdrawOnly(a, 0xe0)), a, ownView(a), false)).not.toThrow();
+  });
+
+  it("từ chối khi tài khoản thưởng (trường 5) nằm ở mainnet", async () => {
+    const a = await acct();
+    expect(() => signForeignTx(tx(withdrawOnly(a, 0xe1)), a, ownView(a), false)).toThrow(
+      /sign_foreign_names_no_network/,
+    );
+  });
+
+  /** Thân không đầu ra, có thế chấp của ví và tiền thế chấp trả về `returnTo` (trường 16). */
+  const collateralReturnTo = (returnTo: string) =>
+    spendAllAsFee([
+      [13, [[Buffer.from(OWN, "hex"), 0]]],
+      [16, [Buffer.from(addrHex(returnTo), "hex"), 900_000]],
+    ]);
+
+  it("ký thân không đầu ra khi địa chỉ trả thế chấp (trường 16) nằm ở mạng của ví", async () => {
+    const a = await acct();
+    const body = collateralReturnTo(a.external[0]!.address);
+    expect(() => signForeignTx(tx(body), a, ownView(a), false)).not.toThrow();
+  });
+
+  it("ký thân không đầu ra khi trường 16 viết dạng map và nằm ở mạng của ví", async () => {
+    const a = await acct();
+    const body = spendAllAsFee([
+      [13, [[Buffer.from(OWN, "hex"), 0]]],
+      [16, new Map<number, unknown>([[0, Buffer.from(addrHex(a.external[0]!.address), "hex")], [1, 900_000]])],
+    ]);
+    expect(() => signForeignTx(tx(body), a, ownView(a), false)).not.toThrow();
+  });
+
+  it("từ chối khi địa chỉ trả thế chấp (trường 16) nằm ở mainnet", async () => {
+    const a = await acct();
+    const body = collateralReturnTo(baseAddress("ab".repeat(28), "cd".repeat(28), 1));
+    expect(() => signForeignTx(tx(body), a, ownView(a), false)).toThrow(/sign_foreign_names_no_network/);
   });
 
   it("ký khi trường 15 nêu đúng mạng của ví, dù không có đầu ra", async () => {

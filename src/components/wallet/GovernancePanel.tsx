@@ -36,7 +36,6 @@ import {
   type PhoenixNetwork,
   type BuiltTx,
   fetchProtocolParams,
-  fetchTipSlot,
   fetchTxSeen,
   formatAda,
   fetchGovDeposit,
@@ -68,6 +67,7 @@ import {
   treasuryWithdrawalAction,
 } from "@/lib/cardano/governance";
 import { mainnetSpendingBlocked } from "@/lib/cardano/mainnetGate";
+import { fetchExpiryTip } from "./expiryTip";
 import { MainnetBlocked } from "./MainnetBlocked";
 import {
   VOTE_DELEGATION_TTL_SLOTS,
@@ -242,7 +242,7 @@ function GovernancePanelInner({
     const [inputs, protocolParams, tip] = await Promise.all([
       port.getInputs(),
       fetchProtocolParams(network),
-      fetchTipSlot(network),
+      fetchExpiryTip(network, t),
     ]);
     if (inputs.length === 0) throw new Error(t("no_utxos"));
     return {

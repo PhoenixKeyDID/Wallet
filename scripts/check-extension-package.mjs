@@ -607,6 +607,25 @@ const cspReadable = cspRaw !== null;
 const csp = cspRaw ?? "";
 if (cspReadable && !/(^|;)\s*script-src\s+'self'\s*(;|$)/.test(csp)) {
   fail(`extension_pages CSP must be exactly \`script-src 'self'\`, got: ${csp || "(none)"}`);
+} else if (cspReadable && !/(^|;)\s*default-src\s+'none'\s*(;|$)/.test(csp)) {
+  // `connect-src` governs `fetch` and nothing else. An image, a stylesheet or a
+  // frame pointed at another host carries data out in its URL just as well, and
+  // each has its own directive that allows everything when nothing sets it.
+  fail(`extension_pages CSP must set \`default-src 'none'\`, got: ${csp}`);
+}
+if (cspReadable) {
+  // A directive of its own overrides `default-src`, so `img-src https:` would
+  // open the same way out again. `connect-src` is held to the host list below.
+  for (const directive of csp.split(";")) {
+    const [name = "", ...sources] = directive.trim().toLowerCase().split(/\s+/);
+    if (name === "connect-src" || name === "script-src") continue;
+    const outside = sources.filter(
+      (s) => s !== "'self'" && s !== "'none'" && !(s === "data:" && name === "img-src"),
+    );
+    if (outside.length > 0) {
+      fail(`extension_pages CSP \`${name}\` may load only from the package, got: ${outside.join(" ")}`);
+    }
+  }
 }
 
 /*

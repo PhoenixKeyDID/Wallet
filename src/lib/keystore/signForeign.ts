@@ -306,19 +306,25 @@ export function requiredKeysFor(
   }
   // A body that names no network is valid on every chain these keys live on:
   // signed on preprod, it replays on mainnet, where its inputs are spent as
-  // fee. Field 15 names the chain; without it, at least one Shelley output on
-  // this wallet's network has to (`bodyNamesNetwork` is the same rule for the
-  // wallet's own bodies). Byron outputs name nothing here.
+  // fee. Field 15 names the chain; without it, one address the ledger checks
+  // against its own network has to be on this wallet's: an output (1), the
+  // collateral return (16) or a withdrawal's reward account (5). A body
+  // carrying one is invalid on the other network. Byron addresses name nothing
+  // here. (`bodyNamesNetwork` is the rule for the wallet's own bodies.)
   if (declaredNetwork === undefined) {
+    const onOwnNetwork = (addr: unknown): boolean => {
+      if (!(addr instanceof Uint8Array) || addr.length === 0) return false;
+      const header = addr[0]!;
+      return header >> 4 !== 0x8 && (header & 0x0f) === ledgerNetworkId;
+    };
+    const outputAddress = (o: unknown): unknown =>
+      Array.isArray(o) ? o[0] : o instanceof Map ? o.get(0) : undefined;
     const outs = b.get(1);
+    const rewards = b.get(5);
     const named =
-      Array.isArray(outs) &&
-      outs.some((o) => {
-        const addr = Array.isArray(o) ? o[0] : o instanceof Map ? o.get(0) : undefined;
-        if (!(addr instanceof Uint8Array) || addr.length === 0) return false;
-        const header = addr[0]!;
-        return header >> 4 !== 0x8 && (header & 0x0f) === ledgerNetworkId;
-      });
+      (Array.isArray(outs) && outs.some((o) => onOwnNetwork(outputAddress(o)))) ||
+      onOwnNetwork(outputAddress(b.get(16))) ||
+      (rewards instanceof Map && [...rewards.keys()].some(onOwnNetwork));
     if (!named) throw new LocalSignError("sign_foreign_names_no_network");
   }
 

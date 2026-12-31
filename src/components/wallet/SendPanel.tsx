@@ -23,10 +23,10 @@ import {
   type AssetAmount,
   sumAssets,
   fetchProtocolParams,
-  fetchTipSlot,
   formatAda,
   assetLabel,
 } from "@/lib/cardano";
+import { isScriptAddress } from "@/lib/cardano/address";
 import {
   buildSendOutputs,
   buildMultiSend,
@@ -35,6 +35,7 @@ import {
   type SendOutput,
 } from "@/lib/cardano/send";
 import { mainnetSpendingBlocked } from "@/lib/cardano/mainnetGate";
+import { fetchExpiryTip } from "./expiryTip";
 import { MainnetBlocked } from "./MainnetBlocked";
 
 /**
@@ -61,6 +62,11 @@ type SendPanelProps = {
   changeAddress: string;
 } & UncertainLock;
 
+/** 1-based numbers of the recipients locked by a script instead of a key. */
+function scriptRecipientNumbers(outputs: SendOutput[] | null): number[] {
+  return (outputs ?? []).flatMap((o, i) => (isScriptAddress(o.address.getHex()) ? [i + 1] : []));
+}
+
 function SendPanelInner({ port, network, changeAddress, uncertainHash, onUncertain }: SendPanelProps) {
   const { t } = useTranslation("wallet");
   const nextId = useRef(1);
@@ -69,6 +75,9 @@ function SendPanelInner({ port, network, changeAddress, uncertainHash, onUncerta
   const [built, setBuilt] = useState<BuiltTx | null>(null);
   const [reviewOutputs, setReviewOutputs] = useState<SendOutput[] | null>(null);
   const [checked, setChecked] = useState(false);
+  // Separate from `checked`: retyping an address proves it was read, not that
+  // the person knows it is a contract. Cleared by every new build.
+  const [scriptAccepted, setScriptAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [txHash, setTxHash] = useState<string | null>(null);
 
@@ -120,6 +129,7 @@ function SendPanelInner({ port, network, changeAddress, uncertainHash, onUncerta
     setBuilt(null);
     setReviewOutputs(null);
     setChecked(false);
+    setScriptAccepted(false);
     setTxHash(null);
     try {
       // A row with an amount typed but no asset chosen used to be filtered out
@@ -158,7 +168,7 @@ function SendPanelInner({ port, network, changeAddress, uncertainHash, onUncerta
       const [inputs, params, tip] = await Promise.all([
         port.getInputs(),
         fetchProtocolParams(network),
-        fetchTipSlot(network),
+        fetchExpiryTip(network, t),
       ]);
       if (inputs.length === 0) throw new Error(t("no_utxos"));
       const changeAddr = tyUtils.getAddressFromHex(
@@ -192,6 +202,7 @@ function SendPanelInner({ port, network, changeAddress, uncertainHash, onUncerta
     // handler guards in the other two money panels, which exist for the same
     // reason and are checked together.
     if (uncertainHash !== null) return toastError(t("uncertain_blocked"));
+    if (scriptRecipientNumbers(reviewOutputs).length > 0 && !scriptAccepted) return;
     setBusy(true);
     try {
       const hash = await port.signAndSubmit(built, network);
@@ -235,6 +246,8 @@ function SendPanelInner({ port, network, changeAddress, uncertainHash, onUncerta
         r.address.trim() &&
         (r.ada.trim() || r.tokens.some((l) => l.unit && l.amount.trim())),
     );
+
+  const scriptRecipients = scriptRecipientNumbers(reviewOutputs);
 
   const totalLovelace = (reviewOutputs ?? []).reduce((sum, o) => sum + o.lovelace, BigInt("0"));
 
@@ -415,6 +428,28 @@ function SendPanelInner({ port, network, changeAddress, uncertainHash, onUncerta
             onChange={setChecked}
           />
 
+          {scriptRecipients.length > 0 && (
+            <div
+              role="alert"
+              data-testid="send-script-warning"
+              className="rounded-brand-sm border border-border-amber bg-amber-brand/10 p-3 space-y-2"
+            >
+              <p className="text-sm font-semibold text-amber-brand">
+                {t("send_script_title", { n: scriptRecipients.map((n) => `#${n}`).join(", ") })}
+              </p>
+              <p className="text-xs text-text-dim">{t("send_script_body")}</p>
+              <label className="flex items-start gap-2 text-xs text-text-dim cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={scriptAccepted}
+                  onChange={(e) => setScriptAccepted(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>{t("send_script_accept")}</span>
+              </label>
+            </div>
+          )}
+
           <div className="flex gap-2">
             <button
               type="button"
@@ -429,7 +464,7 @@ function SendPanelInner({ port, network, changeAddress, uncertainHash, onUncerta
             </button>
             <button
               type="button"
-              disabled={busy || !checked}
+              disabled={busy || !checked || (scriptRecipients.length > 0 && !scriptAccepted)}
               onClick={signSubmit}
               className="flex-1 p-3 rounded-brand border border-border-amber bg-amber-brand/10 hover:bg-amber-brand/20 text-sm text-amber-brand disabled:opacity-50"
             >

@@ -160,11 +160,13 @@ export type BuiltTx = {
 
 /**
  * Does this self-built body name the chain whose address header is `header`
- * (0 testnets, 1 mainnet)? The builders never write body field 15, so the
- * only place such a body names a chain is an output address. A body with no
- * Shelley output on that header is valid on every chain the same keys live on,
- * and a signature over it replays from preprod to mainnet. Both signing
- * chokepoints refuse it (`signAndSubmitLocal`, `signAndSubmitCip30`); bodies
+ * (0 testnets, 1 mainnet)? The builders never write body field 15, and this
+ * reads the output addresses only. A withdrawal's reward account names a chain
+ * too, but is not counted: a self-built withdrawal with no change output is
+ * refused, which is stricter than the ledger needs and keeps one rule for every
+ * self-built body. A body that names no chain is valid on every chain the same
+ * keys live on, and a signature over it replays from preprod to mainnet. Both signing
+ * chokepoints refuse it (`witnessesFor`, `signAndSubmitCip30`); bodies
  * from a website are read from their bytes instead (`requiredKeysFor`).
  */
 export function bodyNamesNetwork(built: BuiltTx, header: number): boolean {

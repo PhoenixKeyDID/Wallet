@@ -27,6 +27,7 @@ import { verifyCip8 } from "./vendor/lamp-drip-pot/cip8";
 import { formatAda } from "@/lib/cardano/provider";
 import { blake2b224, blake2b256 } from "@/lib/cardano/hash";
 import { dripClaimTxHex, AUTH_NAME } from "./fixtures/dripPotClaim";
+import { SHORT_KEY_ENTROPY_HEX } from "./fixtures/shortKeyNode";
 import { PROVIDER_REFUSED_REASON, SubmitRejectedError } from "@/lib/cardano/submitError";
 import { txIdOf, signForeignTx } from "@/lib/keystore/signForeign";
 import { setMainnetSpending } from "@/lib/cardano/mainnetGate";
@@ -42,6 +43,15 @@ const mocks = vi.hoisted(() => ({
   entropies: [] as Uint8Array[],
   /** Set to make the next `accountFromEntropy` call throw after the vault has opened. */
   failNextAccount: false,
+  /** How long an approve button must have been on screen; 0 keeps every other test free of waiting. */
+  settleMs: 0,
+}));
+
+vi.mock("../../../../extension/src/timing", () => ({
+  get DECISION_SETTLE_MS() {
+    return mocks.settleMs;
+  },
+  RECONNECT_MIN_MS: 20,
 }));
 
 // Pass-through: the window builds its account exactly as before. The test only
@@ -89,7 +99,7 @@ vi.mock("@/lib/cardano/provider", async (orig) => ({
 }));
 
 type Msg = { type: string; id?: string; origin?: string; result?: { ok: boolean; value?: unknown; error?: { code: number; info: string } } };
-type FakePort = { sent: Msg[]; deliver(m: unknown): void; disconnected: boolean };
+type FakePort = { sent: Msg[]; deliver(m: unknown): void; disconnected: boolean; /** The worker going away: the browser fires this only at the end that did not close. */ drop(): void };
 const ports: FakePort[] = [];
 
 const ORIGIN = "https://dex.example";
@@ -111,13 +121,16 @@ beforeAll(async () => {
     runtime: {
       connect: () => {
         let listener: (m: unknown) => void = () => {};
+        let dropped: () => void = () => {};
         const port: FakePort & Record<string, unknown> = {
           sent: [],
           disconnected: false,
           deliver: (m) => listener(m),
           postMessage: (m: unknown) => void port.sent.push(m as Msg),
           onMessage: { addListener: (cb: (m: unknown) => void) => void (listener = cb) },
+          onDisconnect: { addListener: (cb: () => void) => void (dropped = cb) },
           disconnect: () => void (port.disconnected = true),
+          drop: () => dropped(),
         };
         ports.push(port);
         return port;
@@ -162,6 +175,7 @@ afterEach(() => {
   // A test that set it and failed before the vault opened must not hand the
   // failure to the next test's unlock.
   mocks.failNextAccount = false;
+  mocks.settleMs = 0;
 });
 
 /** Render a fresh window, unlock it, and return the port it opened to the worker. */
@@ -218,11 +232,80 @@ const SIGNED_TX = Encoder.encode([
   null,
 ]).toString("hex");
 
+describe("the worker goes away while the wallet is unlocked", () => {
+  it("connects again, says hello for the same site, and keeps the wallet unlocked", async () => {
+    mocks.fetchUtxos.mockResolvedValue(ourInputs());
+    const { port, view } = await unlocked();
+    const acct = mocks.accounts.at(-1)!;
+    const before = ports.length;
+    act(() => port.drop());
+    await waitFor(() => expect(ports.length).toBe(before + 1));
+    const next = ports[before]!;
+    expect(next.sent[0]).toEqual({ type: "hello", origin: ORIGIN });
+    expect(acct.wipe).not.toHaveBeenCalled();
+    expect(view.queryByPlaceholderText(en.local_password)).toBeNull();
+    expect((await ask(next, "after-drop", "getBalance", [])).result?.ok).toBe(true);
+  });
+
+  it("takes a request off the screen when the worker that asked is gone, and says so", async () => {
+    mocks.fetchUtxos.mockResolvedValue(ourInputs());
+    const { port, view } = await unlocked();
+    act(() => port.deliver({ type: "request", id: "gone", origin: ORIGIN, method: "signTx", params: [SIGNED_TX] }));
+    await view.findByText(en.cip30_approve);
+    act(() => port.drop());
+    expect((await view.findByTestId("answer-dropped")).textContent).toBe(en.cip30_answer_dropped);
+    expect(view.queryByText(en.cip30_approve)).toBeNull();
+    expect(port.sent.find((m) => m.id === "gone")).toBeUndefined();
+  });
+});
+
+describe("a click made before the person could read the screen", () => {
+  it("does not approve; the same button works once the screen has been up long enough", async () => {
+    mocks.settleMs = 400;
+    const { port, view } = await unlocked();
+    act(() => port.deliver({ type: "request", id: "fast", origin: ORIGIN, method: "enable", params: [] }));
+    const allow = await view.findByText(en.cip30_connect_allow);
+    fireEvent.click(allow);
+    expect(port.sent.find((m) => m.id === "fast")).toBeUndefined();
+    await new Promise((r) => setTimeout(r, 450));
+    fireEvent.click(view.getByText(en.cip30_connect_allow));
+    await waitFor(() => expect(port.sent.find((m) => m.id === "fast")?.result).toEqual({ ok: true, value: true }));
+  });
+});
+
 describe("the wallet window opens the account the person last used", () => {
   it("shows account 1's address, not account 0's", async () => {
     const { view } = await unlocked();
     expect(view.container.textContent).toContain(acct1Primary);
     expect(view.container.textContent).not.toContain(acct0Primary);
+  });
+});
+
+describe("the wallet window opens a wallet the way it was made", () => {
+  it("an older record keeps its own addresses; a newer one gets the standard ones", async () => {
+    const entropy = () => Uint8Array.from(Buffer.from(SHORT_KEY_ENTROPY_HEX, "hex"));
+    const older = primaryAddress(await accountFromEntropy(entropy(), 0, 0, undefined, "library"));
+    const standard = primaryAddress(await accountFromEntropy(entropy(), 0, 0, undefined, "cip1852"));
+    expect(older).not.toBe(standard);
+    const record: StoredWallet = {
+      id: "short",
+      label: "Short",
+      vault: await sealVault(entropy(), PASSWORD),
+      firstAddress: older,
+      network: 0,
+      createdAt: "2026-11-01T00:00:00Z",
+      accountIndex: 0,
+    };
+    const all = mocks.wallets;
+    try {
+      mocks.wallets = [record];
+      expect((await unlocked()).view.container.textContent).toContain(older);
+      cleanup();
+      mocks.wallets = [{ ...record, firstAddress: standard, derivation: "cip1852" }];
+      expect((await unlocked()).view.container.textContent).toContain(standard);
+    } finally {
+      mocks.wallets = all;
+    }
   });
 });
 
@@ -427,7 +510,7 @@ describe("submitTx is described, then sent — or refused with TxSendError.Refus
 
   it("a node rejection comes back as TxSendError.Failure with the node's reason", async () => {
     mocks.fetchUtxos.mockResolvedValue(ourInputs());
-    mocks.submitTx.mockRejectedValue(new SubmitRejectedError(400, "BadInputsUTxO", "Koios /submittx"));
+    mocks.submitTx.mockRejectedValue(new SubmitRejectedError(400, "FeeTooSmallUTxO", "Koios /submittx"));
     const { port, view } = await unlocked();
     act(() => port.deliver({ type: "request", id: "s3", origin: ORIGIN, method: "submitTx", params: [SIGNED_TX] }));
     const send = await view.findByText(en.cip30_submit_cta);
@@ -436,7 +519,7 @@ describe("submitTx is described, then sent — or refused with TxSendError.Refus
     await waitFor(() => expect(port.sent.find((m) => m.id === "s3")).toBeDefined());
     expect(port.sent.find((m) => m.id === "s3")!.result).toMatchObject({
       ok: false,
-      error: { code: 2, info: expect.stringContaining("BadInputsUTxO") },
+      error: { code: 2, info: expect.stringContaining("FeeTooSmallUTxO") },
     });
     // The node's reason, not which provider the wallet sent it through.
     expect(port.sent.find((m) => m.id === "s3")!.result!.error!.info).not.toContain("Koios");
@@ -498,11 +581,11 @@ describe("submitTx is described, then sent — or refused with TxSendError.Refus
 
   it("the same bytes sent again after an unknown result: a 4xx is not a rejection, and the notice stays", async () => {
     mocks.fetchUtxos.mockResolvedValue(ourInputs());
-    // The first send lands but the answer is lost; the node then refuses the
-    // copy because its inputs are already spent.
+    // The first send lands but the answer is lost; the copy is then refused
+    // for a rule that says nothing about the first one.
     mocks.submitTx
       .mockRejectedValueOnce(new SubmitRejectedError(503, "upstream timeout", "Koios /submittx"))
-      .mockRejectedValueOnce(new SubmitRejectedError(400, "BadInputsUTxO", "Koios /submittx"));
+      .mockRejectedValueOnce(new SubmitRejectedError(400, "OutsideValidityIntervalUTxO", "Koios /submittx"));
     const id = txIdOf(SIGNED_TX);
     const unknownInfo = en.cip30_submit_unknown_site.replace("{{hash}}", id);
     const { port, view } = await unlocked();
