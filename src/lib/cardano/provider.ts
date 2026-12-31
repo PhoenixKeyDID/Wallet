@@ -72,8 +72,10 @@ export const PRICE_BASE = "https://api.coingecko.com/api/v3";
  * moment the endpoint became configurable, that constant could be wrong while
  * still sounding specific, which is worse than saying nothing: it names an
  * organisation that may never see the query, and hides the one that does.
+ *
+ * `null` when this build asks nobody: `koiosBase` refuses before any request.
  */
-export function chainReadHost(network: PhoenixNetwork): string {
+export function chainReadHost(network: PhoenixNetwork): string | null {
   const src = getChainSource(network);
   if (src.kind === "blockfrost") {
     try {
@@ -85,9 +87,7 @@ export function chainReadHost(network: PhoenixNetwork): string {
   try {
     return new URL(koiosBase(network)).host;
   } catch {
-    // Nothing is queried in this state (`koiosBase` refuses first). The screen
-    // still needs a name, and the public host is the one the build was left on.
-    return new URL(publicKoiosBase(network)).host;
+    return null;
   }
 }
 
@@ -297,15 +297,20 @@ export async function koios<T>(
   // the answer must reach whichever is smaller, the total or what was asked.
   // A page that starts at `offset` can only owe what lies past it, and the
   // rows it did return are counted from where the range starts, not from 0.
-  const range = res.headers?.get("content-range");
-  if (range) {
-    const m = /^(\d+)-(\d+)\/(\d+)$/.exec(range.trim());
-    if (m) {
-      const got = Number(m[2]) - Number(m[1]) + 1;
-      const total = Number(m[3]);
-      const wanted = page ? Math.min(Math.max(total - offset, 0), page.limit) : total;
-      if (got < wanted) throw new KoiosTruncatedError(path, got, wanted);
-    }
+  // `*/N` is "no rows here, N in all": the page that starts where the list ends.
+  const m = /^(?:(\d+)-(\d+)|\*)\/(\d+)$/.exec(res.headers?.get("content-range")?.trim() ?? "");
+  if (m) {
+    const got = m[1] === undefined ? 0 : Number(m[2]) - Number(m[1]) + 1;
+    const total = Number(m[3]);
+    const wanted = page ? Math.min(Math.max(total - offset, 0), page.limit) : total;
+    if (got < wanted) throw new KoiosTruncatedError(path, got, wanted);
+  } else if (res.status === 206) {
+    // "Partial", with no way to tell how partial. A browser hides `content-range`
+    // from a cross-origin reply unless the server exposes it, but never the status.
+    throw new Error(
+      `Koios ${path} → HTTP 206 with no readable content-range; a server on another origin ` +
+        `must send "access-control-expose-headers: content-range"`,
+    );
   }
   return (await res.json()) as T;
 }

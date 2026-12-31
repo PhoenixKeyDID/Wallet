@@ -53,8 +53,8 @@ describe("koios base > a web page", () => {
     const spy = answering();
     await expect(koios(0, "/tip")).rejects.toThrow(/NEXT_PUBLIC_KOIOS_BASE_PREPROD/);
     expect(spy).not.toHaveBeenCalled();
-    // The receive screen renders this name, so it must not throw.
-    expect(chainReadHost(0)).toBe("preprod.koios.rest");
+    // No host sees anything, so the screen has none to name.
+    expect(chainReadHost(0)).toBeNull();
   });
 });
 
@@ -64,9 +64,10 @@ describe("koios base > values that are refused before any request", () => {
     [`${"/".repeat(2)}evil.example`, /names another host/],
     // The URL parser reads a backslash as a slash, so this is another host too.
     [`/${"\\"}evil.example/koios`, /names another host/],
-    ["http://koios.example", /only https/],
+    ["http://koios.example", /^Koios endpoint: .*only https/],
     ["https://koios.example/", /must not end with/],
     ["https://koios.example/api/v1", /must be the root/],
+    ["https://koios.example/API/V1", /must be the root/],
     ["https://u:p@koios.example", /username or password/],
     ["https://koios.example?", /no query or fragment/],
     ["/koios/preprod#", /no query or fragment/],

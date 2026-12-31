@@ -33,6 +33,18 @@ describe("koios — a partial answer is not an answer", () => {
     );
   });
 
+  // What a page sees from another origin that does not expose the header: the
+  // status is always readable, the range is not.
+  it("refuses a partial answer whose range it cannot read", async () => {
+    reply(206, null, Array.from({ length: 1000 }, (_, i) => i));
+    await expect(koios(0, "/address_utxos", { _addresses: [] })).rejects.toThrow(/content-range/);
+  });
+
+  it("refuses an empty answer to a question that has rows", async () => {
+    reply(206, "*/12", []);
+    await expect(koios(0, "/address_utxos", { _addresses: [] })).rejects.toThrow(/0 of 12/);
+  });
+
   it("says how much it got and how much there was", async () => {
     reply(206, "0-999/6163", []);
     await expect(koios(0, "/address_utxos", { _addresses: [] })).rejects.toThrow(/1000 of 6163/);

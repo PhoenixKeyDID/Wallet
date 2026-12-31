@@ -1,10 +1,21 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { KoiosBaseMissingError } from "@/lib/cardano/provider";
 import { chainReadError } from "../chainReadError";
+import { reportSignError } from "../signError";
 
 const t = ((key: string) => key) as never;
 
+afterEach(() => vi.unstubAllGlobals());
+
 describe("a failed chain read, as the owner is told", () => {
+  it("says the same after a failed signature", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const toast = vi.fn();
+    vi.stubGlobal("__phoenixToast", toast);
+    expect(reportSignError(new KoiosBaseMissingError(0), t)).toEqual({ kind: "reported" });
+    expect(toast).toHaveBeenCalledWith("error", "chain_read_not_set_up");
+  });
+
   it("keeps the names of build variables for the console", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const err = new KoiosBaseMissingError(0);

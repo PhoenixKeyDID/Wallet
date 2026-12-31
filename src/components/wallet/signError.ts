@@ -37,6 +37,7 @@
 import { NetworkMismatchError } from "@/lib/cardano/cip30";
 import { SubmitUncertainError } from "@/lib/cardano/tx";
 import { toastApiError, toastError } from "@/lib/toast";
+import { chainReadError } from "./chainReadError";
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
@@ -59,6 +60,6 @@ export function reportSignError(err: unknown, t: Translate): SignErrorOutcome {
     toastError(t("submit_uncertain", { hash: err.txHash }));
     return { kind: "uncertain", txHash: err.txHash };
   }
-  toastApiError(err);
+  toastApiError(chainReadError(err, t));
   return { kind: "reported" };
 }

@@ -122,6 +122,7 @@ const STORAGE = "src/lib/keystore/storage.ts";
 const SESSION = "src/lib/keystore/session.ts";
 const TESTS = [
   "src/lib/cardano/__tests__/koiosBase.test.ts",
+  "src/lib/cardano/__tests__/koiosTruncation.test.ts",
   // A build-time key with no base: refused, never sent to a vendor default.
   "src/lib/cardano/__tests__/chainEnv.test.ts",
   "extension/manifestForBuild.test.ts",
@@ -2636,6 +2637,13 @@ const MUTANTS = [
     from: '      if (typeof d !== "object" || typeof d.bytes !== "string") {',
     to: "      if (false /* MUT_KOIOS_DATUM_SHAPE */) {",
     marker: "MUT_KOIOS_DATUM_SHAPE",
+  },
+  {
+    name: "koios base: a partial answer with no readable range is taken as whole",
+    file: PROVIDER,
+    from: "  } else if (res.status === 206) {",
+    to: "  } else if (false /* MUT_KOIOS_HIDDEN_RANGE */) {",
+    marker: "MUT_KOIOS_HIDDEN_RANGE",
   },
   {
     name: "koios base: a path that parses to another host is read as this site",

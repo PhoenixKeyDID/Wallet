@@ -214,7 +214,9 @@ NEXT_PUBLIC_KOIOS_BASE_PREPROD=/koios-api/preprod
 
 The wallet appends `/api/v1/…`. The proxy must pass `GET` and `POST`, the query
 string, the `prefer` request header, and the `content-range` response header
-(the wallet uses it to notice a cut-off list). With no value, a web page sends
+(the wallet uses it to notice a cut-off list). A server on another origin must
+also send `Access-Control-Allow-Origin`, `Access-Control-Allow-Headers: content-type, prefer`
+and `Access-Control-Expose-Headers: content-range`. With no value, a web page sends
 nothing to Koios and those tabs say the read failed; the extension reads Koios
 directly.
 
@@ -293,7 +295,7 @@ session at all — they never touch the Phoenix backend.
 
 ```bash
 bun install
-bun run test          # 2301 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
+bun run test          # 2306 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
 bun run typecheck
 bun run check:locales # 4 languages × 2 namespaces must stay in step
 bun run check:i18n-keys # every key the code asks for has a string — locale parity cannot see a key missing from all four
