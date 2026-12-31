@@ -4677,8 +4677,8 @@ const MUTANTS = [
   {
     name: "phoenix-account: fetching replaces a wallet that is here",
     file: PANEL,
-    from: "(now) => (now ? undefined : { ...w,",
-    to: "() => (/* MUT_ACCOUNT_RESTORE_OVERWRITES */ { ...w,",
+    from: "now || ctl.signal.aborted ? undefined : { ...w,",
+    to: "ctl.signal.aborted /* MUT_ACCOUNT_RESTORE_OVERWRITES */ ? undefined : { ...w,",
     marker: "MUT_ACCOUNT_RESTORE_OVERWRITES",
   },
   {
