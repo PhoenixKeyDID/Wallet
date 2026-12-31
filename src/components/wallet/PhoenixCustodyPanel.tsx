@@ -1,12 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Buffer } from "buffer";
 import { useTranslation } from "react-i18next";
 import { toastApiError } from "@/lib/toast";
-import { anchorAssetNameHex, type PhoenixNetwork } from "@/lib/cardano";
+import { anchorAssetNameHex, formatAda, type PhoenixNetwork } from "@/lib/cardano";
 import { ApiError } from "@/lib/api";
-import { getAllWallets, readCustodyEntry, type WalletEntry } from "@/lib/wallet";
+import {
+  getAllWallets,
+  readCustodyEntry,
+  readWakemeVault,
+  type CustodyView,
+  type WakemeVaultRead,
+} from "@/lib/wallet";
 import { BalanceView } from "./BalanceView";
 import { ImportedWalletsPanel } from "./ImportedWalletsPanel";
 import { CopyBtn } from "@/components/CopyBtn";
@@ -30,21 +36,30 @@ type Props = {
 export function PhoenixCustodyPanel({ did }: Props) {
   const { t } = useTranslation("wallet");
   const sessionDid = did?.trim() ?? "";
-  const [phoenix, setPhoenix] = useState<WalletEntry | null>(null);
+  const [custody, setCustody] = useState<CustodyView | null>(null);
   const [anchorName, setAnchorName] = useState<string | null>(null);
+  const [vault, setVault] = useState<WakemeVaultRead | null>(null);
+  const vaultRun = useRef(0);
   const [denied, setDenied] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const resolve = async () => {
     if (!sessionDid) return;
     setBusy(true);
-    setPhoenix(null);
+    setCustody(null);
+    setVault(null);
     setDenied(false);
     try {
       setAnchorName(anchorAssetNameHex(sessionDid));
+      // Not awaited: a slow vault must not hold the wallet back. It never rejects,
+      // and an answer to an earlier press is dropped.
+      const run = ++vaultRun.current;
+      void readWakemeVault(sessionDid).then((read) => {
+        if (run === vaultRun.current) setVault(read);
+      });
       const all = await getAllWallets(sessionDid);
       const p = all.wallets.find((w) => w.kind === "phoenix") ?? null;
-      setPhoenix(p);
+      setCustody(p && readCustodyEntry(p, all.token_status));
     } catch (err) {
       // 401 here means the session expired or belongs to a different DID. Say so
       // in the panel — a toast alone is easy to miss and reads as a generic fault.
@@ -66,7 +81,6 @@ export function PhoenixCustodyPanel({ did }: Props) {
   // than the panel.
   // The old `addresses.custody ?? addresses.fixed` fallback read a field the
   // backend never sends; only the fallback kept it working.
-  const custody = phoenix ? readCustodyEntry(phoenix) : null;
   const custodyAddress = custody?.address ?? null;
   /**
    * Which network this custody address is on, read off the address itself.
@@ -87,6 +101,9 @@ export function PhoenixCustodyPanel({ did }: Props) {
     policyId: unit,
     assetNameHex: Buffer.from(unit.toUpperCase()).toString("hex"),
     quantity,
+    // Known by the backend's own field, not by a name on chain:
+    // 10^6 OILDROP = 1 LAMP, 10^9 ringdrop = 1 RING.
+    decimals: unit === "lamp" ? (6 as const) : (9 as const),
   }));
 
   return (
@@ -156,6 +173,16 @@ export function PhoenixCustodyPanel({ did }: Props) {
               {custodyAddress ? t("custody_balance_unread") : t("custody_address_unread")}
             </p>
           )}
+          {custodyAddress && custody.balance && custody.balance.unread.length > 0 && (
+            <p role="alert" className="text-xs text-amber-brand px-1">
+              {t("custody_tokens_unread", { tokens: custody.balance.unread.join(", ").toUpperCase() })}
+            </p>
+          )}
+          {custodyAddress && custody.balance && custody.balance.notMinted.length > 0 && (
+            <p className="text-xs text-text-hint px-1">
+              {t("custody_tokens_not_minted", { tokens: custody.balance.notMinted.join(", ").toUpperCase() })}
+            </p>
+          )}
           {custodyAddress && !custody.balance && (
             <div className="flex items-center justify-between gap-2 px-1">
               <p className="mono text-xs text-text-dim break-all">{custodyAddress}</p>
@@ -167,6 +194,31 @@ export function PhoenixCustodyPanel({ did }: Props) {
         anchorName && (
           <p className="text-xs text-text-hint px-1">{t("phoenix_no_backend")}</p>
         )
+      )}
+
+      {!denied && vault?.kind === "ready" && (
+        <div className="rounded-brand border border-border-soft bg-bg1 p-4 space-y-2">
+          <p className="mono text-xs uppercase tracking-wider text-text-hint">{t("vault_title")}</p>
+          <dl className="space-y-1 text-sm">
+            <div className="flex items-center justify-between">
+              <dt className="text-text-dim">{t("vault_locked")}</dt>
+              <dd className="mono">{formatAda(vault.locked)} LAMP</dd>
+            </div>
+            <div className="flex items-center justify-between">
+              <dt className="text-text-dim">{t("vault_owned")}</dt>
+              <dd className="mono">{formatAda(vault.owned)} LAMP</dd>
+            </div>
+          </dl>
+          {vault.estimated && (
+            <p role="alert" className="text-xs text-amber-brand">{t("vault_estimated")}</p>
+          )}
+          <p className="text-xs text-text-hint">{t("vault_note")}</p>
+        </div>
+      )}
+      {!denied && vault?.kind === "unread" && (
+        <p role="alert" className="text-xs text-amber-brand px-1">
+          {t("vault_unread")}
+        </p>
       )}
 
       {sessionDid && <ImportedWalletsPanel did={sessionDid} />}

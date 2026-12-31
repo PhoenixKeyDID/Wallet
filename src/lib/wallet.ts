@@ -47,8 +47,6 @@ export type WalletEntry = {
     lovelace?: string | null;
     lamp?: string | null;
     ring?: string | null;
-    /** RING under the name it had before the rename; the backend still sends this key. */
-    carp?: string | null;
     [k: string]: string | null | undefined;
   } | null;
 };
@@ -56,16 +54,20 @@ export type WalletEntry = {
 /** What a custody entry says, with `null` for each part that cannot be read. */
 export type CustodyView = {
   address: string | null;
-  balance: { lovelace: bigint; assets: CustodyAsset[] } | null;
+  /**
+   * `unread` names the tokens the backend sent no figure for, `notMinted` those
+   * it says do not exist on this network yet: neither is the same as 0.
+   */
+  balance: {
+    lovelace: bigint;
+    assets: CustodyAsset[];
+    unread: CustodyToken[];
+    notMinted: CustodyToken[];
+  } | null;
 };
 
-type CustodyAsset = { unit: "lamp" | "ring"; quantity: bigint };
-
-/** The keys each token may arrive under. */
-const TOKEN_KEYS = [
-  ["lamp", ["lamp"]],
-  ["ring", ["ring", "carp"]],
-] as const;
+type CustodyToken = "lamp" | "ring";
+type CustodyAsset = { unit: CustodyToken; quantity: bigint };
 
 /**
  * A non-negative whole quantity, or `null` — never a 0 standing in for "unknown".
@@ -83,28 +85,46 @@ function readQuantity(v: unknown): bigint | null {
  * Reads a phoenix entry without trusting its shape. The panel renders the
  * result, so a throw here would take the whole page down, and a default would
  * show an unread balance as an empty wallet.
+ *
+ * The backend sends 0 for a token it marks `not_minted`, a figure that means
+ * nothing. Only that word sets a token aside: no status, or one this version does
+ * not know, leaves the figure as it is, and an amount above 0 is shown whatever
+ * the status says.
  */
-export function readCustodyEntry(entry: WalletEntry): CustodyView {
+export function readCustodyEntry(entry: WalletEntry, status?: TokenStatus | null): CustodyView {
   const fixed: unknown = entry.addresses?.fixed;
   const address = typeof fixed === "string" && fixed.trim() !== "" ? fixed.trim() : null;
 
   const lovelace = readQuantity(entry.balances?.lovelace);
   if (lovelace === null) return { address, balance: null };
   const assets: CustodyAsset[] = [];
-  for (const [unit, keys] of TOKEN_KEYS) {
-    const sent = keys.map((k) => entry.balances?.[k]).filter((v) => v != null).map(readQuantity);
-    const quantity = sent[0];
-    if (quantity === undefined) continue;
+  const unread: CustodyToken[] = [];
+  const notMinted: CustodyToken[] = [];
+  for (const unit of ["lamp", "ring"] as const) {
+    const sent = entry.balances?.[unit];
+    const absent = status?.[unit] === "not_minted";
+    if (sent == null) {
+      (absent ? notMinted : unread).push(unit);
+      continue;
+    }
+    const quantity = readQuantity(sent);
     if (quantity === null) return { address, balance: null };
-    // Two names for one token that disagree: neither figure can be trusted.
-    if (sent.some((q) => q !== quantity)) return { address, balance: null };
+    if (absent && quantity === BigInt(0)) {
+      notMinted.push(unit);
+      continue;
+    }
     assets.push({ unit, quantity });
   }
-  return { address, balance: { lovelace, assets } };
+  return { address, balance: { lovelace, assets, unread, notMinted } };
 }
+
+/** Whether each token exists on the backend's network: `enabled` or `not_minted`. */
+export type TokenStatus = { [token: string]: unknown };
 
 export type AllWalletsResponse = {
   wallets: WalletEntry[];
+  /** Absent on a backend older than PhoenixKey-Database#1160. */
+  token_status?: TokenStatus | null;
   /**
    * MAGIC is a Vault accounting balance, not a wallet balance. Values are
    * **nanogic** (10⁹ nanogic = 1 MAGIC), as strings for the same overflow reason.
@@ -132,6 +152,61 @@ export async function getAllWallets(userDid: string): Promise<AllWalletsResponse
     `/wallet/${encodeURIComponent(userDid)}/all`,
     { method: "GET" },
   );
+}
+
+/** Backend code for "this DID has no Wakeme vault"; it rides on HTTP 404. */
+const VAULT_NOT_FOUND_CODE = 1351;
+
+/** Why `pending_settle` is null for vaults before v6: they have no daily settlement. */
+const VAULT_WITHOUT_DAILY_SETTLE = "VAULT_NOT_V6";
+
+/**
+ * LAMP of the DID's Wakeme vault, in OILDROP (10^6 = 1 LAMP). The vault sits at
+ * a script address shared by every DID, so `/wallet/{did}/all` does not count it
+ * and this wallet cannot spend it: it is shown apart, never added to a balance.
+ *
+ * `owned` only says whose it is, not where it is: older vaults keep it inside,
+ * vaults from v6 on have already paid it out to the owner's wallet, and the
+ * reply does not say which. `estimated` means the backend could not work out some
+ * or all days still to settle, so `locked` may be higher than what is really left.
+ */
+export type WakemeVaultRead =
+  | { kind: "none" }
+  | { kind: "ready"; locked: bigint; owned: bigint; estimated: boolean }
+  | { kind: "unread" };
+
+/**
+ * GET /wakeme/vault/{did} — AUTHENTICATED, the caller's own DID only.
+ *
+ * Never throws. Only the backend's own "no vault" answer is `none`; any other
+ * failure, or a reply of another shape, is `unread`, never a 0.
+ */
+export async function readWakemeVault(userDid: string): Promise<WakemeVaultRead> {
+  let vault: Record<string, unknown> | null | undefined;
+  try {
+    vault = await apiFetch(`/wakeme/vault/${encodeURIComponent(userDid)}`, { method: "GET" });
+  } catch (err) {
+    const none = err instanceof ApiError && err.status === 404 && err.rawCode === VAULT_NOT_FOUND_CODE;
+    return { kind: none ? "none" : "unread" };
+  }
+  const owned = readQuantity(vault?.owned_lamp);
+  // The figure after the days still to settle on chain. `null` is the backend's
+  // "could not work it out", not "nothing to settle" (that is a reply of its own),
+  // except for a vault that never settles daily: its figure is already the final one.
+  const pending = vault?.pending_settle;
+  let locked: bigint | null = null;
+  let estimated = false;
+  if (pending === null) {
+    locked = readQuantity(vault?.conditional_lamp);
+    const reason = vault?.pending_settle_unavailable as { code?: unknown } | null | undefined;
+    estimated = reason?.code !== VAULT_WITHOUT_DAILY_SETTLE;
+  } else if (typeof pending === "object") {
+    const settle = pending as Record<string, unknown>;
+    locked = readQuantity(settle.effective_conditional_lamp);
+    // Days waiting for a Repin are left out of that figure, so it may still drop.
+    estimated = settle.needs_repin !== false;
+  }
+  return owned === null || locked === null ? { kind: "unread" } : { kind: "ready", locked, owned, estimated };
 }
 
 // ---------------------------------------------------------------------------

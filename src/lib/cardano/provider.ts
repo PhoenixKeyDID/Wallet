@@ -612,10 +612,16 @@ export async function fetchAddressBalance(
 
 /** ADA (6-decimals) display string from a lovelace bigint. */
 export function formatAda(lovelace: bigint): string {
-  const neg = lovelace < BigInt("0");
-  const abs = neg ? -lovelace : lovelace;
-  const whole = abs / BigInt("1000000");
-  const frac = (abs % BigInt("1000000")).toString().padStart(6, "0").replace(/0+$/, "");
+  return formatUnits(lovelace, 6);
+}
+
+/** A base-unit quantity as whole units, trailing zeros dropped. */
+export function formatUnits(quantity: bigint, decimals: 6 | 9): string {
+  const unit = BigInt("1" + "0".repeat(decimals));
+  const neg = quantity < BigInt("0");
+  const abs = neg ? -quantity : quantity;
+  const whole = abs / unit;
+  const frac = (abs % unit).toString().padStart(decimals, "0").replace(/0+$/, "");
   return `${neg ? "-" : ""}${whole.toString()}${frac ? "." + frac : ""}`;
 }
 

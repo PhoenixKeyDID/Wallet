@@ -1558,6 +1558,18 @@ const MUTANTS = [
     to: "if (quantity === null) continue;",
   },
   {
+    name: "custody: a token not issued yet is shown as 0",
+    file: WALLET_LIB,
+    from: 'const absent = status?.[unit] === "not_minted";',
+    to: "const absent = false;",
+  },
+  {
+    name: "custody: an amount is hidden because the status says not issued",
+    file: WALLET_LIB,
+    from: "if (absent && quantity === BigInt(0)) {",
+    to: "if (absent) {",
+  },
+  {
     name: "custody: a JSON number past 2^53 is shown after JSON.parse rounded it",
     file: WALLET_LIB,
     from: 'else if (typeof v === "number" && Number.isSafeInteger(v)) s = String(v);',
