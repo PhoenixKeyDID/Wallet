@@ -68,6 +68,7 @@ import {
 } from "@/lib/cardano/governance";
 import { mainnetSpendingBlocked } from "@/lib/cardano/mainnetGate";
 import { fetchExpiryTip } from "./expiryTip";
+import { chainReadError } from "./chainReadError";
 import { MainnetBlocked } from "./MainnetBlocked";
 import {
   VOTE_DELEGATION_TTL_SLOTS,
@@ -275,7 +276,7 @@ function GovernancePanelInner({
     try {
       setPending(await fn());
     } catch (err) {
-      toastApiError(err);
+      toastApiError(chainReadError(err, t));
     } finally {
       setBusy(false);
     }
@@ -663,7 +664,7 @@ function DelegateSection({
     try {
       setDreps(await listDReps(network, query));
     } catch (err) {
-      toastApiError(err);
+      toastApiError(chainReadError(err, t));
     } finally {
       setSearching(false);
     }
@@ -847,7 +848,7 @@ function ActionsSection({
       const all = await listGovActions(network);
       setActions(all.filter((a) => a.isOpen));
     } catch (err) {
-      toastApiError(err);
+      toastApiError(chainReadError(err, t));
     } finally {
       setLoading(false);
     }

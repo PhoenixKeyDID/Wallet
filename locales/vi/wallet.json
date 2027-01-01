@@ -82,6 +82,7 @@
   "custody_balance_unread": "Lần này chưa đọc được số dư ví custody của bạn. Điều này không có nghĩa là ví trống — hãy thử lại sau.",
   "phoenix_no_backend": "Chưa tìm thấy ví cho DID này. Có thể ví chưa được đăng ký, hoặc hệ thống đang bận — thử lại sau.",
   "balance_unavailable": "Chưa đọc được số dư — câu trả lời không về tới trang này. Địa chỉ vẫn hiển thị bên dưới.",
+  "chain_read_not_set_up": "Trang này chưa được cài đặt để đọc phần này của Cardano. Tiền của bạn không bị ảnh hưởng.",
   "balance_loading": "Đang đọc số dư…",
   "local_balance_loading": "Đang đọc số dư…",
   "fiat_testnet_note": "Mạng thử — số dư này không phải tiền thật và không có tỷ giá.",

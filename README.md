@@ -202,6 +202,24 @@ The proxy sees every address the wallet looks up, and the receive screen names
 its host. This wallet has not yet been run end to end against the VeData API.
 VeData does not serve Mainnet yet.
 
+**Staking and governance read Koios, and need their own variable on the web.**
+The pool list, stake accounts, DReps, governance actions and history have no
+route in the Blockfrost dialect. Koios omits the cross-origin header a page
+needs, so put a proxy on your own site and name its root:
+
+```bash
+# A path on this site, or an https URL. VITE_KOIOS_BASE_PREPROD for Vite.
+NEXT_PUBLIC_KOIOS_BASE_PREPROD=/koios-api/preprod
+```
+
+The wallet appends `/api/v1/…`. The proxy must pass `GET` and `POST`, the query
+string, the `prefer` request header, and the `content-range` response header
+(the wallet uses it to notice a cut-off list). A server on another origin must
+also send `Access-Control-Allow-Origin`, `Access-Control-Allow-Headers: content-type, prefer`
+and `Access-Control-Expose-Headers: content-range`. With no value, a web page sends
+nothing to Koios and those tabs say the read failed; the extension reads Koios
+directly.
+
 **A key always needs a base.** Setting `…_BLOCKFROST_PROJECT_ID_<NETWORK>`
 without `…_CHAIN_BASE_<NETWORK>` is refused, not resolved to a vendor host:
 `bun run build:extension` stops and names the base variable to set, and a web
@@ -277,7 +295,7 @@ session at all — they never touch the Phoenix backend.
 
 ```bash
 bun install
-bun run test          # 2280 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
+bun run test          # 2306 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
 bun run typecheck
 bun run check:locales # 4 languages × 2 namespaces must stay in step
 bun run check:i18n-keys # every key the code asks for has a string — locale parity cannot see a key missing from all four

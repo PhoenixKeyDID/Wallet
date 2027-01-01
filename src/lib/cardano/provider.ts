@@ -24,7 +24,8 @@ import { types as tyTypes, utils as tyUtils } from "@stricahq/typhonjs";
 
 type ProtocolParams = tyTypes.ProtocolParams;
 import type { PhoenixNetwork } from "./address";
-import { getChainSource } from "./chainSource";
+import { getChainSource, resolveKoiosRoot } from "./chainSource";
+import { koiosRootFromEnv, koiosRootVariables, readBuildEnv } from "./chainEnv";
 import { addressHexOf, readChainDatum, walletOwnsOutput, walletOwnsRefScriptOutput, type WalletInput } from "./ownUtxo";
 import { SUBMIT_DETAIL_LIMIT, SubmitRejectedError } from "./submitError";
 import {
@@ -71,8 +72,10 @@ export const PRICE_BASE = "https://api.coingecko.com/api/v3";
  * moment the endpoint became configurable, that constant could be wrong while
  * still sounding specific, which is worse than saying nothing: it names an
  * organisation that may never see the query, and hides the one that does.
+ *
+ * `null` when this build asks nobody: `koiosBase` refuses before any request.
  */
-export function chainReadHost(network: PhoenixNetwork): string {
+export function chainReadHost(network: PhoenixNetwork): string | null {
   const src = getChainSource(network);
   if (src.kind === "blockfrost") {
     try {
@@ -81,13 +84,58 @@ export function chainReadHost(network: PhoenixNetwork): string {
       return src.base;
     }
   }
-  return new URL(koiosBase(network)).host;
+  try {
+    return new URL(koiosBase(network)).host;
+  } catch {
+    return null;
+  }
 }
 
-function koiosBase(network: PhoenixNetwork): string {
+function publicKoiosBase(network: PhoenixNetwork): string {
   if (network === 1) return KOIOS_BASE.mainnet;
   if (network === 2) return KOIOS_BASE.preview;
   return KOIOS_BASE.preprod;
+}
+
+/**
+ * Thrown on a web page built without a Koios root it can read.
+ *
+ * The public hosts are not a fallback for a page: the browser discards their
+ * replies (no `access-control-allow-origin`), and the request would still have
+ * told them the stake address. So the page asks nobody and says which variable
+ * is missing, instead of reporting a healthy server as unreachable.
+ */
+export class KoiosBaseMissingError extends Error {
+  constructor(network: PhoenixNetwork) {
+    super(
+      `No Koios endpoint this page can read. A browser discards replies from the public Koios ` +
+        `hosts, so set ${koiosRootVariables(network)} to a proxy on this site (for example ` +
+        `/koios-api/preprod) or to a server that allows cross-origin reads.`,
+    );
+    this.name = "KoiosBaseMissingError";
+  }
+}
+
+/** An ordinary web page, as opposed to an extension page, a server or a test runner. */
+function onWebPage(): boolean {
+  const at = (globalThis as { location?: Location }).location;
+  return at?.protocol === "https:" || at?.protocol === "http:";
+}
+
+/**
+ * Where Koios-only reads go: always an absolute URL, `/api/v1` included.
+ *
+ * Read per call rather than cached. The values are string constants once a
+ * bundler has run, so there is nothing expensive to save.
+ */
+function koiosBase(network: PhoenixNetwork): string {
+  const root = koiosRootFromEnv(network, readBuildEnv());
+  if (!root) {
+    if (onWebPage()) throw new KoiosBaseMissingError(network);
+    return publicKoiosBase(network);
+  }
+  const base = resolveKoiosRoot(root, onWebPage() ? location.origin : null);
+  return `${base}/api/v1`;
 }
 
 /**
@@ -208,8 +256,11 @@ export async function koios<T>(
   // server. Naming it here rather than letting a `TypeError` travel upward is
   // what lets a screen stop claiming the indexer stayed silent when it did not.
   let res: Response;
+  // Resolved outside the `try`: a missing or malformed endpoint is a mistake in
+  // the build, and must not be reported as a server that did not answer.
+  const base = koiosBase(network);
   try {
-    res = await fetch(`${koiosBase(network)}${path}${query}`, {
+    res = await fetch(`${base}${path}${query}`, {
       method: body ? "POST" : "GET",
       headers: {
         "content-type": "application/json",
@@ -233,7 +284,7 @@ export async function koios<T>(
   } catch (cause) {
     throw new ProviderUnreachableError(`Koios ${path}`, cause);
   }
-  assertNoRedirect(res, `Koios ${path}`, koiosBase(network));
+  assertNoRedirect(res, `Koios ${path}`, base);
   // `res.ok` covers 200–299, so it is true for the 206 that says "partial".
   // Checking the range rather than the status is what closes that.
   if (!res.ok) throw new Error(`Koios ${path} → HTTP ${res.status}`);
@@ -246,15 +297,20 @@ export async function koios<T>(
   // the answer must reach whichever is smaller, the total or what was asked.
   // A page that starts at `offset` can only owe what lies past it, and the
   // rows it did return are counted from where the range starts, not from 0.
-  const range = res.headers?.get("content-range");
-  if (range) {
-    const m = /^(\d+)-(\d+)\/(\d+)$/.exec(range.trim());
-    if (m) {
-      const got = Number(m[2]) - Number(m[1]) + 1;
-      const total = Number(m[3]);
-      const wanted = page ? Math.min(Math.max(total - offset, 0), page.limit) : total;
-      if (got < wanted) throw new KoiosTruncatedError(path, got, wanted);
-    }
+  // `*/N` is "no rows here, N in all": the page that starts where the list ends.
+  const m = /^(?:(\d+)-(\d+)|\*)\/(\d+)$/.exec(res.headers?.get("content-range")?.trim() ?? "");
+  if (m) {
+    const got = m[1] === undefined ? 0 : Number(m[2]) - Number(m[1]) + 1;
+    const total = Number(m[3]);
+    const wanted = page ? Math.min(Math.max(total - offset, 0), page.limit) : total;
+    if (got < wanted) throw new KoiosTruncatedError(path, got, wanted);
+  } else if (res.status === 206) {
+    // "Partial", with no way to tell how partial. A browser hides `content-range`
+    // from a cross-origin reply unless the server exposes it, but never the status.
+    throw new Error(
+      `Koios ${path} → HTTP 206 with no readable content-range; a server on another origin ` +
+        `must send "access-control-expose-headers: content-range"`,
+    );
   }
   return (await res.json()) as T;
 }

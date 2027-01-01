@@ -15,6 +15,7 @@ import {
 import { BalanceView, type DisplayAsset } from "./BalanceView";
 import type { BalanceState } from "./moneyNotice";
 import { CopyBtn } from "@/components/CopyBtn";
+import { chainReadError } from "./chainReadError";
 
 /**
  * Two ways to watch, and the safer one is the default.
@@ -52,6 +53,7 @@ export function WatchOnlyPanel() {
    */
   const [balanceState, setBalanceState] = useState<BalanceState>("loading");
   const [busy, setBusy] = useState(false);
+  const readHost = chainReadHost(network);
 
   const loadAddress = async () => {
     setBusy(true);
@@ -74,7 +76,7 @@ export function WatchOnlyPanel() {
       setBalanceState("ok");
     } catch (err) {
       setBalanceState("failed");
-      toastApiError(err);
+      toastApiError(chainReadError(err, t));
     } finally {
       setBusy(false);
     }
@@ -107,7 +109,7 @@ export function WatchOnlyPanel() {
       setBalanceState("ok");
     } catch (err) {
       setBalanceState("failed");
-      toastApiError(err);
+      toastApiError(chainReadError(err, t));
     } finally {
       setBusy(false);
     }
@@ -203,7 +205,9 @@ export function WatchOnlyPanel() {
           </button>
         </div>
         {/* Names the host this build actually reads from — see chainReadHost. */}
-        <p className="text-xs text-text-hint">{t("indexer_privacy_note", { host: chainReadHost(network) })}</p>
+        <p className="text-xs text-text-hint">
+          {readHost ? t("indexer_privacy_note", { host: readHost }) : t("chain_read_not_set_up")}
+        </p>
       </div>
 
       {watched && (

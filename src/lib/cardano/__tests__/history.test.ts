@@ -9,8 +9,10 @@
  * transaction that exists is what keeps this file honest about the shape the
  * indexer really returns, rather than the shape this module wishes for.
  */
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
+  fetchTxDetails,
+  HISTORY_MAX,
   readTx,
   rowDisplay,
   confirmationsOf,
@@ -561,5 +563,61 @@ describe("confirmationsOf", () => {
     expect(confirmationsOf(at(13906191), 13906190)).toBeNull();
     expect(confirmationsOf(at(13906190), null)).toBeNull();
     expect(confirmationsOf(at(0), 13906190)).toBeNull();
+  });
+});
+
+/**
+ * Koios refuses a request body over 5120 bytes with a 413, and "Show more"
+ * widens the list up to `HISTORY_MAX`. One question for all of them failed from
+ * the second press on.
+ */
+describe("the widest history page the screen can ask for", () => {
+  const KOIOS_BODY_LIMIT = 5120;
+  const hashes = Array.from({ length: HISTORY_MAX }, (_, i) => i.toString(16).padStart(64, "0"));
+
+  function indexer(forget?: string, instead: string[] = []) {
+    const bodies: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        const body = String(init?.body);
+        bodies.push(body);
+        const asked = (JSON.parse(body) as { _tx_hashes: string[] })._tx_hashes;
+        const rows = asked
+          .flatMap((h) => (h === forget ? instead : [h]))
+          .map((h) => ({
+            tx_hash: h,
+            tx_timestamp: 1_700_000_000 - parseInt(h, 16),
+            block_height: 1000,
+            fee: "170000",
+            inputs: [io(OTHER, "5000000")],
+            outputs: [io(MINE, "4830000")],
+          }));
+        return new Response(JSON.stringify(rows), { status: 200 });
+      }),
+    );
+    return bodies;
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is asked for in bodies the indexer accepts, and comes back whole and in order", async () => {
+    const bodies = indexer();
+    const { entries, unreadable } = await fetchTxDetails(0, hashes, [MINE]);
+    for (const b of bodies) {
+      expect(new TextEncoder().encode(b).length).toBeLessThanOrEqual(KOIOS_BODY_LIMIT);
+    }
+    expect(unreadable).toEqual([]);
+    expect(entries.map((e) => e.txHash)).toEqual(hashes);
+  });
+
+  it("is refused when the last request comes back one transaction short", async () => {
+    indexer(hashes[HISTORY_MAX - 1]);
+    await expect(fetchTxDetails(0, hashes, [MINE])).rejects.toThrow(/did not describe every transaction/);
+  });
+
+  it("is refused when one transaction comes back twice in place of another", async () => {
+    indexer(hashes[1], [hashes[0]]);
+    await expect(fetchTxDetails(0, hashes, [MINE])).rejects.toThrow(/did not describe every transaction/);
   });
 });

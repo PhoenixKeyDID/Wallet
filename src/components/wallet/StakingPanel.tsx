@@ -35,6 +35,7 @@ import {
 import { DREP_ALWAYS_ABSTAIN, buildVoteDelegation } from "@/lib/cardano/governance";
 import { mainnetSpendingBlocked } from "@/lib/cardano/mainnetGate";
 import { fetchExpiryTip } from "./expiryTip";
+import { chainReadError } from "./chainReadError";
 import { MainnetBlocked } from "./MainnetBlocked";
 import {
   DELEGATION_WATCH_LIMIT_MS,
@@ -267,7 +268,7 @@ function StakingPanelInner({
       } catch (err) {
         if (!cancelled) {
           setLoadError(true);
-          toastApiError(err);
+          toastApiError(chainReadError(err, t));
         }
       } finally {
         if (!cancelled) setLoadingAccount(false);
@@ -300,7 +301,7 @@ function StakingPanelInner({
     } catch (err) {
       if (networkRef.current !== readOn) return;
       setLoadError(true);
-      toastApiError(err);
+      toastApiError(chainReadError(err, t));
     }
   };
 
@@ -599,7 +600,7 @@ function StakingPanelInner({
     try {
       setPools(await searchPools(network, query));
     } catch (err) {
-      toastApiError(err);
+      toastApiError(chainReadError(err, t));
       setPools([]);
     } finally {
       setSearching(false);
@@ -649,7 +650,7 @@ function StakingPanelInner({
       setPoolReview({ pool, needsRegistration, built });
       setChecked(false);
     } catch (err) {
-      toastApiError(err);
+      toastApiError(chainReadError(err, t));
     } finally {
       setBusy(false);
     }
@@ -711,7 +712,7 @@ function StakingPanelInner({
       setWithdrawReview({ amount: accountState.rewardsAvailable, built });
       setChecked(false);
     } catch (err) {
-      toastApiError(err);
+      toastApiError(chainReadError(err, t));
     } finally {
       setBusy(false);
     }
@@ -782,7 +783,7 @@ function StakingPanelInner({
       setAbstainReview({ built });
       setChecked(false);
     } catch (err) {
-      toastApiError(err);
+      toastApiError(chainReadError(err, t));
     } finally {
       setBusy(false);
     }

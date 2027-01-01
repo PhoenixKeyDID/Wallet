@@ -188,9 +188,12 @@ describe("restoreOnExit", () => {
     child.stdout.on("data", (b: Buffer) => (out += b.toString()));
     const exited = new Promise<number | null>((done) => child.on("exit", done));
     const t0 = Date.now();
-    while (pgrep(sleepFor) === "" && Date.now() - t0 < 10_000) await new Promise((r) => setTimeout(r, 50));
-    expect(pgrep(sleepFor)).not.toBe("");
-    const shell = pgrepPattern(`^sh -c sleep ${sleepFor}`);
+    // Anchored: the parent's own command line holds the same words, so an
+    // unanchored look is satisfied before the shell exists.
+    const running = () => [`^sh -c sleep ${sleepFor}`, `^sleep ${sleepFor}`].map(pgrepPattern);
+    while (running().includes("") && Date.now() - t0 < 10_000) await new Promise((r) => setTimeout(r, 50));
+    const [shell, worker] = running();
+    expect(worker).toMatch(/^\d+$/);
     expect(shell).toMatch(/^\d+$/);
     process.kill(Number(shell), "SIGTERM");
     expect(await exited).toBe(0);

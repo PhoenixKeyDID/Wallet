@@ -121,6 +121,8 @@ const DERIVE = "src/lib/keystore/derive.ts";
 const STORAGE = "src/lib/keystore/storage.ts";
 const SESSION = "src/lib/keystore/session.ts";
 const TESTS = [
+  "src/lib/cardano/__tests__/koiosBase.test.ts",
+  "src/lib/cardano/__tests__/koiosTruncation.test.ts",
   // A build-time key with no base: refused, never sent to a vendor default.
   "src/lib/cardano/__tests__/chainEnv.test.ts",
   "extension/manifestForBuild.test.ts",
@@ -1270,6 +1272,27 @@ const MUTANTS = [
         to: '      const hash = await port["signAndSubmit"](pending.built, network);',
       },
     ],
+  },
+  {
+    name: "history: every transaction is asked about in one body Koios refuses",
+    file: HISTORY,
+    from: "const TX_INFO_BATCH = 50;",
+    to: "const TX_INFO_BATCH = 200; /* MUT_TX_INFO_ONE_BODY */",
+    marker: "MUT_TX_INFO_ONE_BODY",
+  },
+  {
+    name: "history: a short answer to one request goes unsaid",
+    file: HISTORY,
+    from: "    if (told.length !== asked.length || missing > nameless) {",
+    to: "    if (false /* MUT_TX_INFO_SHORT */) {",
+    marker: "MUT_TX_INFO_SHORT",
+  },
+  {
+    name: "history: a transaction sent twice hides the one it replaced",
+    file: HISTORY,
+    from: " || missing > nameless) {",
+    to: ") { /* MUT_TX_INFO_TWICE */",
+    marker: "MUT_TX_INFO_TWICE",
   },
   {
     name: "withdrawal ownership filter removed (a stranger's reward counts as ours)",
@@ -2614,6 +2637,34 @@ const MUTANTS = [
     from: '      if (typeof d !== "object" || typeof d.bytes !== "string") {',
     to: "      if (false /* MUT_KOIOS_DATUM_SHAPE */) {",
     marker: "MUT_KOIOS_DATUM_SHAPE",
+  },
+  {
+    name: "koios base: a partial answer with no readable range is taken as whole",
+    file: PROVIDER,
+    from: "  } else if (res.status === 206) {",
+    to: "  } else if (false /* MUT_KOIOS_HIDDEN_RANGE */) {",
+    marker: "MUT_KOIOS_HIDDEN_RANGE",
+  },
+  {
+    name: "koios base: a path that parses to another host is read as this site",
+    file: "src/lib/cardano/chainSource.ts",
+    from: "    if (u.origin !== site) throw",
+    to: "    if (false /* MUT_KOIOS_OTHER_HOST */) throw",
+    marker: "MUT_KOIOS_OTHER_HOST",
+  },
+  {
+    name: "koios base: a root ending in a bare question mark is accepted",
+    file: "src/lib/cardano/chainSource.ts",
+    from: "  if (/[?#]/.test(src.base)) throw",
+    to: "  if (u.search || u.hash /* MUT_KOIOS_EMPTY_QUERY */) throw",
+    marker: "MUT_KOIOS_EMPTY_QUERY",
+  },
+  {
+    name: "koios base: the extension builds against a root it will refuse to read",
+    file: "extension/vite.config.ts",
+    from: "    if (koiosRoot) resolveKoiosRoot(koiosRoot, null);",
+    to: "    void resolveKoiosRoot; /* MUT_KOIOS_BUILD_UNCHECKED */",
+    marker: "MUT_KOIOS_BUILD_UNCHECKED",
   },
   {
     name: "Blockfrost reader: drifts back to skipping every datum",
