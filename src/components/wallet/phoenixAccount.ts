@@ -78,7 +78,7 @@ export type PhoenixAccount = {
     save(copy: { id: string; rev: string; record: string }): Promise<void>;
     /** Every copy stored for this DID, with the `rev` it was last saved under. */
     list(): Promise<{ id: string; rev: string }[]>;
-    /** Read one back from where it is stored, not from a cache. */
+    /** Read one back, character for character, from where it is stored, not from a cache. */
     load(id: string): Promise<string>;
   };
 };
@@ -169,13 +169,15 @@ export function askPhone(
           key.fill(0);
           throw { key: BAD_KEY };
         }
+        // Before the caller hears: what the host shows from here on is for a
+        // request that is over.
+        ended = true;
         resolve(key);
       })
-      .catch(reject)
-      .finally(() => {
-        // Whatever the host shows from here on is for a request that is over.
+      .catch((why) => {
         ended = true;
-        signal.removeEventListener("abort", stop);
-      });
+        reject(why);
+      })
+      .finally(() => signal.removeEventListener("abort", stop));
   });
 }

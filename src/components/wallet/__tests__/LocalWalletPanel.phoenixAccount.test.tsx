@@ -863,6 +863,27 @@ describe("opening with the DID", () => {
     expect(onRequest).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["gave its key", async () => new Uint8Array(32).fill(9)],
+    ["was declined", async () => Promise.reject(new Error("declined"))],
+  ])("shows nothing from the moment a request %s", async (_how, answer) => {
+    let late = (_shown: { qr: string }) => {};
+    const onRequest = vi.fn();
+    const asked = askPhone(
+      host({
+        requestUnlockKey: (ask) => {
+          late = ask.onRequest;
+          return answer();
+        },
+      }).account,
+      { keyRef: "k", signal: new AbortController().signal, onRequest },
+    );
+    // The first thing that runs once the caller hears.
+    const lateShow = () => late({ qr: "x" });
+    await asked.then(lateShow, lateShow);
+    expect(onRequest).not.toHaveBeenCalled();
+  });
+
   it("names a key of the wrong type", async () => {
     await show(host({ requestUnlockKey: async () => "09".repeat(32) as never }).account);
     await openWithPassword();

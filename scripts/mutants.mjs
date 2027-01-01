@@ -4949,6 +4949,20 @@ const MUTANTS = [
     marker: "MUT_DRAWS_UNCHECKED",
   },
   {
+    name: "phoenix-account: a code is drawn after the key was handed over",
+    file: PHOENIX_ACCOUNT,
+    from: "        ended = true;\n        resolve(key);",
+    to: "        resolve(key); /* MUT_ENDED_AFTER_KEY */",
+    marker: "MUT_ENDED_AFTER_KEY",
+  },
+  {
+    name: "phoenix-account: a code is drawn after the request failed",
+    file: PHOENIX_ACCOUNT,
+    from: "        ended = true;\n        reject(why);",
+    to: "        reject(why); /* MUT_ENDED_AFTER_FAILURE */",
+    marker: "MUT_ENDED_AFTER_FAILURE",
+  },
+  {
     name: "phoenix-account: the host is not told its code was refused",
     file: PHOENIX_ACCOUNT,
     from: "      reject(why);\n      asking.abort();",

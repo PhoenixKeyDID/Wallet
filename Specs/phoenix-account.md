@@ -118,7 +118,8 @@ The wallet cannot check these.
   only a signed-in session. No child of that key is kept on the phone.
 - Then split it into shards, with a signed pointer to them.
 - `save` stores the record and its `rev` together, and resolves once both are
-  stored for good. `load` reads from there, not from a cache.
+  stored for good. `load` reads from there, not from a cache, and returns the
+  record character for character: re-serialised JSON counts as not saved.
 - `rev` says nothing about the wallet, so it may stay readable without the
   account key. `list` must not need the owner's cold factor.
 - `list` names every copy the account holds now with its latest `rev`, and rejects
@@ -148,6 +149,9 @@ The wallet cannot check these.
 
 ### Limits to know
 
+- The network, account index and derivation in a copy are not proved either. If
+  someone changed them, the password still opens the wallet, but on other
+  addresses, so it looks empty. The seed is the same and nothing is lost.
 - The slot holds the whole seed. "The DID opens the wallet but does not export
   it" is a rule of the screens, not of the cryptography.
 - A slot already copied by an attacker is not revoked by turning the feature off
