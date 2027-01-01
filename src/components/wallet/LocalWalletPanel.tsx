@@ -21,6 +21,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { chainReadError } from "./chainReadError";
 import { toastApiError, toastInfo } from "@/lib/toast";
 import { CopyBtn } from "@/components/CopyBtn";
 import { PHRASE_RESTORE_OPEN } from "./phraseRestore";
@@ -65,7 +66,6 @@ import {
 import { fetchAddressBalance, type PhoenixNetwork } from "@/lib/cardano";
 import { mainnetSpendingBlocked } from "@/lib/cardano/mainnetGate";
 import { BalanceView, type DisplayAsset } from "./BalanceView";
-import { chainReadError } from "./chainReadError";
 import { AssetList } from "./BalanceView";
 import { announceNoticesStale, type BalanceState } from "./moneyNotice";
 import { WalletTabs, type WalletTab } from "./WalletTabs";

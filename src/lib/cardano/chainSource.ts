@@ -126,10 +126,15 @@ export function resolveKoiosRoot(root: string, site: string | null): string {
     if (u.origin !== site) throw new Error(`Koios endpoint "${root}" names another host, not a path on this site`);
     base = u.href;
   }
-  if (/\/api\/v\d+\/?$/.test(base)) {
+  if (/\/api\/v\d+\/?$/i.test(base)) {
     throw new Error(`Koios endpoint "${root}" must be the root: "/api/v1" is added by the wallet`);
   }
-  validateChainSource({ kind: "blockfrost", base });
+  try {
+    validateChainSource({ kind: "blockfrost", base });
+  } catch (err) {
+    // Same rules, but the setting to correct is the Koios root, not the chain source.
+    throw new Error((err as Error).message.replace(/^chain source:/, "Koios endpoint:"));
+  }
   return base;
 }
 

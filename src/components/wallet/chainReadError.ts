@@ -1,4 +1,3 @@
-import type { TFunction } from "i18next";
 import { KoiosBaseError } from "@/lib/cardano/provider";
 
 /**
@@ -8,7 +7,7 @@ import { KoiosBaseError } from "@/lib/cardano/provider";
  * the page: it names environment variables. That one goes to the console, and the
  * owner reads that this site is not set up. Anything else passes through.
  */
-export function chainReadError(err: unknown, t: TFunction<"wallet">): unknown {
+export function chainReadError(err: unknown, t: (key: string) => string): unknown {
   if (!(err instanceof KoiosBaseError)) return err;
   console.error("[wallet]", err);
   return new Error(t("chain_read_not_set_up"));
