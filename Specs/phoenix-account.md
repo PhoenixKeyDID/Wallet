@@ -75,7 +75,9 @@ has to release one, much as it grants a session key.
 ### On one phone
 
 Leaving for the app hides the page, and a hidden page locks the wallet. Opening
-still works: the key waits up to three minutes, by the clock, for the page to come back.
+still works: the key waits for the page to come back, until six minutes after the
+wallet asked, by the clock. Later than that it is wiped, however it arrives: a phone
+freezes a hidden page, and may hand it the key hours later.
 **Turning it on does not**: the lock closes the wallet and drops the request.
 So turning it on shows no same-phone link, and says to use another device.
 
@@ -105,8 +107,8 @@ The wallet cannot check these.
 **Saying why it failed**
 
 - Reject with `{ ownerMessage }`, in the owner's language, when the owner should
-  read the reason. It is shown even when the error carries other fields. Anything
-  else goes to the console, and the wallet shows its own sentence.
+  read the reason. Anything else, a `key` included, goes to the console, and the
+  wallet shows its own sentence.
 
 **Keeping the copy**
 

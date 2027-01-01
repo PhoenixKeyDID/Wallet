@@ -56,7 +56,7 @@ import {
 import { newKeyRef, openDidSlot, sealDidSlot } from "@/lib/keystore/didSlot";
 import { backupMark, backupRecord, backupState, newCopyRev, walletFromBackup } from "@/lib/keystore/accountBackup";
 import { PhoenixAccountCard, PhoneApproval } from "./PhoenixAccountCard";
-import { askPhone, copiesIn, pageOnScreen, untilAborted, type PhoenixAccount, type PhoneRequest } from "./phoenixAccount";
+import { askPhone, copiesIn, fromHost, pageOnScreen, untilAborted, type PhoenixAccount, type PhoneRequest } from "./phoenixAccount";
 import {
   WalletSession,
   DEFAULT_LOCK_TIMEOUT_MS,
@@ -749,7 +749,6 @@ export function LocalWalletPanel({
   /** Why it failed: the wallet's words, or the ones the host wrote for the owner. */
   const sentence = (e: unknown): string => {
     const { key, ownerMessage } = (e ?? {}) as { key?: unknown; ownerMessage?: unknown };
-    // The host's own words first: its errors may carry a `key` of their own.
     if (typeof ownerMessage === "string" && ownerMessage) return ownerMessage;
     const known = typeof key === "string" ? t(key, { defaultValue: "" }) : "";
     if (known) return known;
@@ -776,13 +775,14 @@ export function LocalWalletPanel({
       const w = await store.get(activeId);
       const slot = w?.didSlot;
       if (!w || !slot || slot.did !== phoenixAccount.did) throw { key: "did_key_mismatch" };
+      const asked = Date.now();
       const key = await askPhone(phoenixAccount, {
         keyRef: slot.keyRef,
         signal: ctl.signal,
         onRequest: (shown) => setPhoneShown(shown),
       });
       try {
-        if (!(await pageOnScreen(ctl.signal))) throw { key: "did_unlock_late" };
+        if (!(await pageOnScreen(ctl.signal, asked))) throw { key: "did_unlock_late" };
         // The slot as it is now: a password change meanwhile has ended it.
         await openAccount(
           w.id,
@@ -878,8 +878,8 @@ export function LocalWalletPanel({
       if (!phoenixAccount || !host || !w) throw { key: "phoenix_account_failed" };
       const record = backupRecord(w);
       const rev = newCopyRev();
-      await untilAborted(signal, host.save({ id: w.id, rev, record }));
-      const readBack = await untilAborted(signal, host.load(w.id));
+      await untilAborted(signal, fromHost(() => host.save({ id: w.id, rev, record })));
+      const readBack = await untilAborted(signal, fromHost(() => host.load(w.id)));
       if (readBack !== record) throw { key: "account_backup_unconfirmed" };
       const mark = backupMark(w, phoenixAccount.did, rev);
       await store.edit(w.id, (now) => now && { ...now, backup: mark });
@@ -922,7 +922,7 @@ export function LocalWalletPanel({
         if (await store.get(id)) continue;
         let w: StoredWallet;
         try {
-          w = walletFromBackup(await untilAborted(ctl.signal, host.load(id)));
+          w = walletFromBackup(await untilAborted(ctl.signal, fromHost(() => host.load(id))));
           if (w.id !== id) throw { key: "backup_malformed" };
         } catch (e) {
           if (ctl.signal.aborted) throw e;

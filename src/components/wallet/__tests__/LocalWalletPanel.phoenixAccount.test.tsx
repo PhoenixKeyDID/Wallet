@@ -449,6 +449,23 @@ describe("the copy, when the account misbehaves", () => {
     expect(screen.queryByRole("button", { name: en.local_account_switch })).toBeNull();
   });
 
+  it.each(["save", "load", "list"] as const)("does not take a key of the host's for one of its own (%s)", async (call) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { account } = host();
+    await show({
+      ...account,
+      backup: { ...account.backup!, [call]: () => Promise.reject({ key: "did_unlock_late" }) },
+    });
+    if (call === "list") {
+      fireEvent.click(await button(en.account_restore_cta));
+    } else {
+      await openWithPassword();
+      fireEvent.click(await button(en.account_backup_cta));
+    }
+    await screen.findByText(en.phoenix_account_failed);
+    expect(screen.queryByText(en.did_unlock_late)).toBeNull();
+  });
+
   it("does not claim a copy it could not check", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { account } = await saved();
@@ -670,17 +687,66 @@ describe("opening with the DID", () => {
   });
 
   it.each([
-    [2, true],
-    [60, false],
-  ])("back on the page after %i minutes with timers frozen: key still good is %s", async (minutes, good) => {
-    let seen: DocumentVisibilityState = "hidden";
+    ["hidden", 5, true],
+    ["hidden", 60, false],
+    ["visible", 5, true],
+    ["visible", 60, false],
+  ] as const)("key that reaches a %s page %i minutes after the asking: still good is %s", async (at, minutes, good) => {
+    let seen: DocumentVisibilityState = at;
     vi.spyOn(document, "visibilityState", "get").mockImplementation(() => seen);
-    const left = Date.now();
-    const back = pageOnScreen(new AbortController().signal);
-    vi.spyOn(Date, "now").mockReturnValue(left + minutes * 60_000);
+    const back = pageOnScreen(new AbortController().signal, Date.now() - minutes * 60_000);
     seen = "visible";
     document.dispatchEvent(new Event("visibilitychange"));
     expect(await back).toBe(good);
+  });
+
+  it("does not use a key whose page thawed too late, with its timers frozen", async () => {
+    let seen: DocumentVisibilityState = "hidden";
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => seen);
+    const asked = Date.now();
+    const back = pageOnScreen(new AbortController().signal, asked);
+    vi.spyOn(Date, "now").mockReturnValue(asked + 60 * 60_000);
+    seen = "visible";
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(await back).toBe(false);
+  });
+
+  it("stays shut when the key itself arrives an hour late on a page already back", async () => {
+    const first = await show(host().account);
+    await openWithPassword();
+    await turnOn();
+    first.unmount();
+
+    const said = vi.spyOn(toast, "toastApiError").mockImplementation(() => {});
+    const key = new Uint8Array(32).fill(9);
+    const requestUnlockKey = async () => {
+      const now = Date.now();
+      vi.spyOn(Date, "now").mockReturnValue(now + 60 * 60_000);
+      return key;
+    };
+    await show(host({ requestUnlockKey }).account);
+    fireEvent.click(await button(en.local_unlock_cta));
+    fireEvent.click(await button(en.did_unlock_cta));
+    await waitFor(() => expect(said).toHaveBeenCalled());
+    expect((said.mock.calls[0]![0] as Error).message).toBe(en.did_unlock_late);
+    expect(opened).toHaveLength(1);
+    expect(key.every((b) => b === 0)).toBe(true);
+  });
+
+  it("is not turned on when the password changed while the phone was asked", async () => {
+    const changed = btoa("z".repeat(32));
+    const requestUnlockKey = async () => {
+      const now = records.get(ID)!;
+      records.set(ID, { ...now, vault: { ...(now.vault as object), ct: changed } });
+      return new Uint8Array(32).fill(9);
+    };
+    await show(host({ requestUnlockKey }).account);
+    await openWithPassword();
+    typePassword(PASSWORD);
+    fireEvent.click(await button(en.did_unlock_enable));
+    await screen.findByText(en.phoenix_account_failed);
+    expect(records.get(ID)).not.toHaveProperty("didSlot");
+    expect(records.get(ID)).toHaveProperty("vault.ct", changed);
   });
 
   it("waits for the page to be back on screen before it opens", async () => {
@@ -704,7 +770,7 @@ describe("opening with the DID", () => {
 
   it("does not wait for the page once called off", async () => {
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-    expect(await pageOnScreen(AbortSignal.abort())).toBe(false);
+    expect(await pageOnScreen(AbortSignal.abort(), Date.now())).toBe(false);
   });
 
   it("offers the same-phone link to open, not to turn on", async () => {
@@ -766,6 +832,24 @@ describe("opening with the DID", () => {
     expect(onRequest).not.toHaveBeenCalled();
   });
 
+  it("draws what it checked, whatever the host does to its object after", async () => {
+    let reads = 0;
+    const shown = {
+      qr: "x",
+      get appLink() {
+        return reads++ === 0 ? "https://app.example/unlock" : "javascript:alert(1)";
+      },
+    };
+    const onRequest = vi.fn();
+    void askPhone(host({ requestUnlockKey: (ask) => (ask.onRequest(shown), new Promise(() => {})) }).account, {
+      keyRef: "k",
+      signal: new AbortController().signal,
+      onRequest,
+    });
+    expect(onRequest.mock.calls[0]![0]).not.toBe(shown);
+    expect(onRequest.mock.calls[0]![0].appLink).toBe("https://app.example/unlock");
+  });
+
   it("shows nothing for a request that is over", async () => {
     let late = (_shown: { qr: string }) => {};
     const requestUnlockKey: PhoenixAccount["requestUnlockKey"] = async ({ onRequest }) => {
@@ -806,7 +890,7 @@ describe("opening with the DID", () => {
 
   it("shows the host's sentence only when it was written for the owner", async () => {
     const declined = { key: "relay.declined", ownerMessage: "You declined on your phone." };
-    const refusals: unknown[] = [new Error("ERR_RELAY_410"), { key: "relay.gone" }, declined];
+    const refusals: unknown[] = [new Error("ERR_RELAY_410"), { key: "did_unlock_late" }, declined];
     vi.spyOn(console, "error").mockImplementation(() => {});
     await show(host({ requestUnlockKey: () => Promise.reject(refusals.shift()) }).account);
     await openWithPassword();
