@@ -6,6 +6,7 @@ import { Cip30Panel } from "./Cip30Panel";
 import { WatchOnlyPanel } from "./WatchOnlyPanel";
 import { PhoenixCustodyPanel } from "./PhoenixCustodyPanel";
 import { LocalWalletPanel } from "./LocalWalletPanel";
+import type { PhoenixAccount } from "./phoenixAccount";
 
 type Mode = "connect" | "watch" | "phoenix" | "local";
 
@@ -23,9 +24,11 @@ type Props = {
    * Omit it and that mode simply says "sign in first".
    */
   did?: string | null;
+  /** Account copies and opening with a DID. Leave out and neither is drawn. */
+  phoenixAccount?: PhoenixAccount;
 };
 
-export function WalletHub({ did }: Props) {
+export function WalletHub({ did, phoenixAccount }: Props) {
   const { t } = useTranslation("wallet");
   const [mode, setMode] = useState<Mode>("connect");
 
@@ -67,7 +70,7 @@ export function WalletHub({ did }: Props) {
       {mode === "connect" && <Cip30Panel />}
       {mode === "watch" && <WatchOnlyPanel />}
       {mode === "phoenix" && <PhoenixCustodyPanel did={did} />}
-      {mode === "local" && <LocalWalletPanel />}
+      {mode === "local" && <LocalWalletPanel phoenixAccount={phoenixAccount} />}
     </div>
   );
 }

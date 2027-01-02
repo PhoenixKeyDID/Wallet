@@ -214,7 +214,7 @@ NEXT_PUBLIC_KOIOS_BASE_PREPROD=/koios-api/preprod
 
 The wallet appends `/api/v1/…`. The proxy must pass `GET` and `POST`, the query
 string, the `prefer` request header, and the `content-range` response header
-(the wallet uses it to notice a cut-off list). A server on another origin must
+(the wallet uses it to notice a cut-off list), and must not redirect. A server on another origin must
 also send `Access-Control-Allow-Origin`, `Access-Control-Allow-Headers: content-type, prefer`
 and `Access-Control-Expose-Headers: content-range`. With no value, a web page sends
 nothing to Koios and those tabs say the read failed; the extension reads Koios
@@ -291,11 +291,17 @@ holds; the module never stores a token or a session of its own:
 Omit it and that mode says "sign in first". Connect and Watch-only need no
 session at all — they never touch the Phoenix backend.
 
+**Offer the Phoenix account, once your app can back it.** Pass
+`phoenixAccount` to `WalletHub` and the wallet offers two things: a locked copy
+in the owner's account, and opening with their phone instead of the password.
+Read [`Specs/phoenix-account.md`](Specs/phoenix-account.md) first — the wallet
+cannot check the guarantees listed there. Leave it out and neither is drawn.
+
 ## Develop
 
 ```bash
 bun install
-bun run test          # 2306 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
+bun run test          # 2420 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
 bun run typecheck
 bun run check:locales # 4 languages × 2 namespaces must stay in step
 bun run check:i18n-keys # every key the code asks for has a string — locale parity cannot see a key missing from all four

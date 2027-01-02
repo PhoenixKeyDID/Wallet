@@ -41,6 +41,7 @@ vi.mock("@/lib/keystore/storage", async (orig) => {
       list: async () => [wallet],
       get: async () => wallet,
       put: async () => {},
+      edit: async () => true,
       remove: async () => {},
     }),
   };

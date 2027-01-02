@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { KoiosBaseMissingError } from "@/lib/cardano/provider";
+import { KoiosBaseError, KoiosBaseMissingError } from "@/lib/cardano/provider";
 import { chainReadError } from "../chainReadError";
 import { reportSignError } from "../signError";
 
@@ -16,9 +16,8 @@ describe("a failed chain read, as the owner is told", () => {
     expect(toast).toHaveBeenCalledWith("error", "chain_read_not_set_up");
   });
 
-  it("keeps the names of build variables for the console", () => {
+  it.each([new KoiosBaseMissingError(0), new KoiosBaseError("must be the root")])("keeps the builder's words for the console: %s", (err) => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const err = new KoiosBaseMissingError(0);
     expect((chainReadError(err, t) as Error).message).toBe("chain_read_not_set_up");
     expect(log).toHaveBeenCalledWith("[wallet]", err);
   });

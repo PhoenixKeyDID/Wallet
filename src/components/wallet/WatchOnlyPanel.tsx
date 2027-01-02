@@ -13,9 +13,9 @@ import {
   type PhoenixNetwork,
 } from "@/lib/cardano";
 import { BalanceView, type DisplayAsset } from "./BalanceView";
+import { chainReadError } from "./chainReadError";
 import type { BalanceState } from "./moneyNotice";
 import { CopyBtn } from "@/components/CopyBtn";
-import { chainReadError } from "./chainReadError";
 
 /**
  * Two ways to watch, and the safer one is the default.

@@ -66,6 +66,13 @@ vi.mock("@/lib/keystore/storage", async (orig) => {
         ctx.puts.push(w);
         ctx.wallets = ctx.wallets.map((x) => (x.id === w.id ? w : x));
       },
+      edit: async (id: string, change: (now?: FakeWallet) => FakeWallet | undefined) => {
+        const next = change(ctx.wallets.find((w) => w.id === id));
+        if (!next) return false;
+        ctx.puts.push(next);
+        ctx.wallets = ctx.wallets.map((x) => (x.id === id ? next : x));
+        return true;
+      },
       remove: async (id: string) => {
         ctx.removed.push(id);
         ctx.wallets = ctx.wallets.filter((w) => w.id !== id);
@@ -519,6 +526,21 @@ describe("forgot password: restoring the phrase of a saved wallet", () => {
     expect(await screen.findByRole("button", { name: en.local_lock_cta })).toBeTruthy();
   });
 
+  it("ends DID opening, which the person may not remember turning on", async () => {
+    ctx.wallets = [{ ...wallet("w1", "Daily", DAILY_PW, DAILY_SEED), didSlot: { did: "did:prism:owner" } } as FakeWallet];
+    await renderWithI18n(<LocalWalletPanel layout="popup" />);
+    fireEvent.click(await screen.findByRole("button", { name: en.local_forgot_password }));
+    const phrase = ctx.phraseOf!(Uint8Array.from(Buffer.from(DAILY_SEED, "hex")));
+    fireEvent.change(await screen.findByPlaceholderText(en.local_restore_placeholder), { target: { value: phrase } });
+    fireEvent.click(screen.getByRole("button", { name: en.local_words_next }));
+    fireEvent.change(await screen.findByLabelText(en.local_password), { target: { value: RESTORED_PW } });
+    fireEvent.change(screen.getByLabelText(en.local_password_again), { target: { value: RESTORED_PW } });
+    fireEvent.click(screen.getByRole("button", { name: en.local_save_cta }));
+    await screen.findByRole("button", { name: en.local_lock_cta });
+    expect(ctx.wallets[0]!.vault.pw).toBe(RESTORED_PW);
+    expect(ctx.wallets[0]).not.toHaveProperty("didSlot");
+  });
+
   it("a name typed during the restore renames the entry it replaces", async () => {
     ctx.wallets = [wallet("w1", "Daily", DAILY_PW, DAILY_SEED)];
     await renderWithI18n(<LocalWalletPanel layout="popup" />);
@@ -599,6 +621,13 @@ describe("restore over saved entries: every copy, each with its own name, and sa
     ctx.wallets = [wallet("w1", "Daily", DAILY_PW, DAILY_SEED)];
     await restoreDaily("Daily (recovered)");
     expect(ctx.wallets[0]).toMatchObject({ label: "Daily (recovered)", vault: { label: "Daily (recovered)" } });
+  });
+
+  it("an entry whose address is only claimed by a copy keeps its vault", async () => {
+    ctx.wallets = [{ ...wallet("w9", "Fetched", SAVINGS_PW, DAILY_SEED), addressUnproven: true } as FakeWallet];
+    await restoreDaily();
+    expect(ctx.wallets.find((w) => w.id === "w9")!.vault.pw).toBe(SAVINGS_PW);
+    expect(ctx.puts.map((w) => w.id)).not.toContain("w9");
   });
 
   it("replacing an entry is announced; restoring a new phrase is not", async () => {

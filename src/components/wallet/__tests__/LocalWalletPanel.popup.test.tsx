@@ -51,6 +51,7 @@ vi.mock("@/lib/keystore/storage", async (orig) => {
       },
       get: async (id: string) => ctx.wallets.find((w) => w.id === id),
       put: async () => {},
+      edit: async () => true,
       remove: async (id: string) => {
         ctx.removed.push(id);
         ctx.wallets = ctx.wallets.filter((w) => w.id !== id);

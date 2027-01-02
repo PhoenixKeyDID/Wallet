@@ -134,6 +134,10 @@ describe("recovery phrase screen", () => {
     "src/components/wallet/SendPanel.tsx#SendPanel: uncertainHash",
     "src/components/wallet/UncertainSubmitNotice.tsx#UncertainSubmitNotice: txHash",
     "src/components/wallet/WalletHub.tsx#WalletHub: did",
+    // The signed-in Phoenix account: a DID and the calls the page answers. It
+    // releases a key the wallet asks for, which stays in the handler that asked.
+    // It reaches the copy buttons only as a prop of the panel that holds them.
+    "src/components/wallet/WalletHub.tsx#WalletHub: phoenixAccount",
     "src/components/wallet/WalletTabs.tsx#WalletTabs: uncertainHash",
     // Also set by `rememberUncertain`, handed to the money panels as
     // `onUncertain`: they call it with the hash of a submit whose reply never came.
@@ -226,6 +230,8 @@ describe("recovery phrase screen", () => {
     // Which layout to render, and so which markup holds the address copy
     // button; it is a layout name, never a value a button copies.
     "src/components/wallet/LocalWalletPanel.tsx#LocalWalletPanel: layout",
+    // The signed-in Phoenix account (a DID and the page's calls); never copied.
+    "src/components/wallet/LocalWalletPanel.tsx#LocalWalletPanel: phoenixAccount",
     "src/components/wallet/PhoenixCustodyPanel.tsx#PhoenixCustodyPanel: did",
     "src/components/wallet/ReceivePanel.tsx#AddressCard: address",
     "src/components/wallet/ReceivePanel.tsx#ReceivePanel: network",
@@ -246,6 +252,7 @@ describe("recovery phrase screen", () => {
     "src/components/wallet/SendPanel.tsx#SendPanelInner: uncertainHash",
     "src/components/wallet/UncertainSubmitNotice.tsx#UncertainSubmitNotice: txHash",
     "src/components/wallet/WalletHub.tsx#WalletHub: did",
+    "src/components/wallet/WalletHub.tsx#WalletHub: phoenixAccount",
     // The stored hash it copies is looked up by these; more than strictly
     // flows, which can only make callers' values checked that need not be.
     "src/components/wallet/WalletTabs.tsx#WalletTabs: changeAddress",

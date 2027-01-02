@@ -53,6 +53,10 @@ import {
   derivationOf,
   type StoredWallet,
 } from "@/lib/keystore/storage";
+import { newKeyRef, openDidSlot, sealDidSlot } from "@/lib/keystore/didSlot";
+import { backupMark, backupRecord, backupState, newCopyRev, walletFromBackup } from "@/lib/keystore/accountBackup";
+import { PhoenixAccountCard, PhoneApproval } from "./PhoenixAccountCard";
+import { askPhone, copiesIn, fromHost, pageOnScreen, untilAborted, type PhoenixAccount, type PhoneRequest } from "./phoenixAccount";
 import {
   WalletSession,
   DEFAULT_LOCK_TIMEOUT_MS,
@@ -130,7 +134,14 @@ export function LocalWalletPanel({
   layout = "page",
   connectedSites,
   appearance,
-}: { layout?: "page" | "popup"; connectedSites?: ConnectedSites; appearance?: Appearance } = {}) {
+  phoenixAccount,
+}: {
+  layout?: "page" | "popup";
+  connectedSites?: ConnectedSites;
+  appearance?: Appearance;
+  /** Page layout only: the extension has no Phoenix session to offer. */
+  phoenixAccount?: PhoenixAccount;
+} = {}) {
   const { t } = useTranslation("wallet");
   // Default to preprod, not mainnet. This mode is unaudited and holds the key
   // in the page; the safe default is the network where a mistake costs nothing,
@@ -462,9 +473,14 @@ export function LocalWalletPanel({
       // new entry, so a phrase restored twice is in the list twice, and moving
       // only one left the other locked under the forgotten password — and not
       // removable, for the same reason.
+      //
+      // Never an entry whose address is only a copy's claim: its vault may hold
+      // another phrase, and replacing it would lose that one.
       const restoring = step === "password" && !!restoreText;
       const matches = restoring
-        ? (await store.list()).filter((s) => s.firstAddress === firstAddress && s.network === network)
+        ? (await store.list()).filter(
+            (s) => !s.addressUnproven && s.firstAddress === firstAddress && s.network === network,
+          )
         : [];
       const typed = label.trim();
       let w: StoredWallet;
@@ -476,8 +492,10 @@ export function LocalWalletPanel({
         const replaced = matches.map((e, i): StoredWallet => {
           const name = typed || e.label;
           const { label: _sealedLabel, ...bare } = vault;
+          // For the reason `changePassword` drops it: a new password ends it.
+          const { didSlot: _ended, ...kept } = e;
           return {
-            ...e,
+            ...kept,
             label: name,
             vault: name ? { ...bare, label: name } : bare,
             // The entry being opened starts at account 0; the others keep theirs.
@@ -581,7 +599,8 @@ export function LocalWalletPanel({
    */
   const openAccount = async (
     walletId: string,
-    password: string,
+    /** The password, or another way to the entropy of the record as stored. */
+    password: string | ((w: StoredWallet) => Promise<Uint8Array>),
     index: number,
     /**
      * The network to derive this account on. Absent: the one the wallet was
@@ -590,6 +609,8 @@ export function LocalWalletPanel({
      * without importing the phrase twice.
      */
     onNetwork?: PhoenixNetwork,
+    /** Aborted: the person called this opening off while it was running. */
+    signal?: AbortSignal,
   ) => {
     const w = await store.get(walletId);
     if (!w) throw new Error("local_wallet_missing");
@@ -600,10 +621,24 @@ export function LocalWalletPanel({
     // *after* they deliberately put them away.
     const epoch = session.epoch();
     const target = onNetwork ?? (w.network as PhoenixNetwork);
-    const entropy = await openVault(w.vault, password);
-    let acct;
+    const entropy = typeof password === "string" ? await openVault(w.vault, password) : await password(w);
+    let acct: Account | undefined;
+    let provenAddress: string | null = null;
     try {
       acct = await accountFromEntropy(entropy, index, target, undefined, derivationOf(w));
+      // Also when it is an address of the other network: the wallet was moved, and
+      // the list would go on showing where it used to receive.
+      if (w.addressUnproven || w.firstAddress.startsWith("addr1") !== (target === 1)) {
+        const first = index === 0 ? acct : await accountFromEntropy(entropy, 0, target, undefined, derivationOf(w));
+        try {
+          provenAddress = primaryAddress(first);
+        } finally {
+          if (first !== acct) first.wipe();
+        }
+      }
+    } catch (e) {
+      acct?.wipe();
+      throw e;
     } finally {
       // `finally`, not a plain next statement: a derivation that throws would
       // otherwise leave the seed — the one secret that regenerates every key
@@ -615,6 +650,10 @@ export function LocalWalletPanel({
     // one, so switching cannot leave the previous account's keys in the heap —
     // and with the epoch it wipes *this* one instead if the wallet was locked
     // while we were deriving.
+    if (signal?.aborted) {
+      acct.wipe();
+      return false;
+    }
     if (!session.unlock(w.id, acct, epoch)) return false;
     // The wallet whose keys are now open is the active one, whatever the picker
     // was moved to during the derivation. Otherwise the header, Settings,
@@ -644,12 +683,13 @@ export function LocalWalletPanel({
     // Remember where they were, so the next unlock does not land on an empty
     // account 0 and read as "my money is gone" — and remember the network, so
     // a later unlock derives the same wallet on the one it was left on.
-    if ((w.accountIndex ?? 0) !== index || (w.network as PhoenixNetwork) !== target) {
+    if ((w.accountIndex ?? 0) !== index || (w.network as PhoenixNetwork) !== target || provenAddress !== null) {
       // Onto the record as it is now, not the one read before the derivation:
       // another window may have changed its password in those seconds, and
       // writing the old copy back would bring the old password back with it.
-      const now = await store.get(w.id);
-      if (now) await store.put({ ...now, accountIndex: index, network: target });
+      const proven = provenAddress === null ? {} : { firstAddress: provenAddress, addressUnproven: undefined };
+      await store.edit(w.id, (now) => now && { ...now, accountIndex: index, network: target, ...proven });
+      await refresh();
     }
     setStep("open");
     void loadBalance(acct);
@@ -678,6 +718,253 @@ export function LocalWalletPanel({
       if (!w) throw new Error("local_wallet_missing");
       await openAccount(id, pw, w.accountIndex ?? 0);
       setPw("");
+    } catch (e) {
+      err(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // ── Phoenix account ───────────────────────────────────────────────────────
+
+  /** The request the unlock screen has open on the phone, and what it shows. */
+  const phoneRequest = useRef<AbortController | null>(null);
+  const [phoneShown, setPhoneShown] = useState<PhoneRequest | null>(null);
+  const [phoneWaiting, setPhoneWaiting] = useState(false);
+  /** The fetch of the account's copies, while one runs, and what it came to. */
+  const fetchRequest = useRef<AbortController | null>(null);
+  const [fetching, setFetching] = useState(false);
+  const [accountRestore, setAccountRestore] = useState<string | null>(null);
+  // Leaving, or another DID signing in, ends both.
+  useEffect(() => {
+    setAccountRestore(null);
+    return () => {
+      phoneRequest.current?.abort();
+      fetchRequest.current?.abort();
+      // What it had come to belongs to the DID that has just left.
+      fetchRequest.current = null;
+    };
+  }, [phoenixAccount?.did]);
+
+  /** Why it failed: the wallet's words, or the ones the host wrote for the owner. */
+  const sentence = (e: unknown): string => {
+    const { key, ownerMessage } = (e ?? {}) as { key?: unknown; ownerMessage?: unknown };
+    if (typeof ownerMessage === "string" && ownerMessage) return ownerMessage;
+    const known = typeof key === "string" ? t(key, { defaultValue: "" }) : "";
+    if (known) return known;
+    // A plain `Error` carries a developer's words, not the owner's.
+    console.error("[wallet] Phoenix account:", e);
+    return t("phoenix_account_failed");
+  };
+
+  /**
+   * Open a wallet with a key the owner's phone releases.
+   *
+   * On the same phone, going to the app hides this page and so locks the
+   * session. That lock is not a refusal: nothing was open. `openAccount` takes
+   * its epoch only after the key is here and the page is back on screen, and a
+   * lock after that point still wins.
+   */
+  const unlockWithDid = async () => {
+    if (!activeId || !phoenixAccount || busy) return;
+    const ctl = new AbortController();
+    phoneRequest.current = ctl;
+    setBusy(true);
+    setPhoneWaiting(true);
+    try {
+      const w = await store.get(activeId);
+      const slot = w?.didSlot;
+      if (!w || !slot || slot.did !== phoenixAccount.did) throw { key: "did_key_mismatch" };
+      const asked = Date.now();
+      const key = await askPhone(phoenixAccount, {
+        keyRef: slot.keyRef,
+        signal: ctl.signal,
+        onRequest: (shown) => setPhoneShown(shown),
+      });
+      try {
+        if (!(await pageOnScreen(ctl.signal, asked))) throw { key: "did_unlock_late" };
+        // The slot as it is now: a password change meanwhile has ended it.
+        await openAccount(
+          w.id,
+          (now) => {
+            if (now.didSlot?.keyRef !== slot.keyRef) throw { key: "did_key_mismatch" };
+            return openDidSlot(now.didSlot, key, now.id);
+          },
+          w.accountIndex ?? 0,
+          undefined,
+          ctl.signal,
+        );
+        setPw("");
+      } finally {
+        key.fill(0);
+      }
+    } catch (e) {
+      if (!ctl.signal.aborted) toastApiError(new Error(sentence(e)));
+    } finally {
+      setPhoneShown(null);
+      setPhoneWaiting(false);
+      setBusy(false);
+    }
+  };
+
+  /** Turn DID opening on. The password is proved first, before the phone is asked. */
+  const enableDid = async (
+    password: string,
+    signal: AbortSignal,
+    onRequest: (shown: PhoneRequest) => void,
+  ): Promise<string | null> => {
+    const id = activeId;
+    if (!id || !phoenixAccount) return t("phoenix_account_failed");
+    const { did } = phoenixAccount;
+    try {
+      const w = await store.get(id);
+      if (!w) throw { key: "local_wallet_missing" };
+      (await openVault(w.vault, password)).fill(0);
+      if (signal.aborted) return null;
+      const keyRef = newKeyRef();
+      const key = await askPhone(phoenixAccount, { keyRef, signal, onRequest });
+      try {
+        if (signal.aborted) return null;
+        // Opened again rather than kept: the seed does not wait for a phone.
+        const entropy = await openVault(w.vault, password);
+        let didSlot;
+        try {
+          didSlot = await sealDidSlot(entropy, key, { walletId: id, did, keyRef });
+        } finally {
+          entropy.fill(0);
+        }
+        if (signal.aborted) return null;
+        // Changed in another window meanwhile: that change ended DID opening.
+        const kept = await store.edit(id, (now) =>
+          now?.vault.ct === w.vault.ct ? { ...now, didSlot } : undefined,
+        );
+        if (!kept) return t("phoenix_account_failed");
+      } finally {
+        key.fill(0);
+      }
+      await refresh();
+      return null;
+    } catch (e) {
+      return signal.aborted ? null : sentence(e);
+    }
+  };
+
+  const disableDid = async (): Promise<string | null> => {
+    try {
+      const ended =
+        activeId &&
+        (await store.edit(activeId, (saved) => {
+          if (!saved) return undefined;
+          const { didSlot: _ended, ...now } = saved;
+          return now;
+        }));
+      if (!ended) throw { key: "phoenix_account_failed" };
+      await refresh();
+      return null;
+    } catch (e) {
+      return sentence(e);
+    }
+  };
+
+  /**
+   * Copy the locked wallet to the account, and believe it only once read back.
+   * `signal` ends the wait, not the host's work: a copy may still arrive there,
+   * and the account then names a `rev` this device did not note.
+   */
+  const saveBackup = async (signal: AbortSignal): Promise<string | null> => {
+    try {
+      const host = phoenixAccount?.backup;
+      const w = activeId ? await store.get(activeId) : undefined;
+      if (!phoenixAccount || !host || !w) throw { key: "phoenix_account_failed" };
+      const record = backupRecord(w);
+      const rev = newCopyRev();
+      await untilAborted(signal, fromHost(() => host.save({ id: w.id, rev, record })));
+      const readBack = await untilAborted(signal, fromHost(() => host.load(w.id)));
+      if (readBack !== record) throw { key: "account_backup_unconfirmed" };
+      const mark = backupMark(w, phoenixAccount.did, rev);
+      await store.edit(w.id, (now) => now && { ...now, backup: mark });
+      await refresh();
+      return null;
+    } catch (e) {
+      return signal.aborted ? null : sentence(e);
+    }
+  };
+
+  /** Whether the account still holds the copy this device saved, by its `rev`. */
+  const copyHeld = async (w: StoredWallet): Promise<"held" | "replaced" | "gone"> => {
+    if (!phoenixAccount?.backup) throw new Error("no account storage");
+    const copy = (await copiesIn(phoenixAccount.backup)).find((c) => c.id === w.id);
+    if (!copy) return "gone";
+    return copy.rev === w.backup?.rev ? "held" : "replaced";
+  };
+
+  /**
+   * Bring back every wallet the account holds and this device does not. They
+   * arrive locked. A wallet already here is never replaced by its copy, and one
+   * copy that cannot be read does not hide the others.
+   *
+   * The host may be waiting for the owner, for as long as they need. So nothing
+   * else on this screen waits with it, and the person can call it off.
+   */
+  const restoreFromAccount = async () => {
+    const host = phoenixAccount?.backup;
+    if (!phoenixAccount || !host || fetching) return;
+    const { did } = phoenixAccount;
+    const ctl = new AbortController();
+    fetchRequest.current = ctl;
+    setFetching(true);
+    setAccountRestore(null);
+    let added = 0;
+    let unread = 0;
+    const said: string[] = [];
+    try {
+      for (const { id, rev } of await untilAborted(ctl.signal, copiesIn(host))) {
+        if (await store.get(id)) continue;
+        let w: StoredWallet;
+        try {
+          w = walletFromBackup(await untilAborted(ctl.signal, fromHost(() => host.load(id))));
+          if (w.id !== id) throw { key: "backup_malformed" };
+        } catch (e) {
+          if (ctl.signal.aborted) throw e;
+          unread += 1;
+          console.error("[wallet] account copy not read:", e);
+          continue;
+        }
+        // Looked at again as it is written: loading may have taken minutes, and
+        // another DID may have signed in since.
+        const isNew = await store.edit(id, (now) =>
+          now || ctl.signal.aborted ? undefined : { ...w, backup: backupMark(w, did, rev) },
+        );
+        if (isNew) {
+          added += 1;
+          await refresh();
+        }
+        ctl.signal.throwIfAborted();
+      }
+      if (added === 0 && unread === 0) said.push(t("account_restore_none"));
+    } catch (e) {
+      if (!ctl.signal.aborted) said.push(sentence(e));
+    } finally {
+      if (unread > 0) said.unshift(t("account_restore_unread", { n: unread }));
+      if (added > 0) said.unshift(t("account_restore_done", { n: added }));
+      if (fetchRequest.current === ctl) setAccountRestore(said.join(" ") || null);
+      setFetching(false);
+    }
+  };
+
+  /**
+   * Take a fetched copy off this device. No password: it has never opened here,
+   * and one that never will could not be removed any other way. A wallet that
+   * did open keeps the form that asks for its password and words.
+   */
+  const [droppingCopy, setDroppingCopy] = useState<string | null>(null);
+  const dropCopy = async (id: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await store.removeIf(id, (now) => now.addressUnproven === true);
+      setDroppingCopy(null);
+      await refresh();
     } catch (e) {
       err(e);
     } finally {
@@ -798,9 +1085,15 @@ export function LocalWalletPanel({
       const w = await store.get(activeId);
       if (!w) throw new Error("local_wallet_missing");
       const vault = await changeVaultPassword(w.vault, oldPw, newPw);
-      const now = await store.get(activeId);
-      if (!now) throw new Error("local_wallet_missing");
-      await store.put({ ...now, vault });
+      // A person changes the password to shut somebody out. A slot turned on by
+      // whoever knew the old one would leave them a way in, so it goes too.
+      const kept = await store.edit(activeId, (saved) => {
+        if (!saved) return undefined;
+        const { didSlot: _ended, ...now } = saved;
+        return { ...now, vault };
+      });
+      if (!kept) throw new Error("local_wallet_missing");
+      await refresh();
       if (session.epoch() !== epoch) return;
       setOldPw("");
       setNewPw("");
@@ -1602,7 +1895,9 @@ export function LocalWalletPanel({
                       <li key={w.id} className="pw-list-row">
                         <div className="pw-list-main">
                           <span className="pw-list-title">{w.label}</span>
-                          <span className="mono pw-list-sub">{w.firstAddress}</span>
+                          <span className="mono pw-list-sub">
+                            {w.addressUnproven ? t("account_address_unproven") : w.firstAddress}
+                          </span>
                         </div>
                         {w.id === activeId ? (
                           // A status, not a control: "Currently open", never a verb
@@ -1924,11 +2219,13 @@ export function LocalWalletPanel({
               {wallets.map((w) => (
                 <li
                   key={w.id}
-                  className="flex items-center justify-between gap-3 rounded-brand-sm border border-border-soft px-3 py-2"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-brand-sm border border-border-soft px-3 py-2"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="text-sm">{w.label}</div>
-                    <div className="mono truncate text-xs text-text-hint">{w.firstAddress}</div>
+                    <div className="mono truncate text-xs text-text-hint">
+                      {w.addressUnproven ? t("account_address_unproven") : w.firstAddress}
+                    </div>
                   </div>
                   <button
                     className={btnCls}
@@ -1940,6 +2237,24 @@ export function LocalWalletPanel({
                   >
                     {t("local_unlock_cta")}
                   </button>
+                  {w.addressUnproven && droppingCopy !== w.id && (
+                    <button className={btnCls} disabled={busy} onClick={() => setDroppingCopy(w.id)}>
+                      {t("account_copy_remove")}
+                    </button>
+                  )}
+                  {w.addressUnproven && droppingCopy === w.id && (
+                    <div className="w-full space-y-2">
+                      <p className="text-xs text-text-dim">{t("account_copy_remove_note")}</p>
+                      <div className="flex flex-wrap gap-2">
+                        <button className={btnCls} disabled={busy} onClick={() => setDroppingCopy(null)}>
+                          {t("account_copy_keep")}
+                        </button>
+                        <button className={btnCls} disabled={busy} onClick={() => void dropCopy(w.id)}>
+                          {t("account_copy_remove_confirm")}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
@@ -1961,6 +2276,23 @@ export function LocalWalletPanel({
               </button>
             )}
           </div>
+          {phoenixAccount?.backup && (
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-2">
+                <button className={btnCls} disabled={fetching} onClick={() => void restoreFromAccount()}>
+                  {t("account_restore_cta")}
+                </button>
+                {fetching && (
+                  <button className={btnCls} onClick={() => fetchRequest.current?.abort()}>
+                    {t("local_cancel")}
+                  </button>
+                )}
+              </div>
+              <p className="text-xs text-text-hint" role="status">
+                {fetching ? t("account_restore_waiting") : (accountRestore ?? t("account_restore_note"))}
+              </p>
+            </div>
+          )}
           {!PHRASE_RESTORE_OPEN && <RestoreLockedNotice />}
           <SnowDropNote />
         </div>
@@ -2019,10 +2351,27 @@ export function LocalWalletPanel({
             <button className={primaryCls} disabled={busy || !pw} onClick={() => void unlock()}>
               {busy ? t("local_unlocking") : t("local_unlock_cta")}
             </button>
-            <button className={btnCls} onClick={() => setStep("list")}>
+            <button
+              className={btnCls}
+              onClick={() => {
+                phoneRequest.current?.abort();
+                setStep("list");
+              }}
+            >
               {t("local_cancel")}
             </button>
           </div>
+          {phoenixAccount &&
+            wallets.find((w) => w.id === activeId)?.didSlot?.did === phoenixAccount.did &&
+            (phoneWaiting ? (
+              <PhoneApproval shown={phoneShown} onCancel={() => phoneRequest.current?.abort()} />
+            ) : (
+              <div>
+                <button className={btnCls} disabled={busy} onClick={() => void unlockWithDid()}>
+                  {t("did_unlock_cta")}
+                </button>
+              </div>
+            ))}
           {forgotLink}
         </div>
       )}
@@ -2068,6 +2417,21 @@ export function LocalWalletPanel({
             />
             {balanceStatus}
           </div>
+
+          {phoenixAccount &&
+            wallets
+              .filter((w) => w.id === activeId)
+              .map((w) => (
+                <PhoenixAccountCard
+                  key={`${w.id} ${phoenixAccount.did}`}
+                  backup={phoenixAccount.backup ? backupState(w, phoenixAccount.did) : null}
+                  didUnlock={!w.didSlot ? "off" : w.didSlot.did === phoenixAccount.did ? "on" : "other"}
+                  copyHeld={() => copyHeld(w)}
+                  saveBackup={saveBackup}
+                  enableDid={enableDid}
+                  disableDid={disableDid}
+                />
+              ))}
 
           {/* Send / Receive / Staking / Governance / Connect, driven by the
               local keys instead of an extension. The network is passed, not

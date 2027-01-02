@@ -22,6 +22,8 @@
  */
 import type { Derivation } from "./derive";
 import type { Vault } from "./vault";
+import type { DidSlot } from "./didSlot";
+import type { BackupMark } from "./accountBackup";
 
 const DB_NAME = "phoenix-wallet";
 const STORE = "vaults";
@@ -53,6 +55,15 @@ export type StoredWallet = {
    * addresses other than the ones it was paid at. See `childKey` in `derive.ts`.
    */
   derivation?: "cip1852";
+  /** Present when the owner turned on opening with their Phoenix DID. */
+  didSlot?: DidSlot;
+  /**
+   * `firstAddress` came with a copy from the account and nothing here derived
+   * it yet. Not shown until the first opening replaces it.
+   */
+  addressUnproven?: true;
+  /** The copy in the owner's Phoenix account, once it was read back. */
+  backup?: BackupMark;
 };
 
 /** The derivation a saved wallet has to be opened with. */
@@ -64,7 +75,27 @@ export interface VaultStore {
   list(): Promise<StoredWallet[]>;
   get(id: string): Promise<StoredWallet | undefined>;
   put(w: StoredWallet): Promise<void>;
+  /**
+   * Read one record and write what `change` makes of it, with nothing else able
+   * to write in between. `undefined` from `change` leaves the record as it is.
+   * Resolves to whether something was written. Rejects when `change` hands back
+   * a record with another id.
+   */
+  edit(id: string, change: (now: StoredWallet | undefined) => StoredWallet | undefined): Promise<boolean>;
   remove(id: string): Promise<void>;
+  /** Remove a record if it still passes `test`, with nothing able to write in between. */
+  removeIf(id: string, test: (now: StoredWallet) => boolean): Promise<void>;
+}
+
+/** What `change` makes of a record, which must still be the same wallet. */
+function changed(
+  id: string,
+  now: StoredWallet | undefined,
+  change: (now: StoredWallet | undefined) => StoredWallet | undefined,
+): StoredWallet | undefined {
+  const next = change(now);
+  if (next && next.id !== id) throw new Error("an edit may not change a wallet's id");
+  return next;
 }
 
 // ─── chrome.storage.local (extension) ─────────────────────────────────────────
@@ -154,9 +185,30 @@ function chromeStore(): VaultStore {
         await area.set({ [CHROME_KEY]: map });
       });
     },
+    async edit(id, change) {
+      let written = false;
+      await exclusively(async () => {
+        const map = await all();
+        const next = changed(id, map[id], change);
+        if (!next) return;
+        map[id] = next;
+        await area.set({ [CHROME_KEY]: map });
+        written = true;
+      });
+      return written;
+    },
     async remove(id) {
       await exclusively(async () => {
         const map = await all();
+        delete map[id];
+        await area.set({ [CHROME_KEY]: map });
+      });
+    },
+    async removeIf(id, test) {
+      await exclusively(async () => {
+        const map = await all();
+        const now = map[id];
+        if (!now || !test(now)) return;
         delete map[id];
         await area.set({ [CHROME_KEY]: map });
       });
@@ -179,7 +231,7 @@ function openDb(): Promise<IDBDatabase> {
 }
 
 /**
- * One request in one transaction, settled by the TRANSACTION, not the request.
+ * One transaction, settled by the TRANSACTION, not the request.
  *
  * A request's `success` only means the store accepted it into a transaction
  * that has not committed yet. The commit can still fail — quota exceeded, the
@@ -222,11 +274,37 @@ function tx<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<
         // A request's `error` bubbles here BEFORE the transaction aborts, and
         // `t.error` is only set by that abort — so at this point it is still
         // null and the real cause (ConstraintError, DataError…) lives on the
-        // request. This reject wins; the later one from `onabort` is ignored.
-        t.onerror = () => {
-          reject(req.error ?? t.error ?? new Error("indexeddb_request_failed"));
+        // request that failed, which for an edit is not the one it began with. This reject wins; the later one from `onabort` is ignored.
+        t.onerror = (event) => {
+          reject((event.target as IDBRequest).error ?? t.error ?? new Error("indexeddb_request_failed"));
         };
       }),
+  );
+}
+
+/**
+ * Read one record, then act on it inside the same transaction, so no other
+ * window writes in between. If `act` throws, nothing is written, and the caller
+ * gets that error rather than the abort it causes.
+ */
+function readThen(id: string, act: (s: IDBObjectStore, now: StoredWallet | undefined) => void): Promise<void> {
+  let thrown: { why: unknown } | undefined;
+  return tx("readwrite", (s) => {
+    const read: IDBRequest<StoredWallet | undefined> = s.get(id);
+    read.addEventListener("success", () => {
+      try {
+        act(s, read.result);
+      } catch (why) {
+        thrown = { why };
+        s.transaction.abort();
+      }
+    });
+    return read;
+  }).then(
+    () => undefined,
+    (err) => {
+      throw thrown ? thrown.why : err;
+    },
   );
 }
 
@@ -235,7 +313,20 @@ function idbStore(): VaultStore {
     list: () => tx<StoredWallet[]>("readonly", (s) => s.getAll() as IDBRequest<StoredWallet[]>),
     get: (id) => tx<StoredWallet | undefined>("readonly", (s) => s.get(id)),
     put: (w) => tx("readwrite", (s) => s.put(w)).then(() => undefined),
+    edit: (id, change) => {
+      let written = false;
+      return readThen(id, (s, now) => {
+        const next = changed(id, now, change);
+        if (!next) return;
+        s.put(next);
+        written = true;
+      }).then(() => written);
+    },
     remove: (id) => tx("readwrite", (s) => s.delete(id)).then(() => undefined),
+    removeIf: (id, test) =>
+      readThen(id, (s, now) => {
+        if (now && test(now)) s.delete(id);
+      }),
   };
 }
 
@@ -253,8 +344,17 @@ function memoryStore(): VaultStore {
     async put(w) {
       map.set(w.id, w);
     },
+    async edit(id, change) {
+      const next = changed(id, map.get(id), change);
+      if (next) map.set(id, next);
+      return next !== undefined;
+    },
     async remove(id) {
       map.delete(id);
+    },
+    async removeIf(id, test) {
+      const now = map.get(id);
+      if (now && test(now)) map.delete(id);
     },
   };
 }
