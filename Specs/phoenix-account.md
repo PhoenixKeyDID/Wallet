@@ -43,8 +43,8 @@ slot.
   while it is read is fetched again, up to three times, so its `rev` is the one
   of the copy that arrived.
 - A fetched wallet that never opened here can be removed without its password,
-  after a second click. Once it has opened, that way is gone, even when noting
-  the opening failed.
+  after a second click. Once it has opened, that way is gone. If noting the
+  opening failed, it is gone only until the page is loaded again.
 - The address in a copy is only a claim. The list hides it until the first
   opening has derived it from the vault, and then stores the derived one. If they
   differ, the copy counts as `stale`. Until

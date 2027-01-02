@@ -497,7 +497,7 @@
   "cip30_submit_unknown_site": "发送结果未知：交易 {{hash}} 可能已经上链。重新构建前请先查询。",
   "cip30_address_count": "此账户中的地址数：{{n}}",
   "cip30_output_datum": "此输出还附带合约数据（datum）。",
-  "cip30_output_own_key_no_stake": "此地址使用您的密钥，但没有质押部分。本钱包不会显示这笔资金，也无法将其转出。",
+  "cip30_output_own_key_no_stake": "此地址使用你的密钥，但没有质押部分。本钱包不会显示这笔资金，也无法将其转出。",
   "cip30_to_self_with_datum": "返回你的钱包（附带 datum）",
   "cip30_burns": "将被销毁的代币",
   "cip30_mints_heading": "此交易铸造的新代币",

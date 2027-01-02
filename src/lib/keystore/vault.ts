@@ -79,7 +79,8 @@ export const VAULT_VERSION = 1;
 export const DEFAULT_KDF = { alg: "argon2id", t: 2, m: 19456, p: 1 } as const;
 
 /**
- * The cost of an exported file: RFC 9106's second choice, 64 MiB and 3 passes.
+ * The cost of an exported file: 64 MiB and 3 passes, as in RFC 9106's second
+ * choice, on one lane where the RFC has four.
  *
  * A file that left the device can be guessed at for years, and a later release
  * cannot raise its cost. It is paid once per export, not at every unlock.

@@ -134,7 +134,7 @@ import { LocalWalletPanel } from "../LocalWalletPanel";
 // every word of their phrases differs from its neighbours, unlike an all-zero
 // seed whose phrase is "abandon" eleven times.
 const DAILY_PW = "daily-password-1";
-/** RFC 9106, second recommended choice: 3 passes over 64 MiB. */
+/** 3 passes over 64 MiB, as in RFC 9106's second choice, on one lane. */
 const EXPORT_COST = { t: 3, m: 65536, p: 1 };
 const SAVINGS_PW = "savings-password-2";
 const DAILY_SEED = "000102030405060708090a0b0c0d0e0f";
