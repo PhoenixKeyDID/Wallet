@@ -22,7 +22,8 @@ import { Buffer } from "buffer";
 import BigNumber from "bignumber.js";
 import { utils as tyUtils, types as tyTypes } from "@stricahq/typhonjs";
 
-vi.mock("../../cardano/provider", () => ({
+vi.mock("../../cardano/provider", async (real) => ({
+  ...(await real<typeof import("../../cardano/provider")>()),
   fetchUtxos: vi.fn(),
   submitTx: vi.fn(),
 }));
