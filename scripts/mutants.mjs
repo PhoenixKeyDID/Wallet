@@ -305,6 +305,13 @@ const MUTANTS = [
     marker: "MUT_AUX_RTL",
   },
   {
+    name: "batch-0102: attached text closes its quote with a look-alike mark",
+    file: ATTACHED_DATA,
+    from: " && !LIKE_A_QUOTE.test(c)",
+    to: " /* MUT_AUX_LIKE_QUOTE */",
+    marker: "MUT_AUX_LIKE_QUOTE",
+  },
+  {
     name: "batch-0102: attached text shows controls and line breaks raw",
     file: ATTACHED_DATA,
     from: "const clear = DRAWN.test(c) &&",
@@ -1701,7 +1708,8 @@ const MUTANTS = [
     name: "approval window prints the bare token name again (the website chose that name)",
     file: TX_SUMMARY_VIEW,
     from: '      <span className="mono approve-addr">{asset.policyId}</span>\n    </>',
-    to: "    </>",
+    to: "    {/* MUT_BARE_TOKEN_NAME */}\n    </>",
+    marker: "MUT_BARE_TOKEN_NAME",
   },
   {
     name: "a component that forwards its prop to a copy button is handed the revealed phrase",

@@ -32,6 +32,8 @@ const MAX_BYTES = 16_384;
 const DRAWN = /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]$/u;
 /** Of those, the ones that draw as nothing: default-ignorable, and the Braille blank. */
 const INVISIBLE = /^[\p{Default_Ignorable_Code_Point}\u2800]$/u;
+/** Marks drawn so like `"` that a text could seem to close its quote with one. */
+const LIKE_A_QUOTE = /^[\u02ba\u02dd\u02ee\u201c-\u201f\u2033\u2036\u275d\u275e\u3003\u301d-\u301f\uff02]$/;
 /** More accents than this on one letter spill over the neighbouring lines. */
 const MAX_MARKS = 3;
 /** More spaces than this in a row could push the rest out of the box. */
@@ -39,8 +41,9 @@ const MAX_SPACES = 3;
 
 /**
  * A quoted string in which every character that would not be drawn, or would
- * move its neighbours, is written as its code point. Quotes and backslashes are
- * escaped, so a text cannot close its own quote and pose as the next field.
+ * move its neighbours, or passes for a double quote, is written as its code
+ * point. Quotes and backslashes are escaped, so a text cannot close its own
+ * quote and pose as the next field.
  */
 function quoted(text: string): string {
   let out = "";
@@ -49,7 +52,7 @@ function quoted(text: string): string {
   for (const c of text) {
     marks = /^\p{M}$/u.test(c) ? marks + 1 : 0;
     spaces = c === " " ? spaces + 1 : 0;
-    const clear = DRAWN.test(c) && !INVISIBLE.test(c) && !RIGHT_TO_LEFT.test(c);
+    const clear = DRAWN.test(c) && !INVISIBLE.test(c) && !RIGHT_TO_LEFT.test(c) && !LIKE_A_QUOTE.test(c);
     if (c === '"' || c === "\\") out += `\\${c}`;
     else if (clear && marks <= MAX_MARKS && spaces <= MAX_SPACES) out += c;
     else out += `\\u{${c.codePointAt(0)!.toString(16)}}`;

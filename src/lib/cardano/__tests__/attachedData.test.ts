@@ -91,6 +91,7 @@ describe("readAttachedData — what it will not show", () => {
 describe("readAttachedData — text cannot pass for something else", () => {
   it("escapes quotes and backslashes, so a value cannot close itself", () => {
     expect(one(textHex('a", "b\\'))).toBe('"a\\", \\"b\\\\"');
+    expect(one(textHex("a\uff02, 675: \u201cb"))).toBe('"a\\u{ff02}, 675: \\u{201c}b"');
   });
 
   it("writes out what would not draw, or would reorder its neighbours", () => {
