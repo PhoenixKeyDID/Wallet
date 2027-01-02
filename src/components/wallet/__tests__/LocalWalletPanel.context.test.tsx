@@ -49,7 +49,10 @@ async function makeI18n(lng: "en" | "vi") {
   return i;
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 async function openingText(ext: boolean, lng: "en" | "vi" = "en") {
   ctx.ext = ext;
@@ -87,6 +90,8 @@ describe("opening screen by context", () => {
   });
 
   it("explains the test networks in Vietnamese in the picker", async () => {
+    // Preview is listed only where its chain can be read; an extension page can.
+    vi.stubGlobal("location", { protocol: "chrome-extension:" });
     const text = await openingText(true, "vi");
     expect(text).toContain("Mạng thử Preprod — ADA không có giá trị");
     expect(text).toContain("Mạng thử Preview");

@@ -99,9 +99,10 @@ function publicKoiosBase(network: PhoenixNetwork): string {
 
 /** This build's Koios root is missing or malformed. The words are for whoever builds the page. */
 export class KoiosBaseError extends Error {
-  constructor(message: string) {
+  constructor(message: string, cause?: unknown) {
     super(message);
     this.name = "KoiosBaseError";
+    this.cause = cause;
   }
 }
 
@@ -145,7 +146,7 @@ function koiosBase(network: PhoenixNetwork): string {
   try {
     return `${resolveKoiosRoot(root, onWebPage() ? location.origin : null)}/api/v1`;
   } catch (err) {
-    throw new KoiosBaseError((err as Error).message);
+    throw new KoiosBaseError((err as Error).message, err);
   }
 }
 
@@ -309,12 +310,26 @@ export async function koios<T>(
   // A page that starts at `offset` can only owe what lies past it, and the
   // rows it did return are counted from where the range starts, not from 0.
   // `*/N` is "no rows here, N in all": the page that starts where the list ends.
-  const m = /^(?:(\d+)-(\d+)|\*)\/(\d+)$/.exec(res.headers?.get("content-range")?.trim() ?? "");
+  const range = res.headers?.get("content-range")?.trim() ?? "";
+  const m = /^(?:(\d+)-(\d+)|\*)\/(\d+)$/.exec(range);
+  // `0-999/*`: some rows, total unknown. The total was asked for, so something on
+  // the way dropped the request header. Rows that fill a whole capped response to
+  // an unbounded question are then as likely cut as complete.
+  const uncounted = /^(?:(\d+)-(\d+)|\*)\/\*$/.exec(range);
   if (m) {
     const got = m[1] === undefined ? 0 : Number(m[2]) - Number(m[1]) + 1;
     const total = Number(m[3]);
     const wanted = page ? Math.min(Math.max(total - offset, 0), page.limit) : total;
     if (got < wanted) throw new KoiosTruncatedError(path, got, wanted);
+  } else if (uncounted) {
+    const got = uncounted[1] === undefined ? 0 : Number(uncounted[2]) - Number(uncounted[1]) + 1;
+    if (res.status === 206) {
+      throw new Error(
+        `Koios ${path} → HTTP 206 with content-range "${range}", which gives no total; a proxy in ` +
+          `between must pass on the request header "prefer: count=exact"`,
+      );
+    }
+    if (!page && got >= KOIOS_ROW_CAP) throw new KoiosTruncatedError(path, got, null);
   } else if (res.status === 206) {
     // "Partial", with no way to tell how partial. A browser hides `content-range`
     // from a cross-origin reply unless the server exposes it, but never the status.
@@ -508,6 +523,15 @@ const SLOT_ZERO_UNIX: Record<PhoenixNetwork, number> = {
   1: 1_591_566_291,
   2: 1_666_656_000,
 };
+
+/**
+ * When a slot begins, or `null` for one so far off that no calendar date names
+ * it — a transaction expiring then does not expire.
+ */
+export function slotTime(network: PhoenixNetwork, slot: bigint): Date | null {
+  const at = new Date((SLOT_ZERO_UNIX[network] + Number(slot)) * 1000);
+  return at.getTime() < Date.UTC(9999, 0) ? at : null;
+}
 
 /** How far the tip may run ahead of this device's clock. A transaction is given
  *  7200 slots counted from the clock, so a lag eats into them one for one: up to

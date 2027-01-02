@@ -91,6 +91,11 @@ const APPROVE = "extension/src/approve.tsx";
 const SUBMIT_ERROR = "src/lib/cardano/submitError.ts";
 const UTXO_SELECT = "src/lib/cardano/utxoSelect.ts";
 const SIGN_DATA = "src/lib/keystore/signData.ts";
+const RIGHT_TO_LEFT_FILE = "src/lib/cardano/rightToLeft.ts";
+const ATTACHED_DATA = "src/lib/cardano/attachedData.ts";
+const NETWORK_OPTIONS = "src/components/wallet/networkOptions.ts";
+const WATCH_ONLY = "src/components/wallet/WatchOnlyPanel.tsx";
+const SIGNER_FILE = "src/lib/keystore/signer.ts";
 const WORKER = "extension/background/worker.ts";
 // The grant record the worker checks and the popup's Settings revokes from,
 // and the Settings card that lists it.
@@ -125,6 +130,10 @@ const PHOENIX_ACCOUNT = "src/components/wallet/phoenixAccount.ts";
 const PHOENIX_CARD = "src/components/wallet/PhoenixAccountCard.tsx";
 const SESSION = "src/lib/keystore/session.ts";
 const TESTS = [
+  "src/lib/cardano/__tests__/attachedData.test.ts",
+  "src/components/wallet/__tests__/networkOptions.test.ts",
+  "src/components/wallet/__tests__/WatchOnlyPanel.notSetUp.test.tsx",
+  "src/components/wallet/__tests__/LocalWalletPanel.switch.test.tsx",
   "src/lib/cardano/__tests__/koiosBase.test.ts",
   "src/lib/cardano/__tests__/koiosTruncation.test.ts",
   // A build-time key with no base: refused, never sent to a vendor default.
@@ -226,10 +235,206 @@ const TESTS = [
  */
 const MUTANTS = [
   {
+    name: "batch-0102: the settings picker offers Preview regardless",
+    file: PANEL,
+    from: "{offersPreview(account.network) && <option",
+    to: "{offersPreview(account.network) /* MUT_PREVIEW_SETTINGS */ !== null && <option",
+    marker: "MUT_PREVIEW_SETTINGS",
+  },
+  {
+    name: "batch-0102: the popup's new-wallet picker offers Preview regardless",
+    file: PANEL,
+    from: "{offersPreview(network) && <option value={2}>{t(\"popup_net_preview\")}",
+    to: "{offersPreview(network) /* MUT_PREVIEW_POPUP */ !== null && <option value={2}>{t(\"popup_net_preview\")}",
+    marker: "MUT_PREVIEW_POPUP",
+  },
+  {
+    name: "batch-0102: the web page's new-wallet picker offers Preview regardless",
+    file: PANEL,
+    from: "{offersPreview(network) && <option value={2}>{t(\"network_preview\")}",
+    to: "{offersPreview(network) /* MUT_PREVIEW_WEB */ !== null && <option value={2}>{t(\"network_preview\")}",
+    marker: "MUT_PREVIEW_WEB",
+  },
+  {
+    name: "batch-0102: attached data is shown without checking it against the signed hash",
+    file: ATTACHED_DATA,
+    from: "if (toHex(blake2b256(raw)) !== Buffer.from(committed).toString(\"hex\")) return",
+    to: "if (false /* MUT_AUX_HASH */) return",
+    marker: "MUT_AUX_HASH",
+  },
+  {
+    name: "batch-0102: attached data with no hash in the body is shown as if signed",
+    file: ATTACHED_DATA,
+    from: "if (!span || !(committed instanceof Uint8Array)) return { readable: false };",
+    to: "if (!span) return { readable: false };\n    if (!(committed instanceof Uint8Array)) return { readable: true, bytes: span[1] - span[0], ...read(aux) }; /* MUT_AUX_NO_HASH */",
+    marker: "MUT_AUX_NO_HASH",
+  },
+  {
+    name: "batch-0102: a hash with no data behind it goes unsaid",
+    file: ATTACHED_DATA,
+    from: "if (aux === null && committed === undefined) return null;",
+    to: "if (aux === null /* MUT_AUX_MISSING */) return null;",
+    marker: "MUT_AUX_MISSING",
+  },
+  {
+    name: "batch-0102: attached data of any size is printed",
+    file: ATTACHED_DATA,
+    from: "if (raw.length > MAX_BYTES) return",
+    to: "if (false /* MUT_AUX_SIZE */) return",
+    marker: "MUT_AUX_SIZE",
+  },
+  {
+    name: "batch-0102: attached text can close its own quote",
+    file: ATTACHED_DATA,
+    from: "if (c === '\"' ||",
+    to: "if ((false /* MUT_AUX_QUOTE */ && c === '\"') ||",
+    marker: "MUT_AUX_QUOTE",
+  },
+  {
+    name: "batch-0102: attached text shows characters that draw as nothing",
+    file: ATTACHED_DATA,
+    from: " && !INVISIBLE.test(c)",
+    to: " /* MUT_AUX_INVISIBLE */",
+    marker: "MUT_AUX_INVISIBLE",
+  },
+  {
+    name: "batch-0102: attached text shows right-to-left letters",
+    file: ATTACHED_DATA,
+    from: " && !RIGHT_TO_LEFT.test(c)",
+    to: " /* MUT_AUX_RTL */",
+    marker: "MUT_AUX_RTL",
+  },
+  {
+    name: "batch-0102: attached text closes its quote with a look-alike mark",
+    file: ATTACHED_DATA,
+    from: " && !LIKE_A_QUOTE.test(c)",
+    to: " /* MUT_AUX_LIKE_QUOTE */",
+    marker: "MUT_AUX_LIKE_QUOTE",
+  },
+  {
+    name: "batch-0102: attached text closes its quote with two single quotes",
+    file: ATTACHED_DATA,
+    from: " && apostrophes < 2",
+    to: " /* MUT_AUX_APOSTROPHES */",
+    marker: "MUT_AUX_APOSTROPHES",
+  },
+  {
+    name: "batch-0102: attached text closes its quote with an accent on no letter",
+    file: ATTACHED_DATA,
+    from: "const alone = mark && !onLetter;",
+    to: "const alone = false; /* MUT_AUX_LONE_MARK */",
+    marker: "MUT_AUX_LONE_MARK",
+  },
+  {
+    name: "batch-0102: attached text shows controls and line breaks raw",
+    file: ATTACHED_DATA,
+    from: "const clear = DRAWN.test(c) &&",
+    to: "const clear = /* MUT_AUX_DRAWN */",
+    marker: "MUT_AUX_DRAWN",
+  },
+  {
+    name: "batch-0102: attached text stacks accents without limit",
+    file: ATTACHED_DATA,
+    from: "marks <= MAX_MARKS && ",
+    to: "/* MUT_AUX_MARKS */ ",
+    marker: "MUT_AUX_MARKS",
+  },
+  {
+    name: "batch-0102: attached text can push itself out of sight with spaces",
+    file: ATTACHED_DATA,
+    from: " && spaces <= MAX_SPACES",
+    to: " /* MUT_AUX_SPACES */",
+    marker: "MUT_AUX_SPACES",
+  },
+  {
+    name: "batch-0102: attached scripts go unsaid",
+    file: ATTACHED_DATA,
+    from: "scripts: aux[1].length > 0",
+    to: "scripts: false /* MUT_AUX_SCRIPTS */",
+    marker: "MUT_AUX_SCRIPTS",
+  },
+  {
+    name: "batch-0102: a transaction with no expiry says nothing about it",
+    file: TX_SUMMARY_VIEW,
+    from: "{!expires && locks && (",
+    to: "{false /* MUT_VIEW_NO_EXPIRY */ && (",
+    marker: "MUT_VIEW_NO_EXPIRY",
+  },
+  {
+    name: "batch-0102: the expiry time is not printed",
+    file: TX_SUMMARY_VIEW,
+    from: "      {expires && (",
+    to: "      {false /* MUT_VIEW_EXPIRY */ && expires && (",
+    marker: "MUT_VIEW_EXPIRY",
+  },
+  {
+    name: "batch-0102: a start time still ahead is not printed",
+    file: TX_SUMMARY_VIEW,
+    from: "{starts && starts.getTime() > Date.now() && (",
+    to: "{false /* MUT_VIEW_STARTS */ && starts && (",
+    marker: "MUT_VIEW_STARTS",
+  },
+  {
+    name: "batch-0102: attached data the wallet cannot read goes unsaid",
+    file: TX_SUMMARY_VIEW,
+    from: "{summary.attachedData && !summary.attachedData.readable && (",
+    to: "{false /* MUT_VIEW_AUX_UNREADABLE */ && (",
+    marker: "MUT_VIEW_AUX_UNREADABLE",
+  },
+  {
+    name: "batch-0102: the approval screen drops the attached data",
+    file: TX_SUMMARY_VIEW,
+    from: "{summary.attachedData.entries.length > 0 && (",
+    to: "{false /* MUT_VIEW_AUX */ && summary.attachedData.entries.length > 0 && (",
+    marker: "MUT_VIEW_AUX",
+  },
+  {
+    name: "batch-0102: an expiry no calendar can name is printed as a date",
+    file: PROVIDER,
+    from: "return at.getTime() < Date.UTC(9999, 0) ? at : null;",
+    to: "return at; /* MUT_SLOT_FAR */",
+    marker: "MUT_SLOT_FAR",
+  },
+  {
+    name: "batch-0102: a full Koios page with no total passes as the whole answer",
+    file: PROVIDER,
+    from: "if (!page && got >= KOIOS_ROW_CAP) throw",
+    to: "if (false /* MUT_KOIOS_UNCOUNTED */) throw",
+    marker: "MUT_KOIOS_UNCOUNTED",
+  },
+  {
+    name: "batch-0102: a send with nowhere to go is called unknown",
+    file: SIGNER_FILE,
+    from: "if (err instanceof KoiosBaseError) throw err;",
+    to: "/* MUT_SIGNER_NO_ROOT */",
+    marker: "MUT_SIGNER_NO_ROOT",
+  },
+  {
+    name: "batch-0102: Preview is offered on a site that cannot read it",
+    file: NETWORK_OPTIONS,
+    from: "current === 2 || chainReadHost(2) !== null;",
+    to: "true /* MUT_PREVIEW_ALWAYS */ || current === 2 || chainReadHost(2) !== null;",
+    marker: "MUT_PREVIEW_ALWAYS",
+  },
+  {
+    name: "batch-0102: Preview disappears for a wallet that is on it",
+    file: NETWORK_OPTIONS,
+    from: "current === 2 || chainReadHost(2) !== null;",
+    to: "current === current && chainReadHost(2) !== null; /* MUT_PREVIEW_CURRENT */",
+    marker: "MUT_PREVIEW_CURRENT",
+  },
+  {
+    name: "batch-0102: the watch-only picker offers Preview regardless",
+    file: WATCH_ONLY,
+    from: "{offersPreview(network) && <option value={2}>preview</option>}",
+    to: "{(true /* MUT_PREVIEW_WATCH */ || offersPreview(network)) && <option value={2}>preview</option>}",
+    marker: "MUT_PREVIEW_WATCH",
+  },
+  {
     name: "the leaves-your-wallet list drops the no-name label again",
     file: TX_SUMMARY_VIEW,
-    from: '              : `${(n.amount < BigInt(0) ? -n.amount : n.amount).toString()} ${listedAssetLabel(n, t("cip30_asset_no_name"))}`}',
-    to: '              : `${(n.amount < BigInt(0) ? -n.amount : n.amount).toString()} ${assetLabel(n)}`} /* MUT_TXSUMMARY_VIEW_NET_NO_NAME */',
+    from: "              <AssetAmount asset={n} amount={n.amount < BigInt(0) ? -n.amount : n.amount} />",
+    to: "              `${(n.amount < BigInt(0) ? -n.amount : n.amount).toString()} ${assetNameOnly(n.assetNameHex)} · ${n.policyId}` /* MUT_TXSUMMARY_VIEW_NET_NO_NAME */",
     marker: "MUT_TXSUMMARY_VIEW_NET_NO_NAME",
   },
   {
@@ -465,8 +670,8 @@ const MUTANTS = [
   {
     name: "wallet-safety: a password change that finishes after a lock refills the form",
     file: PANEL,
-    from: "      await store.put({ ...w, vault });\n      if (session.epoch() !== epoch) return;",
-    to: "      await store.put({ ...w, vault });\n      /* MUT_PWCHANGE_AFTER_LOCK */",
+    from: "      await refresh();\n      if (session.epoch() !== epoch) return;\n      setOldPw(\"\");",
+    to: "      await refresh();\n      /* MUT_PWCHANGE_AFTER_LOCK */\n      setOldPw(\"\");",
     marker: "MUT_PWCHANGE_AFTER_LOCK",
   },
   {
@@ -536,8 +741,8 @@ const MUTANTS = [
   {
     name: "wallet-safety: a changed password is never saved",
     file: PANEL,
-    from: "      await store.put({ ...w, vault });",
-    to: "      void vault; /* MUT_PW_CHANGE_NOT_SAVED */",
+    from: "        return { ...now, vault };\n      });\n      if (!kept)",
+    to: "        void vault; return now; /* MUT_PW_CHANGE_NOT_SAVED */\n      });\n      if (!kept)",
     marker: "MUT_PW_CHANGE_NOT_SAVED",
   },
   {
@@ -733,15 +938,15 @@ const MUTANTS = [
   {
     name: "attack: switching network writes back the record read before the vault opened",
     file: PANEL,
-    from: "if (now) await store.put({ ...now, accountIndex: index, network: target });",
-    to: "if (now) await store.put({ ...w, accountIndex: index, network: target }); /* MUT_STALE_SWITCH */",
+    from: "(now) => now && { ...now, accountIndex: index, network: target, ...proven });",
+    to: "(now) => now && { ...w, accountIndex: index, network: target, ...proven }); /* MUT_STALE_SWITCH */",
     marker: "MUT_STALE_SWITCH",
   },
   {
     name: "attack: changing the password writes back the record read before it",
     file: PANEL,
-    from: "await store.put({ ...now, vault });",
-    to: "await store.put({ ...w, vault }); /* MUT_STALE_PASSWORD */",
+    from: "        return { ...now, vault };\n      });\n      if (!kept)",
+    to: "        void now; return { ...w, vault }; /* MUT_STALE_PASSWORD */\n      });\n      if (!kept)",
     marker: "MUT_STALE_PASSWORD",
   },
   {
@@ -1516,8 +1721,9 @@ const MUTANTS = [
   {
     name: "approval window prints the bare token name again (the website chose that name)",
     file: TX_SUMMARY_VIEW,
-    from: " : assetLabel(asset);",
-    to: ' : assetLabel(asset).split(" · ")[0];',
+    from: '      <span className="mono approve-addr">{asset.policyId}</span>\n    </>',
+    to: "    {/* MUT_BARE_TOKEN_NAME */}\n    </>",
+    marker: "MUT_BARE_TOKEN_NAME",
   },
   {
     name: "a component that forwards its prop to a copy button is handed the revealed phrase",
@@ -2455,15 +2661,15 @@ const MUTANTS = [
   {
     name: "mint-followups: an empty asset name renders as no name at all",
     file: TX_SUMMARY_VIEW,
-    from: 'asset.assetNameHex === "" ? `${noName} · ${policyIdShort(asset.policyId)}` : assetLabel(asset);',
-    to: 'false /* MUT_NO_NAME_LABEL */ ? `${noName} · ${policyIdShort(asset.policyId)}` : assetLabel(asset);',
+    from: 'asset.assetNameHex === "" ? t("cip30_asset_no_name")',
+    to: 'false /* MUT_NO_NAME_LABEL */ ? t("cip30_asset_no_name")',
     marker: "MUT_NO_NAME_LABEL",
   },
   {
     name: "mint-followups: the burn list drops the no-name label",
     file: TX_SUMMARY_VIEW,
-    from: '<li key={b.unit}>{`${b.amount.toString()} ${listedAssetLabel(b, t("cip30_asset_no_name"))}`}</li>',
-    to: "<li key={b.unit}>{`${b.amount.toString()} ${assetLabel(b) /* MUT_BURN_NO_NAME */}`}</li>",
+    from: "                <AssetAmount asset={b} amount={b.amount} />",
+    to: "                {`${b.amount.toString()} ${assetNameOnly(b.assetNameHex) /* MUT_BURN_NO_NAME */} · ${b.policyId}`}",
     marker: "MUT_BURN_NO_NAME",
   },
   {
@@ -2781,7 +2987,7 @@ const MUTANTS = [
   },
   {
     name: "signData's right-to-left check goes back to the seven scripts the old list named",
-    file: SIGN_DATA,
+    file: RIGHT_TO_LEFT_FILE,
     from: "const RIGHT_TO_LEFT = /[\\u0590-\\u08ff\\ufb1d-\\ufdff\\ufe70-\\ufeff\\u{10800}-\\u{10fff}\\u{1e800}-\\u{1efff}]/u;",
     to: "const RIGHT_TO_LEFT = /* MUT_SD_RTL_SEVEN */ /[\\p{Script=Hebrew}\\p{Script=Arabic}\\p{Script=Syriac}\\p{Script=Thaana}\\p{Script=Nko}\\p{Script=Samaritan}\\p{Script=Mandaic}]/u;",
     marker: "MUT_SD_RTL_SEVEN",
@@ -4650,8 +4856,8 @@ const MUTANTS = [
   {
     name: "mainnet-gate: the dApp window keeps a mainnet refusal on screen for the next account",
     file: APPROVE,
-    from: "    setMainnetRefused(false);\n    const p = chromeRuntime.connect({ name: WALLET_PORT });",
-    to: "    /* MUT_MAINNET_GATE_APPROVE_STICKY */\n    const p = chromeRuntime.connect({ name: WALLET_PORT });",
+    from: "  useEffect(() => setMainnetRefused(false), [account]);",
+    to: "  /* MUT_MAINNET_GATE_APPROVE_STICKY */",
     marker: "MUT_MAINNET_GATE_APPROVE_STICKY",
   },
   {

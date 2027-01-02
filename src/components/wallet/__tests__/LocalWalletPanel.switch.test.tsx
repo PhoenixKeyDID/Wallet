@@ -73,7 +73,10 @@ vi.mock("@/lib/cardano", async (orig) => {
 
 import { LocalWalletPanel } from "../LocalWalletPanel";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 async function openWallet() {
   const i = i18next.createInstance();
@@ -116,5 +119,29 @@ describe("switch account form", () => {
       return el as HTMLInputElement;
     });
     expect(index.value).toBe(String(OPEN_INDEX + 1));
+  });
+});
+
+describe("the network picker for a new wallet", () => {
+  const networks = async () => {
+    const i = i18next.createInstance();
+    await i.use(initReactI18next).init({ lng: "en", defaultNS: "wallet", ns: ["wallet"], resources: { en: { wallet: en } } });
+    const { container } = render(
+      <I18nextProvider i18n={i}>
+        <LocalWalletPanel />
+      </I18nextProvider>,
+    );
+    await screen.findByRole("button", { name: en.local_unlock_cta });
+    return [...container.querySelectorAll("option")].map((o) => o.value);
+  };
+
+  it("leaves Preview out on a site built with no way to read it", async () => {
+    vi.stubGlobal("location", { protocol: "https:" });
+    expect(await networks()).toEqual(["0", "1"]);
+  });
+
+  it("lists it where the chain can be read", async () => {
+    vi.stubGlobal("location", { protocol: "chrome-extension:" });
+    expect(await networks()).toEqual(["0", "2", "1"]);
   });
 });

@@ -446,3 +446,24 @@ function elemCtx(bytes: Uint8Array, ctx: Ctx, index: number | null, first: numbe
 export function assertNoDuplicateMapKeys(bytes: Uint8Array): void {
   walk(bytes, 0, "tx");
 }
+
+/**
+ * Where element `index` of a top-level array sits in `bytes`, as `[start, end)`,
+ * or `null` when there is no such element. For hashing a part of a transaction
+ * as it was sent: re-encoding a decoded value can change the bytes.
+ */
+export function arrayElementSpan(bytes: Uint8Array, index: number): [number, number] | null {
+  const initial = bytes[0];
+  if (initial === undefined || initial >> 5 !== 4) return null;
+  const ai = initial & 0x1f;
+  const count = ai === 31 ? Infinity : argValue(bytes, 0);
+  let p = headLen(ai);
+  for (let i = 0; i < count; i += 1) {
+    if (ai === 31 && bytes[p] === 0xff) return null;
+    // `skip`: shape only. Repeated keys are `assertNoDuplicateMapKeys`'s to judge.
+    const end = walk(bytes, p, "skip");
+    if (i === index) return [p, end];
+    p = end;
+  }
+  return null;
+}

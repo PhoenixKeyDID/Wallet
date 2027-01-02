@@ -51,6 +51,7 @@ import { witnessesFor, signAndSubmitLocal, assertBodyNamesNetwork, LocalSignErro
 import { buildMultiSend, buildSendOutputs } from "../../cardano/send";
 import { buildDelegation } from "../../cardano/staking";
 import { SubmitUncertainError } from "../../cardano/tx";
+import { KoiosBaseError } from "../../cardano/provider";
 import { setMainnetSpending } from "../../cardano/mainnetGate";
 import { SubmitRejectedError } from "../../cardano/submitError";
 import { baseAddress, type PhoenixNetwork } from "../../cardano/address";
@@ -535,6 +536,18 @@ describe("local signing", () => {
     // resolve the doubt is to resend and risk paying twice.
     expect(err).toBeInstanceOf(SubmitUncertainError);
     expect((err as SubmitUncertainError).txHash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("does not call it unknown when there was nowhere to send it", async () => {
+    // A hash handed back here sends the person to look up a payment that never
+    // left the device, and locks the form until they do.
+    const { account, built } = await walletWithFunds();
+    const noRoot = new KoiosBaseError("no root in this build");
+    await expect(
+      signAndSubmitLocal(built, account, NETWORK, async () => {
+        throw noRoot;
+      }),
+    ).rejects.toBe(noRoot);
   });
 
   it("does not call a rejection unknown — the node answering no is an answer", async () => {

@@ -53,3 +53,22 @@ it("says the site is not set up, names no host, and asks nobody", async () => {
   await waitFor(() => expect(toasts).toEqual([en.chain_read_not_set_up]));
   expect(fetched).not.toHaveBeenCalled();
 });
+
+// Preview is the one network a site may be built without. Preprod and Mainnet
+// stay listed: a build missing those is set up wrong, and the screen says so.
+it("lists Preview only when this build can read it", () => {
+  const networks = () => {
+    const { container, unmount } = render(
+      <I18nextProvider i18n={i18next}>
+        <WatchOnlyPanel />
+      </I18nextProvider>,
+    );
+    const values = [...container.querySelectorAll("option")].map((o) => o.value);
+    unmount();
+    return values;
+  };
+  expect(networks()).toEqual(["1", "0"]);
+  // An extension page reads the public hosts directly.
+  vi.stubGlobal("location", { protocol: "chrome-extension:" });
+  expect(networks()).toEqual(["1", "0", "2"]);
+});

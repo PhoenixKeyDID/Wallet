@@ -14,6 +14,7 @@ import {
 } from "@/lib/cardano";
 import { BalanceView, type DisplayAsset } from "./BalanceView";
 import { chainReadError } from "./chainReadError";
+import { offersPreview } from "./networkOptions";
 import type { BalanceState } from "./moneyNotice";
 import { CopyBtn } from "@/components/CopyBtn";
 
@@ -193,7 +194,7 @@ export function WatchOnlyPanel() {
           >
             <option value={1}>{t("network_mainnet")}</option>
             <option value={0}>preprod</option>
-            <option value={2}>preview</option>
+            {offersPreview(network) && <option value={2}>preview</option>}
           </select>
           <button
             type="button"

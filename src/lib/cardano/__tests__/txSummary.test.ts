@@ -14,9 +14,10 @@
 import { describe, it, expect } from "vitest";
 import { Buffer } from "buffer";
 import BigNumber from "bignumber.js";
-import { CborTag, Encoder } from "@stricahq/cbors";
+import { CborTag, Decoder, Encoder } from "@stricahq/cbors";
 import { utils as tyUtils, types as tyTypes } from "@stricahq/typhonjs";
 import { summariseTx, UndescribableTxError } from "../txSummary";
+import { blake2b256 } from "../hash";
 import { buildMultiSend, buildSendOutputs } from "../send";
 import { baseAddress, type PhoenixNetwork } from "../address";
 
@@ -115,6 +116,31 @@ describe("summariseTx — what it costs this wallet", () => {
     // as a recipient. A user who sees their own change listed as a payment has
     // been shown a transaction twice the size of the real one.
     expect(s.toOthers.some((r) => r.address === MY_CHANGE)).toBe(false);
+  });
+
+  // Read from the body the signature covers: field 3 the expiry, field 8 the
+  // start, field 7 the hash the attached data must match.
+  it("carries the expiry, the start and the attached data", () => {
+    const utxo = myUtxo("10000000");
+    const own = ownership(utxo.held);
+    const plain = Buffer.from(payment("3", [], utxo).unsignedCbor, "hex");
+    const s = summariseTx(plain.toString("hex"), own.addresses, own.inputs, 0);
+    expect([s.expiresAtSlot, s.validFromSlot, s.attachedData]).toEqual([BigInt(50_000_000), null, null]);
+
+    const aux = Encoder.encode(new Map([[674, "hi"]]));
+    const body = new Map((Decoder.decode(plain).value as [Map<number, unknown>])[0]);
+    body.delete(3);
+    body.set(8, 49_000_000);
+    body.set(7, Buffer.from(blake2b256(aux)));
+    const tx = Encoder.encode([body, new Map(), true, new Map([[674, "hi"]])]).toString("hex");
+    const t = summariseTx(tx, own.addresses, own.inputs, 0);
+    expect([t.expiresAtSlot, t.validFromSlot]).toEqual([null, BigInt(49_000_000)]);
+    expect(t.attachedData).toEqual({
+      readable: true,
+      bytes: aux.length,
+      entries: [{ label: "674", value: '"hi"' }],
+      scripts: false,
+    });
   });
 
   it("gives the address in full, never truncated", () => {

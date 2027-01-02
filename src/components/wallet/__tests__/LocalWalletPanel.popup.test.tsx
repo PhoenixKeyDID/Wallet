@@ -118,7 +118,10 @@ afterEach(() => {
   ctx.removed = [];
   ctx.derivedNetworks = [];
   ctx.balanceNetworks = [];
+  vi.unstubAllGlobals();
 });
+
+const values = (select: Element) => [...select.querySelectorAll("option")].map((o) => o.value);
 
 const wallet = (id: string, label: string) => ({
   id,
@@ -164,6 +167,15 @@ describe("popup: before any wallet exists", () => {
     expect(await screen.findByText(en.popup_welcome_title)).toBeTruthy();
     expect(screen.getByRole("button", { name: en.local_create_cta })).toBeTruthy();
     expect(screen.getByRole("button", { name: en.local_restore_cta })).toBeTruthy();
+  });
+
+  it("lists Preview for a new wallet only where its chain can be read", async () => {
+    await renderPopup();
+    expect(values(await screen.findByLabelText(en.popup_new_wallet_network))).toEqual(["0", "1"]);
+    cleanup();
+    vi.stubGlobal("location", { protocol: "chrome-extension:" });
+    await renderPopup();
+    expect(values(await screen.findByLabelText(en.popup_new_wallet_network))).toEqual(["0", "2", "1"]);
   });
 
   it("keeps the whole risk statement on screen, folded under a one-line summary", async () => {
@@ -633,6 +645,11 @@ describe("popup: switching network in Settings", () => {
     await openSettings(sites);
     await switchTo("1");
     await waitFor(() => expect(revoked).toEqual(["https://dex.example", "https://pool.example"]));
+  });
+
+  it("lists Preview only where its chain can be read", async () => {
+    await openSettings();
+    expect(values(screen.getByLabelText(en.popup_network_switch_label))).toEqual(["0", "1"]);
   });
 
   it("offers no switch to the network the wallet is already on", async () => {

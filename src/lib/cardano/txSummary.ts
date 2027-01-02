@@ -33,6 +33,7 @@ import { Buffer } from "buffer";
 import { Decoder } from "@stricahq/cbors";
 import { bech32 } from "bech32";
 import { utils as tyUtils } from "@stricahq/typhonjs";
+import { readAttachedData, type AttachedData } from "./attachedData";
 import { assertNoDuplicateMapKeys, DuplicateMapKeyError } from "./cborDupKeys";
 import { CborSetError, readCborSet } from "./cborSet";
 import { walletOwnsOutput } from "./ownUtxo";
@@ -252,6 +253,16 @@ export type TxSummary = {
    * inputs and outputs would miss entirely.
    */
   withdrawalLovelace: bigint;
+  /**
+   * The slot from which the transaction can no longer go on chain (field 3).
+   * `null`: it has no expiry, so whoever holds the signed bytes can send them at
+   * any later time while the coins it spends are unspent.
+   */
+  expiresAtSlot: bigint | null;
+  /** The first slot it can go on chain in (field 8), `null` when it says none. */
+  validFromSlot: bigint | null;
+  /** Data that goes on chain with it (`attachedData.ts`), `null` when none. */
+  attachedData: AttachedData | null;
 };
 
 /** Thrown when the transaction cannot be described. Never a partial answer. */
@@ -1110,5 +1121,8 @@ export function summariseTx(
     foreignMintList,
     collateral: readCollateral(b, own, ownInputs, networkId),
     withdrawalLovelace: withdrawnLovelace,
+    expiresAtSlot: b.has(3) ? asBigInt(b.get(3), "the expiry slot") : null,
+    validFromSlot: b.has(8) ? asBigInt(b.get(8), "the start slot") : null,
+    attachedData: readAttachedData(txBytes, decoded, b.get(7)),
   };
 }
