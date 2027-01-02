@@ -87,6 +87,12 @@ jobs:
         timeout-minutes: 10
         run: bun install --frozen-lockfile
 
+      # Only what ships (`--prod`), and only high or critical: a known hole in a
+      # library that handles keys blocks the merge.
+      - name: Known vulnerabilities in shipped dependencies
+        timeout-minutes: 5
+        run: bun audit --prod --audit-level high
+
       - name: Typecheck
         timeout-minutes: 10
         run: bun run typecheck

@@ -23,6 +23,7 @@ import { Buffer } from "buffer";
 import type { types as tyTypes } from "@stricahq/typhonjs";
 import type { BuiltTx } from "../cardano/tx";
 import { bodyNamesNetwork, SubmitUncertainError } from "../cardano/tx";
+import { KoiosBaseError } from "../cardano/provider";
 import { isDefiniteRejection } from "../cardano/submitError";
 import type { Account } from "./derive";
 import { mainnetSpendingBlocked } from "../cardano/mainnetGate";
@@ -141,6 +142,9 @@ export async function signAndSubmitLocal(
     // names no ledger rule may belong to bytes a node already read, so it goes
     // below with the hash.
     if (isDefiniteRejection(err)) throw err;
+    // Thrown while working out where to send, before a byte leaves. There is no
+    // hash to look up: nothing was sent.
+    if (err instanceof KoiosBaseError) throw err;
     // Everything else: a submit whose outcome is unknown must hand back the
     // hash, because resending blind is how people pay twice. There is no "user
     // declined" case here — the user already confirmed, and nothing else can

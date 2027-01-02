@@ -28,6 +28,7 @@
  * compares bytes — which is how the LAMP drip-pot enrolment checks it — needs
  * the bytes themselves.
  */
+import { RIGHT_TO_LEFT } from "../cardano/rightToLeft";
 import "../node-globals";
 import { Buffer } from "buffer";
 import { bech32 } from "bech32";
@@ -347,8 +348,6 @@ const MAX_CLUSTER_CODE_POINTS = 16;
 /** Format, line/paragraph separator, private-use and unassigned code points. */
 const NOT_DRAWN_AS_ITSELF = /[\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}]/u;
 
-/** The blocks Unicode defaults to Bidi_Class R or AL, merged (see `printableText`). */
-const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
 
 /**
  * Decide, without signing, whether this account may answer `signData(addr, payload)`

@@ -3,8 +3,8 @@
  * The approval window's description of a website's transaction, rendered.
  *
  * Every name printed here was chosen by the website that built the
- * transaction. The helper tests prove `assetLabel` carries the policy id; these
- * prove the window actually prints it — reverting the call to the bare name
+ * transaction. The helper tests prove the decoder reads the policy id; these
+ * prove the window prints it, whole — reverting the call to the bare name
  * left every helper test green before this file existed.
  */
 import { describe, it, expect, afterEach } from "vitest";
@@ -16,7 +16,6 @@ import en from "../../../locales/en/wallet.json";
 import { TxSummaryView } from "../TxSummaryView";
 import type { TxSummary } from "../../../src/lib/cardano/txSummary";
 import { baseAddress } from "../../../src/lib/cardano/address";
-import { policyIdShort } from "../../../src/lib/cardano/provider";
 
 const PAYEE = baseAddress("cc".repeat(28), "dd".repeat(28), 0);
 const REAL = "8169b76cdaba83cf7c9ae32ebd2bb3a58aa215c7dc0b62c8f5e268dd";
@@ -61,11 +60,14 @@ function shown(overrides: Partial<TxSummary> = {}) {
     foreignWithdrawalList: [],
     redeemers: [],
     scriptDataCommitted: false,
+    expiresAtSlot: null,
+    validFromSlot: null,
+    attachedData: null,
     ...overrides,
   };
   const { container } = render(
     <I18nextProvider i18n={i18n}>
-      <TxSummaryView summary={summary} />
+      <TxSummaryView network={0} summary={summary} />
     </I18nextProvider>,
   );
   return container.textContent ?? "";
@@ -92,11 +94,14 @@ function shown2(overrides: Partial<TxSummary> = {}): HTMLElement[] {
     foreignWithdrawalList: [],
     redeemers: [],
     scriptDataCommitted: false,
+    expiresAtSlot: null,
+    validFromSlot: null,
+    attachedData: null,
     ...overrides,
   };
   const { container } = render(
     <I18nextProvider i18n={i18n}>
-      <TxSummaryView summary={summary} />
+      <TxSummaryView network={0} summary={summary} />
     </I18nextProvider>,
   );
   return Array.from(container.querySelectorAll("p.approve-error"));
@@ -134,6 +139,9 @@ function withBoxes(summaryOverrides: Partial<TxSummary>, wired = true) {
     foreignWithdrawalList: [],
     redeemers: [],
     scriptDataCommitted: false,
+    expiresAtSlot: null,
+    validFromSlot: null,
+    attachedData: null,
     ...summaryOverrides,
   } satisfies TxSummary;
   const confirmed = new Set<string>();
@@ -141,6 +149,7 @@ function withBoxes(summaryOverrides: Partial<TxSummary>, wired = true) {
   const ui = (set: ReadonlySet<string>) => (
     <I18nextProvider i18n={i18n}>
       <TxSummaryView
+        network={0}
         summary={summary}
         confirmed={set}
         onConfirm={
@@ -162,7 +171,7 @@ function withBoxes(summaryOverrides: Partial<TxSummary>, wired = true) {
 describe("TxSummaryView — what the approval window shows", () => {
   it("names a token leaving the wallet together with its policy id", () => {
     const text = shown({ net: [token(REAL, BigInt(5))] });
-    expect(text).toContain(`5 LAMP · ${policyIdShort(REAL)}`);
+    expect(text).toContain(`5 LAMP · ${REAL}`);
   });
 
   // A website can send in a worthless look-alike while taking the real one.
@@ -170,8 +179,8 @@ describe("TxSummaryView — what the approval window shows", () => {
   // the transaction looks like a swap of equals.
   it("tells apart the real token leaving and a look-alike coming in", () => {
     const text = shown({ net: [token(REAL, BigInt(5)), token(LOOKALIKE, BigInt(-5))] });
-    expect(text).toContain(policyIdShort(REAL));
-    expect(text).toContain(policyIdShort(LOOKALIKE));
+    expect(text).toContain(REAL);
+    expect(text).toContain(LOOKALIKE);
   });
 
   it("prints every recipient that is not this wallet in full", () => {
@@ -187,7 +196,7 @@ describe("TxSummaryView — what the approval window shows", () => {
       toOthers: [{ address: PAYEE, lovelace: BigInt(2_000_000), assets: [token(REAL, BigInt(9))], mine: false, datum: true }],
     });
     expect(text).toContain(en.cip30_paying);
-    expect(text).toContain(`9 LAMP · ${policyIdShort(REAL)}`);
+    expect(text).toContain(`9 LAMP · ${REAL}`);
     expect(text).toContain(en.cip30_output_datum);
 
     const plain = shown({ toOthers: [{ address: PAYEE, lovelace: BigInt(2_000_000), assets: [], mine: false, datum: false }] });
@@ -207,7 +216,7 @@ describe("TxSummaryView — what the approval window shows", () => {
     expect(text).toContain(en.cip30_to_self_with_datum);
     expect(text).toContain(PAYEE);
     expect(text).toContain(en.cip30_output_datum);
-    expect(text).toContain(`7 LAMP · ${policyIdShort(REAL)}`);
+    expect(text).toContain(`7 LAMP · ${REAL}`);
     expect(text).not.toContain(en.cip30_paying);
 
     const plain = shown();
@@ -368,10 +377,13 @@ describe("TxSummaryView — foreign actions are named one by one and lock signin
       foreignWithdrawalList: [foreignWd(SCRIPT_REWARD, true)],
       redeemers: [],
       scriptDataCommitted: false,
+      expiresAtSlot: null,
+      validFromSlot: null,
+      attachedData: null,
     };
     const { container, queryByTestId } = render(
       <I18nextProvider i18n={i18n}>
-        <TxSummaryView summary={summary} locks={false} />
+        <TxSummaryView network={0} summary={summary} locks={false} />
       </I18nextProvider>,
     );
     const text = container.textContent ?? "";
@@ -404,12 +416,12 @@ describe("TxSummaryView — created tokens are named one by one, by unit, and lo
   const UNIT_A_GOLD = POLICY_A + GOLD;
   const UNIT_A_SILVER = POLICY_A + SILVER;
 
-  it("prints each created token with its amount, name, short policy id and the script line", () => {
+  it("prints each created token with its amount, name, policy id and the script line", () => {
     const text = shown({ foreignMintList: [mint(POLICY_A, GOLD, BigInt(7), true), mint(POLICY_B, SILVER, BigInt(1))] });
     expect(text).toContain(en.cip30_mints_heading);
     expect(text).toContain(en.cip30_mints_note);
-    expect(text).toContain(`7 GOLD · ${policyIdShort(POLICY_A)}`);
-    expect(text).toContain(`1 SILVER · ${policyIdShort(POLICY_B)}`);
+    expect(text).toContain(`7 GOLD · ${POLICY_A}`);
+    expect(text).toContain(`1 SILVER · ${POLICY_B}`);
     // The script line appears once: only policy A has a mint redeemer.
     expect(text.split(en.cip30_mint_script).length - 1).toBe(1);
     expect(text).toContain(en.cip30_sign_locked);
@@ -468,7 +480,7 @@ describe("TxSummaryView — created tokens are named one by one, by unit, and lo
 
   it("no script data in the body: no 'may attach' line for a token without a redeemer", () => {
     const text = shown({ foreignMintList: [mint(POLICY_B, SILVER, BigInt(1))] });
-    expect(text).toContain(`1 SILVER · ${policyIdShort(POLICY_B)}`);
+    expect(text).toContain(`1 SILVER · ${POLICY_B}`);
     expect(text).not.toContain(en.cip30_mint_redeemer_unknown);
   });
 
@@ -477,8 +489,8 @@ describe("TxSummaryView — created tokens are named one by one, by unit, and lo
       foreignMintList: [mint(POLICY_A, "", BigInt(3))],
       burns: [{ unit: POLICY_B, policyId: POLICY_B, assetNameHex: "", amount: BigInt(-2) }],
     });
-    expect(text).toContain(`3 ${en.cip30_asset_no_name} · ${policyIdShort(POLICY_A)}`);
-    expect(text).toContain(`-2 ${en.cip30_asset_no_name} · ${policyIdShort(POLICY_B)}`);
+    expect(text).toContain(`3 ${en.cip30_asset_no_name} · ${POLICY_A}`);
+    expect(text).toContain(`-2 ${en.cip30_asset_no_name} · ${POLICY_B}`);
     // A named token keeps its name.
     expect(shown({ foreignMintList: [mint(POLICY_A, GOLD, BigInt(3))] })).not.toContain(en.cip30_asset_no_name);
   });
@@ -494,9 +506,9 @@ describe("TxSummaryView — created tokens are named one by one, by unit, and lo
         { address: PAYEE, lovelace: BigInt(1), assets: [empty(POLICY_B, BigInt(3))], mine: true, datum: true },
       ],
     });
-    expect(text).toContain(`5 ${en.cip30_asset_no_name} · ${policyIdShort(POLICY_A)}`);
-    expect(text).toContain(`+ 2 ${en.cip30_asset_no_name} · ${policyIdShort(POLICY_B)}`);
-    expect(text).toContain(`+ 3 ${en.cip30_asset_no_name} · ${policyIdShort(POLICY_B)}`);
+    expect(text).toContain(`5 ${en.cip30_asset_no_name} · ${POLICY_A}`);
+    expect(text).toContain(`+ 2 ${en.cip30_asset_no_name} · ${POLICY_B}`);
+    expect(text).toContain(`+ 3 ${en.cip30_asset_no_name} · ${POLICY_B}`);
   });
 
   it("no created token: no list, no box", () => {
@@ -504,5 +516,53 @@ describe("TxSummaryView — created tokens are named one by one, by unit, and lo
     expect(text).not.toContain(en.cip30_mints_heading);
     expect(text).not.toContain(en.cip30_mint_confirm);
     expect(text).not.toContain(en.cip30_sign_locked);
+  });
+});
+
+describe("TxSummaryView — how long the signed bytes stay usable", () => {
+  // Preprod slot 50 000 000 begins at 1 655 683 200 + 50 000 000.
+  const AT = (ms: number) => new Date(ms).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" });
+  const slotAt = (ms: number) => BigInt(Math.floor(ms / 1000) - 1_655_683_200);
+
+  it("prints the expiry as a date on the account's network", () => {
+    const text = shown({ expiresAtSlot: BigInt(50_000_000) });
+    expect(text).toContain(en.cip30_expires.replace("{{time}}", AT(1_705_683_200_000)));
+    expect(text).not.toContain(en.cip30_no_expiry);
+  });
+
+  it("says so when there is no expiry, or one no calendar can name", () => {
+    expect(shown()).toContain(en.cip30_no_expiry);
+    expect(shown({ expiresAtSlot: BigInt("18446744073709551615") })).toContain(en.cip30_no_expiry);
+  });
+
+  it("prints a start time only while it is still ahead", () => {
+    const later = Date.now() + 3_600_000;
+    expect(shown({ validFromSlot: slotAt(later) })).toContain(AT(Math.floor(later / 1000) * 1000));
+    expect(shown({ validFromSlot: BigInt(1) })).not.toContain("Cannot go on chain before");
+  });
+});
+
+describe("TxSummaryView — data attached to the transaction", () => {
+  it("prints each label with its value, and the size", () => {
+    const text = shown({
+      attachedData: { readable: true, bytes: 41, entries: [{ label: "674", value: '{"msg": ["hi"]}' }], scripts: false },
+    });
+    expect(text).toContain(en.cip30_attached_heading.replace("{{n}}", "41"));
+    expect(text).toContain('674: {"msg": ["hi"]}');
+    expect(text).not.toContain(en.cip30_attached_scripts);
+  });
+
+  it("names attached scripts", () => {
+    expect(shown({ attachedData: { readable: true, bytes: 9, entries: [], scripts: true } })).toContain(
+      en.cip30_attached_scripts,
+    );
+  });
+
+  it("says in red when it cannot be shown, and nothing when there is none", () => {
+    expect(shown2({ attachedData: { readable: false } }).map((p) => p.textContent)).toContain(
+      en.cip30_attached_unreadable,
+    );
+    cleanup();
+    expect(shown()).not.toContain("ttached data");
   });
 });

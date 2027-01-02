@@ -1061,6 +1061,7 @@ export function Approve() {
         {summary && (
           <TxSummaryView
             summary={summary}
+            network={account.network}
             confirmed={confirmed}
             onConfirm={req.method === "signTx" ? setConfirmed : undefined}
             locks={req.method === "signTx"}

@@ -1,15 +1,33 @@
 import { useTranslation } from "react-i18next";
 import { mintConfirmKey, unconfirmedForeignActions, type TxSummary } from "../../src/lib/cardano/txSummary";
 import { swapPriceFromSummary } from "../../src/lib/cardano/swapPrice";
-import { assetLabel, formatAda, policyIdShort } from "../../src/lib/cardano/provider";
+import { assetNameOnly, formatAda, slotTime } from "../../src/lib/cardano/provider";
+import type { PhoenixNetwork } from "../../src/lib/cardano/address";
 
 /**
- * `assetLabel` for a list that names tokens one by one. An empty asset name is
- * a valid Cardano name, and `assetNameOnly` returns it as "" — which would print
- * as a bare amount beside a policy id. Here it is labelled as having no name.
+ * One token: amount, name, and the policy id in full. The website chose the
+ * name, and a short form of the policy id can be matched by trying scripts: its
+ * 12 characters are 48 bits. An empty asset name is a valid Cardano name, and
+ * `assetNameOnly` returns it as "", so it is labelled as having no name.
  */
-const listedAssetLabel = (asset: { policyId: string; assetNameHex: string }, noName: string): string =>
-  asset.assetNameHex === "" ? `${noName} · ${policyIdShort(asset.policyId)}` : assetLabel(asset);
+function AssetAmount({
+  asset,
+  amount,
+  plus = false,
+}: {
+  asset: { policyId: string; assetNameHex: string };
+  amount: bigint;
+  plus?: boolean;
+}) {
+  const { t } = useTranslation("wallet");
+  const name = asset.assetNameHex === "" ? t("cip30_asset_no_name") : assetNameOnly(asset.assetNameHex);
+  return (
+    <>
+      {`${plus ? " + " : ""}${amount.toString()} ${name} · `}
+      <span className="mono approve-addr">{asset.policyId}</span>
+    </>
+  );
+}
 
 /**
  * What a website's transaction does to this wallet, as the approval window
@@ -27,11 +45,14 @@ const listedAssetLabel = (asset: { policyId: string; assetNameHex: string }, noN
  */
 export function TxSummaryView({
   summary,
+  network,
   confirmed = new Set<string>(),
   onConfirm,
   locks = true,
 }: {
   summary: TxSummary;
+  /** The account's network: a slot is a different moment on each. */
+  network: PhoenixNetwork;
   /**
    * Whether this screen is about to put a signature on the transaction. False
    * for `submitTx`: nothing is signed there, so the per-withdrawal boxes and
@@ -51,7 +72,10 @@ export function TxSummaryView({
    */
   onConfirm?: (key: string, checked: boolean) => void;
 }) {
-  const { t } = useTranslation("wallet");
+  const { t, i18n } = useTranslation("wallet");
+  const expires = summary.expiresAtSlot === null ? null : slotTime(network, summary.expiresAtSlot);
+  const starts = summary.validFromSlot === null ? null : slotTime(network, summary.validFromSlot);
+  const when = (d: Date) => d.toLocaleString(i18n.language, { dateStyle: "medium", timeStyle: "short" });
   const awaiting = unconfirmedForeignActions(summary, confirmed);
   const swapPrice = swapPriceFromSummary(summary);
   return (
@@ -61,9 +85,11 @@ export function TxSummaryView({
         {summary.net.length === 0 && <li>{t("cip30_nothing_leaves")}</li>}
         {summary.net.map((n) => (
           <li key={n.unit || "ada"}>
-            {n.unit === ""
-              ? `${formatAda(n.amount < BigInt(0) ? -n.amount : n.amount)} ADA`
-              : `${(n.amount < BigInt(0) ? -n.amount : n.amount).toString()} ${listedAssetLabel(n, t("cip30_asset_no_name"))}`}
+            {n.unit === "" ? (
+              `${formatAda(n.amount < BigInt(0) ? -n.amount : n.amount)} ADA`
+            ) : (
+              <AssetAmount asset={n} amount={n.amount < BigInt(0) ? -n.amount : n.amount} />
+            )}
             {n.amount < BigInt(0) && ` ${t("cip30_incoming")}`}
           </li>
         ))}
@@ -71,6 +97,24 @@ export function TxSummaryView({
       <p className="approve-note">
         {t("cip30_fee")}: {formatAda(summary.fee)} ADA
       </p>
+      {/* How long the signed bytes stay usable. Without an expiry the site can
+          keep them and send them much later, so that is said too — on a screen
+          that signs; one that only sends has nothing left to hold back. */}
+      {expires && (
+        <p className="approve-note" data-testid="tx-expiry">
+          {t("cip30_expires", { time: when(expires) })}
+        </p>
+      )}
+      {!expires && locks && (
+        <p className="approve-note" data-testid="tx-no-expiry">
+          {t("cip30_no_expiry")}
+        </p>
+      )}
+      {starts && starts.getTime() > Date.now() && (
+        <p className="approve-note" data-testid="tx-starts">
+          {t("cip30_starts", { time: when(starts) })}
+        </p>
+      )}
       {/* A trade with a contract: the wallet cannot vouch for the price, and
           silence would read as a pass. */}
       {swapPrice === "unchecked" && (
@@ -136,7 +180,9 @@ export function TxSummaryView({
                     line people skim past, and the number is the decision. */}
                 <b>{formatAda(r.lovelace)} ADA</b>
                 {r.assets.map((a) => (
-                  <b key={a.unit}>{` + ${a.amount.toString()} ${listedAssetLabel(a, t("cip30_asset_no_name"))}`}</b>
+                  <b key={a.unit}>
+                    <AssetAmount asset={a} amount={a.amount} plus />
+                  </b>
                 ))}
                 <span className="mono approve-addr">{r.address}</span>
                 {r.datum && <span className="approve-note">{t("cip30_output_datum")}</span>}
@@ -156,7 +202,9 @@ export function TxSummaryView({
               <li key={i} className="approve-payout">
                 <b>{formatAda(r.lovelace)} ADA</b>
                 {r.assets.map((a) => (
-                  <b key={a.unit}>{` + ${a.amount.toString()} ${listedAssetLabel(a, t("cip30_asset_no_name"))}`}</b>
+                  <b key={a.unit}>
+                    <AssetAmount asset={a} amount={a.amount} plus />
+                  </b>
                 ))}
                 <span className="mono approve-addr">{r.address}</span>
                 <span className="approve-note">{t("cip30_output_datum")}</span>
@@ -170,7 +218,9 @@ export function TxSummaryView({
           <p className="approve-heading">{t("cip30_burns")}</p>
           <ul>
             {summary.burns.map((b) => (
-              <li key={b.unit}>{`${b.amount.toString()} ${listedAssetLabel(b, t("cip30_asset_no_name"))}`}</li>
+              <li key={b.unit}>
+                <AssetAmount asset={b} amount={b.amount} />
+              </li>
             ))}
           </ul>
         </>
@@ -236,7 +286,9 @@ export function TxSummaryView({
           <ul data-testid="foreign-mint-list">
             {summary.foreignMintList.map((m) => (
               <li key={m.unit} className="approve-payout">
-                <b title={m.policyId}>{`${m.quantity.toString()} ${listedAssetLabel(m, t("cip30_asset_no_name"))}`}</b>
+                <b>
+                  <AssetAmount asset={m} amount={m.quantity} />
+                </b>
                 {m.script && <span className="approve-error">{t("cip30_mint_script")}</span>}
                 {/* No mint redeemer in this request, but the body commits to
                     script data: the page can attach one after signing, as for
@@ -259,6 +311,24 @@ export function TxSummaryView({
               </li>
             ))}
           </ul>
+        </>
+      )}
+      {/* What goes on chain beside the payment, in a box of its own: it can be
+          16 KB of the site's words and must not push the rest off the screen. */}
+      {summary.attachedData && !summary.attachedData.readable && (
+        <p className="approve-error" data-testid="attached-unreadable">
+          {t("cip30_attached_unreadable")}
+        </p>
+      )}
+      {summary.attachedData?.readable && (
+        <>
+          <p className="approve-heading">{t("cip30_attached_heading", { n: summary.attachedData.bytes })}</p>
+          {summary.attachedData.entries.length > 0 && (
+            <pre className="mono approve-sign-data approve-sign-data-scroll" data-testid="attached-data">
+              {summary.attachedData.entries.map((e) => `${e.label}: ${e.value}`).join("\n")}
+            </pre>
+          )}
+          {summary.attachedData.scripts && <p className="approve-note">{t("cip30_attached_scripts")}</p>}
         </>
       )}
       {locks && awaiting.length > 0 && (

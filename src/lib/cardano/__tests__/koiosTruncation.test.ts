@@ -70,6 +70,23 @@ describe("koios — a partial answer is not an answer", () => {
     await expect(koios(0, "/tip")).resolves.toHaveLength(10);
   });
 
+  // A proxy that drops the `prefer` header gets this from the live service: a
+  // full page, no total. As likely cut as complete, so not an answer.
+  it("refuses a full page with no total when everything was asked for", async () => {
+    const full = Array.from({ length: 1000 }, (_, i) => i);
+    reply(200, "0-999/*", full);
+    await expect(koios(0, "/address_utxos", { _addresses: [] })).rejects.toBeInstanceOf(KoiosTruncatedError);
+    reply(200, "0-998/*", full.slice(1));
+    await expect(koios(0, "/address_utxos", { _addresses: [] })).resolves.toHaveLength(999);
+    reply(200, "*/*", []);
+    await expect(koios(0, "/address_utxos", { _addresses: [] })).resolves.toEqual([]);
+  });
+
+  it("names the missing total when a partial answer does not give one", async () => {
+    reply(206, "0-99/*", []);
+    await expect(koios(0, "/address_utxos", { _addresses: [] })).rejects.toThrow(/gives no total.*count=exact/);
+  });
+
   it("still refuses a genuine HTTP failure", async () => {
     reply(503, null, {});
     await expect(koios(0, "/tip")).rejects.toThrow(/HTTP 503/);

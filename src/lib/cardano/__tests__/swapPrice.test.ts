@@ -42,6 +42,9 @@ function summary(over: Partial<TxSummary> = {}): TxSummary {
     foreignMintList: [],
     collateral: null,
     withdrawalLovelace: BigInt(0),
+    expiresAtSlot: null,
+    validFromSlot: null,
+    attachedData: null,
     ...over,
   };
 }

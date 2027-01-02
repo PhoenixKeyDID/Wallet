@@ -220,6 +220,10 @@ and `Access-Control-Expose-Headers: content-range`. With no value, a web page se
 nothing to Koios and those tabs say the read failed; the extension reads Koios
 directly.
 
+The network pickers offer Preview on a web page only when
+`NEXT_PUBLIC_KOIOS_BASE_PREVIEW` (or the `VITE_` form) is set, or when the open
+wallet is already on Preview.
+
 **A key always needs a base.** Setting `…_BLOCKFROST_PROJECT_ID_<NETWORK>`
 without `…_CHAIN_BASE_<NETWORK>` is refused, not resolved to a vendor host:
 `bun run build:extension` stops and names the base variable to set, and a web
@@ -301,7 +305,7 @@ cannot check the guarantees listed there. Leave it out and neither is drawn.
 
 ```bash
 bun install
-bun run test          # 2420 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
+bun run test          # 2451 tests — golden vectors vs the Rust reference derivation, tx builders, safety guards
 bun run typecheck
 bun run check:locales # 4 languages × 2 namespaces must stay in step
 bun run check:i18n-keys # every key the code asks for has a string — locale parity cannot see a key missing from all four

@@ -22,6 +22,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { chainReadError } from "./chainReadError";
+import { offersPreview } from "./networkOptions";
 import { toastApiError, toastInfo } from "@/lib/toast";
 import { CopyBtn } from "@/components/CopyBtn";
 import { PHRASE_RESTORE_OPEN } from "./phraseRestore";
@@ -1693,7 +1694,7 @@ export function LocalWalletPanel({
             onChange={(e) => setNetwork(Number(e.target.value) as PhoenixNetwork)}
           >
             <option value={0}>{t("popup_net_preprod")}</option>
-            <option value={2}>{t("popup_net_preview")}</option>
+            {offersPreview(network) && <option value={2}>{t("popup_net_preview")}</option>}
             <option value={1}>{t("network_mainnet")}</option>
           </select>
         </label>
@@ -1959,7 +1960,7 @@ export function LocalWalletPanel({
                       }}
                     >
                       <option value={0}>{t("network_preprod")}</option>
-                      <option value={2}>{t("network_preview")}</option>
+                      {offersPreview(account.network) && <option value={2}>{t("network_preview")}</option>}
                       <option value={1}>{t("network_mainnet")}</option>
                     </select>
                   </label>
@@ -2206,7 +2207,7 @@ export function LocalWalletPanel({
               onChange={(e) => setNetwork(Number(e.target.value) as PhoenixNetwork)}
             >
               <option value={0}>{t("network_preprod")}</option>
-              <option value={2}>{t("network_preview")}</option>
+              {offersPreview(network) && <option value={2}>{t("network_preview")}</option>}
               <option value={1}>{t("network_mainnet")}</option>
             </select>
             {network === 1 && <span className="text-amber-brand">{t("local_mainnet_warning")}</span>}
