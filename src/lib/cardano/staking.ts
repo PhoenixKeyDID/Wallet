@@ -15,6 +15,7 @@ import "../node-globals";
 import { Buffer } from "buffer";
 import BigNumber from "bignumber.js";
 import { Transaction, address as tyAddress, types as tyTypes, utils as tyUtils } from "@stricahq/typhonjs";
+import { TX_TTL_SLOTS } from "./expiry";
 import { koios, koiosContains, type PhoenixNetwork, type BuiltTx } from "@/lib/cardano";
 
 type RewardAddress = InstanceType<typeof tyAddress.RewardAddress>;
@@ -221,7 +222,7 @@ export function buildDelegation(params: BuildDelegationParams): BuiltTx {
   const poolHash = poolHashFromBech32(poolId);
 
   const tx = new Transaction({ protocolParams });
-  tx.setTTL(tip + 7200);
+  tx.setTTL(tip + TX_TTL_SLOTS);
 
   if (needsRegistration) {
     const regCert: tyTypes.StakeKeyRegistrationCertificate = {
@@ -256,10 +257,9 @@ export type BuildWithdrawalParams = {
 /**
  * Validity window, in slots, of a reward withdrawal: `ttl = tip +` this. One
  * slot is one second on mainnet, preprod and preview, so the Staking tab's
- * "just withdrew" hold is derived from it — change the TTL here and the hold
- * follows.
+ * "just withdrew" hold is derived from it.
  */
-export const WITHDRAWAL_TTL_SLOTS = 7200;
+export const WITHDRAWAL_TTL_SLOTS = TX_TTL_SLOTS;
 
 /** Build a reward-withdrawal tx. */
 export function buildWithdrawal(params: BuildWithdrawalParams): BuiltTx {

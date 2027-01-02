@@ -15,6 +15,7 @@ import type { WalletPort } from "@/lib/cardano";
 
 configure({ asyncUtilTimeout: 5000 });
 
+const tip = vi.hoisted(() => ({ read: async () => 1000 }));
 vi.mock("@/lib/cardano/send", async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   buildMultiSend: () => ({ transaction: {}, unsignedCbor: "", hash: "ab".repeat(32), fee: "170000" }),
@@ -22,7 +23,7 @@ vi.mock("@/lib/cardano/send", async (orig) => ({
 vi.mock("@/lib/cardano", async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   fetchProtocolParams: async () => ({}),
-  fetchTipSlot: async () => 1000,
+  fetchTipSlot: () => tip.read(),
   fetchTxSeen: async () => false,
 }));
 
@@ -32,9 +33,12 @@ const bech32 = (hex: string) => (tyUtils.getAddressFromHex(Buffer.from(hex, "hex
 const PERSON = bech32("60" + "ab".repeat(28));
 const CONTRACT = bech32("70" + "cd".repeat(28));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  tip.read = async () => 1000;
+});
 
-async function review(address: string) {
+async function fill(address: string) {
   const signAndSubmit = vi.fn(async () => "ab".repeat(32));
   const port = { kind: "local", getInputs: async () => [{ tokens: [] }], signAndSubmit } as unknown as WalletPort;
   const i = i18next.createInstance();
@@ -53,6 +57,11 @@ async function review(address: string) {
   fireEvent.change(screen.getByPlaceholderText("addr..."), { target: { value: address } });
   fireEvent.change(screen.getByPlaceholderText("1.5"), { target: { value: "2" } });
   fireEvent.click(screen.getByRole("button", { name: en.review }));
+  return signAndSubmit;
+}
+
+async function review(address: string) {
+  const signAndSubmit = await fill(address);
   fireEvent.change(await screen.findByPlaceholderText(en.confirm_gate_placeholder), {
     target: { value: address.slice(-4) },
   });
@@ -76,5 +85,17 @@ describe("Send to an address locked by a contract", () => {
     expect(screen.queryByTestId("send-script-warning")).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(send.disabled).toBe(false);
+  });
+});
+
+describe("Send on a device whose clock is far behind the network", () => {
+  it("says so in the person's language and builds nothing", async () => {
+    tip.read = async () => {
+      throw new Error("device_clock_behind");
+    };
+    const signAndSubmit = await fill(PERSON);
+    expect((await screen.findByRole("alert")).textContent).toContain(en.device_clock_behind);
+    expect(screen.queryByPlaceholderText(en.confirm_gate_placeholder)).toBeNull();
+    expect(signAndSubmit).not.toHaveBeenCalled();
   });
 });

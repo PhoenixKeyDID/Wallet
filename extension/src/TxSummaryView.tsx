@@ -186,6 +186,7 @@ export function TxSummaryView({
                 ))}
                 <span className="mono approve-addr">{r.address}</span>
                 {r.datum && <span className="approve-note">{t("cip30_output_datum")}</span>}
+                {r.ownKeyNoStake && <span className="approve-error">{t("cip30_output_own_key_no_stake")}</span>}
               </li>
             ))}
           </ul>

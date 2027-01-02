@@ -188,6 +188,13 @@ describe("TxSummaryView — what the approval window shows", () => {
     expect(text).toContain(PAYEE);
   });
 
+  it("warns on a payment to this wallet's key with no staking part, and only there", () => {
+    const pay = { address: PAYEE, lovelace: BigInt(2_000_000), assets: [], mine: false, datum: false };
+    expect(shown({ toOthers: [{ ...pay, ownKeyNoStake: true }] })).toContain(en.cip30_output_own_key_no_stake);
+    cleanup();
+    expect(shown({ toOthers: [pay] })).not.toContain(en.cip30_output_own_key_no_stake);
+  });
+
   // The tokens each recipient gets, and whether a datum rides on that output,
   // are printed on that recipient's line: a script address receiving LAMP
   // under a datum is where a contract keeps someone's money.

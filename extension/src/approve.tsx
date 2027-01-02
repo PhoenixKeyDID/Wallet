@@ -357,9 +357,15 @@ export function Approve() {
         ? (phase.summary ?? phase.dataSign)
         : null;
   const offeredAtRef = useRef(0);
+  const [settledFor, setSettledFor] = useState<unknown>(null);
   useLayoutEffect(() => {
     offeredAtRef.current = performance.now();
+    const timer = setTimeout(() => setSettledFor(offered), DECISION_SETTLE_MS);
+    return () => clearTimeout(timer);
   }, [offered]);
+  /** Drawn as held back while it is, so a click that does nothing has a reason.
+   *  Not `disabled`: that would take the keyboard focus off the button. */
+  const holding = settledFor !== offered;
   const settled = () => performance.now() - offeredAtRef.current >= DECISION_SETTLE_MS;
   /**
    * The account the port listener answers with, read at the moment a request
@@ -990,6 +996,7 @@ export function Approve() {
           </button>
           <button
             disabled={busy}
+            aria-disabled={holding}
             onClick={() => {
               if (settled()) answer({ ok: true, value: true });
             }}
@@ -1092,6 +1099,7 @@ export function Approve() {
           </button>
           <button
             disabled={busy || signLocked || (req.method === "signData" ? !dataSign : !summary || !!undescribable)}
+            aria-disabled={holding}
             onClick={() => {
               if (!settled()) return;
               if (req.method === "signData") signMessage();

@@ -35,6 +35,7 @@ import {
   type RecipientRow,
   type SendOutput,
 } from "@/lib/cardano/send";
+import { TX_TTL_SLOTS } from "@/lib/cardano/expiry";
 import { mainnetSpendingBlocked } from "@/lib/cardano/mainnetGate";
 import { fetchExpiryTip } from "./expiryTip";
 import { MainnetBlocked } from "./MainnetBlocked";
@@ -181,7 +182,7 @@ function SendPanelInner({ port, network, changeAddress, uncertainHash, onUncerta
         inputs,
         changeAddress: changeAddr,
         protocolParams: params,
-        ttl: tip + 7200,
+        ttl: tip + TX_TTL_SLOTS,
       });
       setBuilt(b);
       // Show the EFFECTIVE outputs (min-UTxO applied) so the review's per-row

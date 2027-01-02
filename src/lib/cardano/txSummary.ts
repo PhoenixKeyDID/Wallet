@@ -67,6 +67,12 @@ export type Recipient = {
    */
   mine: boolean;
   /**
+   * The address is one of this wallet's payment keys with no staking part. It
+   * starts like the person's own and no one else can spend from it, but this
+   * wallet reads only its own full addresses, so the money would not show.
+   */
+  ownKeyNoStake?: true;
+  /**
    * The output carries a datum (inline, or by hash). Sending to a script with
    * a datum is how a contract keeps its state, so it is shown rather than
    * refused — the address and the amount are still what the person decides on.
@@ -969,6 +975,9 @@ export function summariseTx(
         assets: [...assets].map(([unit, qty]) => toNetChange(unit, qty)),
         mine: false,
         datum,
+        ...(!ownAddress && headerType === 6 && ownPaymentHashes.has(addressHex.slice(2, 58).toLowerCase())
+          ? { ownKeyNoStake: true as const }
+          : {}),
       });
     }
   }
