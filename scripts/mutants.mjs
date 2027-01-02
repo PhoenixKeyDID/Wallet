@@ -5170,6 +5170,13 @@ const MUTANTS = [
     marker: "MUT_EXPORT_AFTER_LOCK",
   },
   {
+    name: "batch-0102b: the export button does not say it is working",
+    file: PANEL,
+    from: 't(exporting ? "local_exporting" : "local_export_vault")',
+    to: 't("local_export_vault") /* MUT_EXPORT_SILENT */',
+    marker: "MUT_EXPORT_SILENT",
+  },
+  {
     name: "batch-0102b: the password waits for the phone",
     file: PANEL,
     from: "if (!id || (busy && !asking) || !pw) return;",

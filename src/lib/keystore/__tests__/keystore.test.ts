@@ -655,5 +655,7 @@ describe("independent recovery", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+    // Three derivations at the export cost: 6 s on an idle laptop, over 30 s on
+    // a busy build machine.
+  }, 180_000);
 });

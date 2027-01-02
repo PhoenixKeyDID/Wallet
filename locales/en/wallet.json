@@ -358,6 +358,7 @@
   "local_autolock_minutes": "{{n}} min",
   "local_autolock_never": "Never (not recommended)",
   "local_export_vault": "Export encrypted backup",
+  "local_exporting": "Locking the file… The screen may freeze for a while.",
   "local_export_note": "The file is locked with this wallet's password, and takes longer to guess at than the wallet on this device. Whoever gets the file can still try passwords for as long as they like, so a password that is easy to guess does not protect it. It does not replace the written phrase: lose the password and the file cannot be opened.",
   "local_export_password": "Password, to export",
   "local_reveal_warning": "Only reveal your phrase somewhere nobody can see your screen, and never because a message, a support agent or a website asked you to.",

@@ -358,6 +358,7 @@
   "local_autolock_minutes": "{{n}} 分钟",
   "local_autolock_never": "从不（不推荐）",
   "local_export_vault": "导出加密备份",
+  "local_exporting": "正在加密文件… 屏幕可能会暂时停住。",
   "local_export_note": "该文件用本钱包的密码加密，比存放在本设备上的钱包更难猜解。但拿到文件的人可以无限期地尝试密码，因此容易猜到的密码保护不了它。它不能替代手抄的助记词：密码一旦丢失，该文件就打不开了。",
   "local_export_password": "导出所需的密码",
   "local_reveal_warning": "只在无人能看到你屏幕的地方显示助记词，且绝不要因为某条消息、某个客服或某个网站要求你这么做而显示。",

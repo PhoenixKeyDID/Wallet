@@ -495,11 +495,13 @@ describe("popup: exporting the vault file", () => {
     await openSettings();
     type(DAILY_PW);
     fireEvent.click(exportButton());
+    expect(screen.getByRole("button", { name: en.local_exporting })).toBeTruthy();
     await waitFor(() => expect(out).toHaveLength(1));
     expect(JSON.parse(await out[0]!.text())).toMatchObject({ pw: DAILY_PW, entropyHex: DAILY_SEED, kdf: EXPORT_COST });
     expect(ctx.puts).toEqual([]);
     expect(allWiped()).toBe(true);
     await waitFor(() => expect(field().value).toBe(""));
+    await waitFor(() => expect(exportButton()).toBeTruthy());
   });
 
   it("hands out nothing once the wallet was locked, and forgets what was typed", async () => {

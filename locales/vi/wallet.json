@@ -358,6 +358,7 @@
   "local_autolock_minutes": "{{n}} phút",
   "local_autolock_never": "Không bao giờ (không khuyến nghị)",
   "local_export_vault": "Xuất bản sao lưu đã mã hoá",
+  "local_exporting": "Đang khoá tệp… Màn hình có thể đứng yên một lúc.",
   "local_export_note": "Tệp được khoá bằng mật khẩu của ví này, và khó dò hơn ví đang nằm trên máy. Nhưng ai có tệp vẫn thử được mật khẩu bao lâu tuỳ ý, nên mật khẩu dễ đoán thì không bảo vệ được tệp. Tệp KHÔNG thay được cụm từ chép tay: mất mật khẩu là tệp không mở được nữa.",
   "local_export_password": "Mật khẩu để xuất tệp",
   "local_reveal_warning": "Chỉ hiện cụm từ ở nơi không ai nhìn được màn hình, và tuyệt đối không vì một tin nhắn, một nhân viên hỗ trợ hay một trang web nào bảo bạn làm vậy.",

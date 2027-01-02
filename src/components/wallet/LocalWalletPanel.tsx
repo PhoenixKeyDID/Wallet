@@ -251,6 +251,7 @@ export function LocalWalletPanel({
   const [pwOthers, setPwOthers] = useState({ moved: 0, left: 0 });
   const [exportPw, setExportPw] = useState("");
   const [exportError, setExportError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   /** The restore was entered from "Forgot password?" on the unlock screen. */
   const [forgot, setForgot] = useState(false);
   const [revealed, setRevealed] = useState<string | null>(null);
@@ -1368,11 +1369,14 @@ export function LocalWalletPanel({
   const exportVault = async () => {
     if (!activeId || busy || !exportPw) return;
     setBusy(true);
+    setExporting(true);
     setExportError(null);
     const epoch = session.epoch();
     try {
       const w = await store.get(activeId);
       if (!w) throw { key: "local_wallet_missing" };
+      // Sealing holds the page still for seconds; let the button say so first.
+      await new Promise((r) => setTimeout(r, 50));
       const entropy = await openVault(w.vault, exportPw);
       let vault;
       try {
@@ -1392,6 +1396,7 @@ export function LocalWalletPanel({
       if (session.epoch() !== epoch) return;
       setExportError(refusalKey(e));
     } finally {
+      setExporting(false);
       setBusy(false);
     }
   };
@@ -1673,7 +1678,7 @@ export function LocalWalletPanel({
                 }}
               />
               <button className={btnCls} disabled={busy || !exportPw} onClick={() => void exportVault()}>
-                {t("local_export_vault")}
+                {t(exporting ? "local_exporting" : "local_export_vault")}
               </button>
             </div>
             {exportError && (
