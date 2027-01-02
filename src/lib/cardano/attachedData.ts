@@ -33,7 +33,12 @@ const DRAWN = /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]$/u;
 /** Of those, the ones that draw as nothing: default-ignorable, and the Braille blank. */
 const INVISIBLE = /^[\p{Default_Ignorable_Code_Point}\u2800]$/u;
 /** Marks drawn so like `"` that a text could seem to close its quote with one. */
-const LIKE_A_QUOTE = /^[\u02ba\u02dd\u02ee\u201c-\u201f\u2033\u2036\u275d\u275e\u3003\u301d-\u301f\uff02]$/;
+const LIKE_A_QUOTE =
+  /^[\u00a8\u02ba\u02dd\u02ee\u02f5\u02f6\u201c-\u201f\u2033\u2034\u2036\u2037\u2057\u275d\u275e\u2e42\u3003\u301d-\u301f\uff02\u{1f676}-\u{1f678}]$/u;
+/** Single quotes and their look-alikes: two side by side read as one `"`. */
+const LIKE_AN_APOSTROPHE = /^['`\u00b4\u02b9\u02bb-\u02bd\u02ca\u02cb\u2018-\u201b\u2032\u2035\ua78c\uff07]$/;
+/** What an accent belongs on. Anywhere else it draws alone, and some look like `"`. */
+const CARRIES_MARKS = /^[\p{L}\p{N}]$/u;
 /** More accents than this on one letter spill over the neighbouring lines. */
 const MAX_MARKS = 3;
 /** More spaces than this in a row could push the rest out of the box. */
@@ -41,20 +46,26 @@ const MAX_SPACES = 3;
 
 /**
  * A quoted string in which every character that would not be drawn, or would
- * move its neighbours, or passes for a double quote, is written as its code
- * point. Quotes and backslashes are escaped, so a text cannot close its own
+ * move its neighbours, or passes for a double quote (alone, as a pair, or as
+ * an accent on no letter), is written as its code point. Quotes and backslashes are escaped, so a text cannot close its own
  * quote and pose as the next field.
  */
 function quoted(text: string): string {
   let out = "";
   let marks = 0;
   let spaces = 0;
+  let apostrophes = 0;
+  let onLetter = false;
   for (const c of text) {
-    marks = /^\p{M}$/u.test(c) ? marks + 1 : 0;
+    const mark = /^\p{M}$/u.test(c);
+    marks = mark ? marks + 1 : 0;
     spaces = c === " " ? spaces + 1 : 0;
+    apostrophes = LIKE_AN_APOSTROPHE.test(c) ? apostrophes + 1 : 0;
     const clear = DRAWN.test(c) && !INVISIBLE.test(c) && !RIGHT_TO_LEFT.test(c) && !LIKE_A_QUOTE.test(c);
+    const alone = mark && !onLetter;
+    if (!mark) onLetter = clear && CARRIES_MARKS.test(c);
     if (c === '"' || c === "\\") out += `\\${c}`;
-    else if (clear && marks <= MAX_MARKS && spaces <= MAX_SPACES) out += c;
+    else if (clear && !alone && apostrophes < 2 && marks <= MAX_MARKS && spaces <= MAX_SPACES) out += c;
     else out += `\\u{${c.codePointAt(0)!.toString(16)}}`;
   }
   return `"${out}"`;

@@ -92,6 +92,11 @@ describe("readAttachedData — text cannot pass for something else", () => {
   it("escapes quotes and backslashes, so a value cannot close itself", () => {
     expect(one(textHex('a", "b\\'))).toBe('"a\\", \\"b\\\\"');
     expect(one(textHex("a\uff02, 675: \u201cb"))).toBe('"a\\u{ff02}, 675: \\u{201c}b"');
+    expect(one(textHex("a\u{1f676}b\u02f5c\u00a8"))).toBe('"a\\u{1f676}b\\u{2f5}c\\u{a8}"');
+    // Two single quotes, or an accent with no letter under it, draw as one `"`.
+    expect(one(textHex("a'', 2: \u2019'b"))).toBe('"a\'\\u{27}, 2: \u2019\\u{27}b"');
+    expect(one(textHex("a \u030e, 2: .\u030bb"))).toBe('"a \\u{30e}, 2: .\\u{30b}b"');
+    expect(one(textHex("\u030ea"))).toBe('"\\u{30e}a"');
   });
 
   it("writes out what would not draw, or would reorder its neighbours", () => {
@@ -107,6 +112,7 @@ describe("readAttachedData — text cannot pass for something else", () => {
   it("leaves ordinary text alone in every script read left to right", () => {
     expect(one(textHex("Ký 1 lần, ok?"))).toBe('"Ký 1 lần, ok?"');
     expect(one(textHex("署名 €5"))).toBe('"署名 €5"');
+    expect(one(textHex("it's o\u030b and ไม้"))).toBe('"it\'s o\u030b and ไม้"');
   });
 
   it("writes out stacked accents and long runs of spaces past the limit", () => {
