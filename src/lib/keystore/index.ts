@@ -41,6 +41,7 @@ export {
   sealVault,
   openVault,
   changeVaultPassword,
+  EXPORT_KDF,
   vaultToJson,
   vaultFromJson,
   headerAad,

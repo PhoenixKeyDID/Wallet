@@ -241,6 +241,15 @@ describe("summariseTx — what it refuses", () => {
     expect(summariseTx(payTo(PAYEE), own.addresses, own.inputs, 0).toOthers.map((r) => r.address)).toEqual([PAYEE]);
   });
 
+  it("marks an address made of this wallet's key with no staking part, and only that one", () => {
+    const keyOnly = (hash: string) =>
+      (tyUtils.getAddressFromHex(Buffer.from(`60${hash}`, "hex")) as { getBech32(): string }).getBech32();
+    const read = (address: string) => summariseTx(payTo(address), own.addresses, own.inputs, 0).toOthers[0];
+    expect(read(keyOnly(hexOf(MINE).slice(2, 58)))).toMatchObject({ mine: false, ownKeyNoStake: true });
+    expect(read(keyOnly("ab".repeat(28)))).not.toHaveProperty("ownKeyNoStake");
+    expect(read(PAYEE)).not.toHaveProperty("ownKeyNoStake");
+  });
+
   it("refuses bytes that are not a transaction", () => {
     expect(() => summariseTx("deadbeef", own.addresses, own.inputs, 0)).toThrow(UndescribableTxError);
   });

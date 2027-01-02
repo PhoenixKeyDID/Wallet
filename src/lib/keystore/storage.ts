@@ -83,8 +83,11 @@ export interface VaultStore {
    */
   edit(id: string, change: (now: StoredWallet | undefined) => StoredWallet | undefined): Promise<boolean>;
   remove(id: string): Promise<void>;
-  /** Remove a record if it still passes `test`, with nothing able to write in between. */
-  removeIf(id: string, test: (now: StoredWallet) => boolean): Promise<void>;
+  /**
+   * Remove a record if it still passes `test`, with nothing able to write in
+   * between. Resolves to whether it was removed.
+   */
+  removeIf(id: string, test: (now: StoredWallet) => boolean): Promise<boolean>;
 }
 
 /** What `change` makes of a record, which must still be the same wallet. */
@@ -157,11 +160,11 @@ let lastWrite: Promise<unknown> = Promise.resolve();
  * would be gone. The Web Lock covers every window of this origin; the promise
  * chain covers this one where the API is missing.
  */
-function exclusively(write: () => Promise<void>): Promise<void> {
+function exclusively<T>(write: () => Promise<T>): Promise<T> {
   const locks = globalThis.navigator?.locks;
-  if (locks) return locks.request(CHROME_KEY, write).then(() => {});
+  if (locks) return locks.request(CHROME_KEY, write) as Promise<T>;
   const run = lastWrite.then(write, write);
-  lastWrite = run.catch(() => {});
+  lastWrite = run.then(() => {}, () => {});
   return run;
 }
 
@@ -205,12 +208,13 @@ function chromeStore(): VaultStore {
       });
     },
     async removeIf(id, test) {
-      await exclusively(async () => {
+      return exclusively(async () => {
         const map = await all();
         const now = map[id];
-        if (!now || !test(now)) return;
+        if (!now || !test(now)) return false;
         delete map[id];
         await area.set({ [CHROME_KEY]: map });
+        return true;
       });
     },
   };
@@ -323,10 +327,14 @@ function idbStore(): VaultStore {
       }).then(() => written);
     },
     remove: (id) => tx("readwrite", (s) => s.delete(id)).then(() => undefined),
-    removeIf: (id, test) =>
-      readThen(id, (s, now) => {
-        if (now && test(now)) s.delete(id);
-      }),
+    removeIf: (id, test) => {
+      let removed = false;
+      return readThen(id, (s, now) => {
+        if (!now || !test(now)) return;
+        s.delete(id);
+        removed = true;
+      }).then(() => removed);
+    },
   };
 }
 
@@ -354,7 +362,7 @@ function memoryStore(): VaultStore {
     },
     async removeIf(id, test) {
       const now = map.get(id);
-      if (now && test(now)) map.delete(id);
+      return now !== undefined && test(now) && map.delete(id);
     },
   };
 }

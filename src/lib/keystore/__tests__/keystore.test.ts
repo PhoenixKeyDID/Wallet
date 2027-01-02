@@ -44,6 +44,7 @@ import {
   VaultError,
   MIN_PASSWORD_LENGTH,
   DEFAULT_KDF,
+  EXPORT_KDF,
   type Vault,
 } from "../vault";
 import { bech32 } from "bech32";
@@ -620,7 +621,10 @@ describe("local signing", () => {
 // ─── The escape hatch ─────────────────────────────────────────────────────────
 
 describe("independent recovery", () => {
-  it("scripts/decrypt-vault.mjs opens a vault this wallet wrote", async () => {
+  it.each([
+    ["stores", FAST_KDF],
+    ["exports", EXPORT_KDF],
+  ])("scripts/decrypt-vault.mjs opens a vault this wallet %s", async (_name, kdf) => {
     // The vault docs promise a user can get their key out without this
     // wallet. A promise in a comment rots; this runs the actual script, in a
     // separate process, sharing no code with `vault.ts`, and checks it returns
@@ -631,7 +635,8 @@ describe("independent recovery", () => {
     const { tmpdir } = await import("node:os");
 
     const entropy = Uint8Array.from(Buffer.from(VECTORS[0].entropyHex, "hex"));
-    const vault = await sealVault(entropy, PASSWORD, { kdf: FAST_KDF });
+    const vault = await sealVault(entropy, PASSWORD, { kdf });
+    expect((await openVault(vault, PASSWORD)).length).toBe(entropy.length);
 
     const dir = mkdtempSync(join(tmpdir(), "phoenix-vault-"));
     const file = join(dir, "w.vault.json");
@@ -650,5 +655,7 @@ describe("independent recovery", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+    // Three derivations at the export cost: 6 s on an idle laptop, over 30 s on
+    // a busy build machine.
+  }, 180_000);
 });

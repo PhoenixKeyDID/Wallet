@@ -79,6 +79,8 @@ type Chrome = {
       ): void;
     };
     onConnect: { addListener(cb: (p: Port) => void): void };
+    onStartup?: { addListener(cb: () => void): void };
+    onInstalled?: { addListener(cb: () => void): void };
     getURL(path: string): string;
   };
   storage: {
@@ -108,7 +110,13 @@ const chrome = (globalThis as unknown as { chrome: Chrome }).chrome;
  * reads it; a compromised renderer would, and would take the ciphertext away to
  * guess the password offline. Only this extension's own pages need it.
  * https://developer.chrome.com/docs/extensions/reference/api/storage
+ *
+ * This line runs only when the worker does. Listening for the browser's start and for an install or update
+ * is what makes the browser run it then, before any site is opened; the
+ * listeners themselves have nothing left to do.
  */
+chrome.runtime.onStartup?.addListener(() => {});
+chrome.runtime.onInstalled?.addListener(() => {});
 void chrome.storage.local
   ?.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" })
   .catch((e: unknown) => console.error("[phoenix] vault storage is still readable from content scripts:", e));

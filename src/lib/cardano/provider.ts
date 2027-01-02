@@ -24,6 +24,7 @@ import { types as tyTypes, utils as tyUtils } from "@stricahq/typhonjs";
 
 type ProtocolParams = tyTypes.ProtocolParams;
 import type { PhoenixNetwork } from "./address";
+import { TX_TTL_SLOTS } from "./expiry";
 import { getChainSource, resolveKoiosRoot } from "./chainSource";
 import { koiosRootFromEnv, koiosRootVariables, readBuildEnv } from "./chainEnv";
 import { addressHexOf, readChainDatum, walletOwnsOutput, walletOwnsRefScriptOutput, type WalletInput } from "./ownUtxo";
@@ -534,9 +535,9 @@ export function slotTime(network: PhoenixNetwork, slot: bigint): Date | null {
 }
 
 /** How far the tip may run ahead of this device's clock. A transaction is given
- *  7200 slots counted from the clock, so a lag eats into them one for one: up to
+ *  `TX_TTL_SLOTS` counted from the clock, so a lag eats into them one for one: up to
  *  this much still leaves ten minutes to sign, send and be put in a block. */
-const MAX_CLOCK_LAG_SLOTS = 7200 - 600;
+const MAX_CLOCK_LAG_SLOTS = TX_TTL_SLOTS - 600;
 
 /** The message, and locale key, of the refusal in `clampTipToClock`. */
 export const DEVICE_CLOCK_BEHIND = "device_clock_behind";

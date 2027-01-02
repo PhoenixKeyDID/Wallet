@@ -9,6 +9,7 @@
  */
 
 import type { PhoenixNetwork } from "@/lib/cardano";
+import { TX_TTL_SLOTS } from "@/lib/cardano/expiry";
 import { sameVoteTarget } from "@/lib/cardano/governance";
 import { WITHDRAWAL_TTL_SLOTS } from "@/lib/cardano/staking";
 
@@ -46,9 +47,9 @@ export const DELEGATION_WATCH_LIMIT_MS = 3 * 60 * 60_000;
  * Validity window, in slots, of a vote-delegation transaction: `ttl = tip +`
  * this, on the Staking tab's Abstain and on every Governance-tab build. One
  * slot is one second on mainnet, preprod and preview, so the watch below is
- * derived from it — change the TTL here and the watch follows.
+ * derived from it.
  */
-export const VOTE_DELEGATION_TTL_SLOTS = 7200;
+export const VOTE_DELEGATION_TTL_SLOTS = TX_TTL_SLOTS;
 
 /**
  * How long a sent vote delegation is still worth waiting for. It cannot land

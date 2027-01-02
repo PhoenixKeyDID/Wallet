@@ -265,9 +265,11 @@ describe("a click made before the person could read the screen", () => {
     const { port, view } = await unlocked();
     act(() => port.deliver({ type: "request", id: "fast", origin: ORIGIN, method: "enable", params: [] }));
     const allow = await view.findByText(en.cip30_connect_allow);
+    expect(allow.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(allow);
     expect(port.sent.find((m) => m.id === "fast")).toBeUndefined();
     await new Promise((r) => setTimeout(r, 450));
+    await waitFor(() => expect(view.getByText(en.cip30_connect_allow).getAttribute("aria-disabled")).toBe("false"));
     fireEvent.click(view.getByText(en.cip30_connect_allow));
     await waitFor(() => expect(port.sent.find((m) => m.id === "fast")?.result).toEqual({ ok: true, value: true }));
   });

@@ -133,10 +133,11 @@ describe("two saves at once", () => {
     vi.stubGlobal("navigator", undefined);
     restore = withGlobals("chrome-extension:", { storage: { local: slowArea() } });
     await vaultStore().put(record("a"));
-    await vaultStore().removeIf("a", () => false);
+    expect(await vaultStore().removeIf("a", () => false)).toBe(false);
     expect(await ids()).toEqual(["a"]);
-    await vaultStore().removeIf("a", (now) => now.label === "a");
+    expect(await vaultStore().removeIf("a", (now) => now.label === "a")).toBe(true);
     expect(await ids()).toEqual([]);
+    expect(await vaultStore().removeIf("a", () => true)).toBe(false);
   });
 
   it("refuses an edit that turns one wallet into another", async () => {

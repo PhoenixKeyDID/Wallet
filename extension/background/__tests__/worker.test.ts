@@ -30,6 +30,8 @@ const SITES = {
 let createWindow: () => Promise<{ id?: number } | undefined> = async () => ({ id: 1 });
 
 const setAccessLevel = vi.fn(async () => {});
+const onStartup = vi.fn();
+const onInstalled = vi.fn();
 
 type Listener = (m: unknown) => void;
 let onConnect: (p: unknown) => void;
@@ -41,6 +43,8 @@ beforeAll(async () => {
     runtime: {
       onConnect: { addListener: (cb: typeof onConnect) => void (onConnect = cb) },
       onMessage: { addListener: (cb: typeof onMessage) => void (onMessage = cb) },
+      onStartup: { addListener: onStartup },
+      onInstalled: { addListener: onInstalled },
       getURL: (path: string) => `${EXT}/${path}`,
     },
     storage: {
@@ -88,6 +92,9 @@ function isEnabled(origin: string): Promise<unknown> {
 describe("the stored vaults", () => {
   it("are closed to content scripts as soon as the worker starts", () => {
     expect(setAccessLevel).toHaveBeenCalledWith({ accessLevel: "TRUSTED_CONTEXTS" });
+    // And the browser runs the worker at its start, and after an install or update.
+    expect(onStartup).toHaveBeenCalledTimes(1);
+    expect(onInstalled).toHaveBeenCalledTimes(1);
   });
 });
 

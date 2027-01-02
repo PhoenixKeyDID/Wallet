@@ -26,7 +26,7 @@ const { ADDRESS, MAINNET, BAD, PASSWORD, ID, records, opened, reading, deriving,
   opened: [] as string[],
   reading: { balance: (): unknown => ({ lovelace: BigInt(0), assets: [] }) },
   /** Lets a test hold a write open. */
-  writing: { until: Promise.resolve() as Promise<void> },
+  writing: { until: Promise.resolve() as Promise<void>, fails: false },
   /** Lets a test hold a derivation open. */
   deriving: { until: Promise.resolve() as Promise<void>, proofFails: false, wiped: 0 },
 }));
@@ -42,6 +42,7 @@ vi.mock("@/lib/keystore/storage", async (orig) => {
       put: async (w: Record<string, unknown>) => void records.set(w.id as string, w),
       edit: async (id: string, change: (now?: Record<string, unknown>) => Record<string, unknown> | undefined) => {
         await writing.until;
+        if (writing.fails) throw new Error("disk full");
         const next = change(records.get(id));
         if (next) records.set(id, next);
         return next !== undefined;
@@ -49,7 +50,7 @@ vi.mock("@/lib/keystore/storage", async (orig) => {
       remove: async (id: string) => void records.delete(id),
       removeIf: async (id: string, test: (now: Record<string, unknown>) => boolean) => {
         const now = records.get(id);
-        if (now && test(now)) records.delete(id);
+        return now !== undefined && test(now) && records.delete(id);
       },
     }),
   };
@@ -58,7 +59,11 @@ vi.mock("@/lib/keystore", async (orig) => {
   const real = (await orig()) as Record<string, unknown>;
   return {
     ...real,
-    changeVaultPassword: async (v: Record<string, unknown>) => ({ ...v, ct: btoa("y".repeat(32)) }),
+    sealVault: async (_e: Uint8Array, _pw: string, opts: object) => ({
+      ...(wallet().vault as object),
+      ...opts,
+      ct: btoa("y".repeat(32)),
+    }),
     openVault: async (_v: unknown, password: string) => {
       if (password !== PASSWORD) throw Object.assign(new Error(BAD), { key: BAD });
       return new Uint8Array(16).fill(7);
@@ -174,6 +179,7 @@ beforeEach(() => {
   records.set(ID, wallet());
   opened.length = 0;
   reading.balance = () => ({ lovelace: BigInt(0), assets: [] });
+  Object.assign(writing, { until: Promise.resolve(), fails: false });
   Object.assign(deriving, { until: Promise.resolve(), proofFails: false, wiped: 0 });
 });
 afterEach(() => {
@@ -513,12 +519,92 @@ describe("the copy, when the account misbehaves", () => {
     fireEvent.click(await button(en.account_copy_remove_confirm));
     await waitFor(() => expect([...records.keys()]).toEqual([ID, B]));
 
-    // Opened in another window after the list was drawn: it stays.
+    // Opened in another window after the list was drawn: it stays, and the
+    // screen says that nothing went.
+    const said = vi.spyOn(toast, "toastInfo").mockImplementation(() => {});
     fireEvent.click(await button(en.account_copy_remove));
     records.set(B, { ...records.get(B), addressUnproven: undefined });
     fireEvent.click(await button(en.account_copy_remove_confirm));
     await waitFor(() => expect(screen.queryByRole("button", { name: en.account_copy_remove_confirm })).toBeNull());
     expect([...records.keys()]).toEqual([ID, B]);
+    await waitFor(() => expect(said).toHaveBeenCalledWith("account_copy_not_removed"));
+    expect(said).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens a copy whose record cannot be written, says so, and does not offer to remove it", async () => {
+    records.clear();
+    await show(copies({ [A]: copyOf(A) }));
+    fireEvent.click(await button(en.account_restore_cta));
+    await button(en.account_copy_remove);
+    const said = vi.spyOn(toast, "toastApiError").mockImplementation(() => {});
+    writing.fails = true;
+    await openWithPassword();
+    expect(said).toHaveBeenCalledTimes(1);
+    expect(records.get(A)?.addressUnproven).toBe(true);
+    fireEvent.click(await button(en.local_lock_cta));
+    await button(en.local_unlock_cta);
+    expect(screen.queryByRole("button", { name: en.account_copy_remove })).toBeNull();
+  });
+
+  it("says a wallet that just opened is no longer stored here", async () => {
+    records.clear();
+    await show(copies({ [A]: copyOf(A) }));
+    fireEvent.click(await button(en.account_restore_cta));
+    await button(en.account_copy_remove);
+    const said = vi.spyOn(toast, "toastApiError").mockImplementation(() => {});
+    let write = () => {};
+    writing.until = new Promise((resolve) => (write = resolve));
+    const open = openWithPassword();
+    await waitFor(() => expect(opened).toHaveLength(1));
+    await settled();
+    records.delete(A);
+    write();
+    await open;
+    expect((said.mock.calls[0]![0] as Error).message).toBe(en.local_wallet_open_unsaved);
+  });
+
+  /** An account whose copy of A is replaced `times` times while it is fetched. */
+  function moving(times: number) {
+    let rev = 0;
+    const load = vi.fn(async () => {
+      const text = copyOf(A, { label: `rev ${rev}` });
+      if (rev < times) rev += 1;
+      return text;
+    });
+    return { load, account: host({ backup: { save: async () => {}, list: async () => [{ id: A, rev: String(rev) }], load } }).account };
+  }
+
+  it("fetches a copy again when it was replaced while it was read, and marks the one it kept", async () => {
+    records.clear();
+    const { account, load } = moving(1);
+    await show(account);
+    fireEvent.click(await button(en.account_restore_cta));
+    await waitFor(() => expect(records.get(A)).toMatchObject({ label: "rev 1", backup: { rev: "1" } }));
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("counts a copy that never holds still as unread", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    records.clear();
+    const { account, load } = moving(Infinity);
+    await show(account);
+    fireEvent.click(await button(en.account_restore_cta));
+    await screen.findByText(new RegExp(en.account_restore_unread.replace("{{n}}", "1").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(records.size).toBe(0);
+  });
+
+  it("does not mark a copy for a DID that signed out while the mark was written", async () => {
+    const { signInAs } = await show(host().account);
+    await openWithPassword();
+    let write = () => {};
+    writing.until = new Promise((resolve) => (write = resolve));
+    fireEvent.click(await button(en.account_backup_cta));
+    await settled();
+    signInAs("did:prism:somebody-else");
+    write();
+    await settled();
+    expect(records.get(ID)?.backup).toBeUndefined();
   });
 });
 
@@ -631,6 +717,32 @@ describe("opening with the DID", () => {
     typePassword(PASSWORD);
     fireEvent.click(await button(en.local_unlock_cta));
     await button(en.local_account_switch);
+  });
+
+  it("takes the password while the phone is asked, and ends the request", async () => {
+    const first = await show(host().account);
+    await openWithPassword();
+    await turnOn();
+    first.unmount();
+
+    let asked: AbortSignal | undefined;
+    await show(host({ requestUnlockKey: ({ signal }) => ((asked = signal), new Promise(() => {})) }).account);
+    fireEvent.click(await button(en.local_unlock_cta));
+    fireEvent.click(await button(en.did_unlock_cta));
+    await screen.findByTestId("phone-approval");
+    // Held open, so the end of the phone's request lands while the password's
+    // own work is running: it must not hand the form back.
+    let derive = () => {};
+    deriving.until = new Promise((resolve) => (derive = resolve));
+    typePassword(PASSWORD);
+    fireEvent.click(await button(en.local_unlock_cta));
+    await waitFor(() => expect(asked?.aborted).toBe(true));
+    await settled();
+    expect(screen.queryByTestId("phone-approval")).toBeNull();
+    expect(((await button(en.local_unlocking)) as HTMLButtonElement).disabled).toBe(true);
+    derive();
+    await button(en.local_account_switch);
+    expect(opened).toHaveLength(2);
   });
 
   it("drops the request when another DID signs in", async () => {
@@ -882,6 +994,30 @@ describe("opening with the DID", () => {
     const lateShow = () => late({ qr: "x" });
     await asked.then(lateShow, lateShow);
     expect(onRequest).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an ArrayBuffer", (b: Uint8Array) => b.buffer],
+    ["another view", (b: Uint8Array) => new DataView(b.buffer)],
+  ])("wipes a key handed over as %s", async (_name, wrap) => {
+    const bytes = new Uint8Array(32).fill(9);
+    const asked = askPhone(host({ requestUnlockKey: async () => wrap(bytes) as never }).account, {
+      keyRef: "k",
+      signal: new AbortController().signal,
+      onRequest: () => {},
+    });
+    await expect(asked).rejects.toMatchObject({ key: "did_key_invalid" });
+    expect(bytes.every((b) => b === 0)).toBe(true);
+  });
+
+  it("leaves nothing listening on the caller's signal once a code was refused", async () => {
+    const { signal } = new AbortController();
+    const on = vi.spyOn(signal, "addEventListener");
+    const off = vi.spyOn(signal, "removeEventListener");
+    const requestUnlockKey: PhoenixAccount["requestUnlockKey"] = ({ onRequest }) => (onRequest({ qr: "" }), new Promise(() => {}));
+    await expect(askPhone(host({ requestUnlockKey }).account, { keyRef: "k", signal, onRequest: () => {} })).rejects.toBeDefined();
+    expect(on).toHaveBeenCalled();
+    for (const [type, listener] of on.mock.calls) expect(off).toHaveBeenCalledWith(type, listener);
   });
 
   it("names a key of the wrong type", async () => {
