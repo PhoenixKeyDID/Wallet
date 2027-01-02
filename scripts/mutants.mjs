@@ -312,6 +312,20 @@ const MUTANTS = [
     marker: "MUT_AUX_LIKE_QUOTE",
   },
   {
+    name: "batch-0102: attached text closes its quote with two single quotes",
+    file: ATTACHED_DATA,
+    from: " && apostrophes < 2",
+    to: " /* MUT_AUX_APOSTROPHES */",
+    marker: "MUT_AUX_APOSTROPHES",
+  },
+  {
+    name: "batch-0102: attached text closes its quote with an accent on no letter",
+    file: ATTACHED_DATA,
+    from: "const alone = mark && !onLetter;",
+    to: "const alone = false; /* MUT_AUX_LONE_MARK */",
+    marker: "MUT_AUX_LONE_MARK",
+  },
+  {
     name: "batch-0102: attached text shows controls and line breaks raw",
     file: ATTACHED_DATA,
     from: "const clear = DRAWN.test(c) &&",
