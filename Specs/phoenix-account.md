@@ -39,9 +39,12 @@ slot.
 - Fetching adds wallets this device lacks. It never replaces one that is here,
   even one that arrived while its copy was loading. A
   copy that cannot be read, or whose vault could not open with any password, is
-  skipped and counted; the others still arrive.
+  skipped and counted; the others still arrive. One that another device replaces
+  while it is read is fetched again, up to three times, so its `rev` is the one
+  of the copy that arrived.
 - A fetched wallet that never opened here can be removed without its password,
-  after a second click. Once it has opened, that way is gone.
+  after a second click. Once it has opened, that way is gone, even when noting
+  the opening failed.
 - The address in a copy is only a claim. The list hides it until the first
   opening has derived it from the vault, and then stores the derived one. If they
   differ, the copy counts as `stale`. Until
@@ -58,8 +61,10 @@ derived by HKDF-SHA-256 from 32 bytes the Phoenix app releases. The associated
 data binds wallet id, DID and `keyRef`.
 
 - Turning it on takes the wallet password first; the phone is asked only after.
-- The password always works, and is the way in when the phone is lost.
-- Changing the password or restoring from the phrase deletes the slot.
+- The password always works, and is the way in when the phone is lost. Typed while
+  the phone is being asked, it opens the wallet and ends that request.
+- Changing the password or restoring from the phrase deletes the slot, also on
+  other entries of the same phrase that the old password opened.
 - A slot belongs to the DID that made it. Signed in as another DID, the owner sees
   that it exists and can turn it off. Signed out, the web page draws no card and
   shows nothing of it.

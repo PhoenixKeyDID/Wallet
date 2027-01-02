@@ -15,7 +15,7 @@
  * The vault is a stand-in: `{ pw, entropyHex }`, opened only by its own `pw`
  * and refused with the real `VaultError("vault_bad_password")` otherwise. What
  * is under test is the screen's gating, not Argon2id or AES-GCM — those have
- * their own vectors in `keystore.test.ts`, including `changeVaultPassword`.
+ * their own vectors in `keystore.test.ts`.
  * The overrides stay untyped so this file does not widen check:keystore-boundary.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
@@ -25,7 +25,7 @@ import type { ReactElement } from "react";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import en from "../../../../locales/en/wallet.json";
 
-type FakeVault = { pw: string; entropyHex: string };
+type FakeVault = { pw: string; entropyHex: string; ct?: string; label?: string; kdf?: object };
 type FakeWallet = {
   id: string;
   label: string;
@@ -95,12 +95,9 @@ vi.mock("@/lib/keystore", async (orig) => {
     ...real,
     openVault: open,
     // Sealed as the stand-in vault, so a restored wallet opens with the same `open`.
-    sealVault: async (e: Uint8Array, pw: string) => ({ pw, entropyHex: Buffer.from(e).toString("hex") }),
-    changeVaultPassword: async (v: FakeVault, oldPw: string, newPw: string) => {
-      const entropy = await open(v, oldPw);
-      entropy.fill(0);
-      if (newPw.length < 10) throw new VaultError("vault_password_too_short");
-      return { ...v, pw: newPw };
+    sealVault: async (e: Uint8Array, pw: string, opts: { label?: string; kdf?: object } = {}) => {
+      if (pw.length < 10) throw new VaultError("vault_password_too_short");
+      return { pw, entropyHex: Buffer.from(e).toString("hex"), ...opts };
     },
     accountFromEntropy: async (_e: Uint8Array, index: number, network: number, _depth?: unknown, derivation?: unknown) => {
       ctx.derivations.push(derivation);
@@ -137,6 +134,8 @@ import { LocalWalletPanel } from "../LocalWalletPanel";
 // every word of their phrases differs from its neighbours, unlike an all-zero
 // seed whose phrase is "abandon" eleven times.
 const DAILY_PW = "daily-password-1";
+/** RFC 9106, second recommended choice: 3 passes over 64 MiB. */
+const EXPORT_COST = { t: 3, m: 65536, p: 1 };
 const SAVINGS_PW = "savings-password-2";
 const DAILY_SEED = "000102030405060708090a0b0c0d0e0f";
 const SAVINGS_SEED = "f0e1d2c3b4a5968778695a4b3c2d1e0f";
@@ -180,8 +179,12 @@ async function unlockWith(password: string) {
 }
 
 /** Popup with Daily (open) and Savings (closed), on Settings. */
-async function openSettings() {
-  ctx.wallets = [wallet("w1", "Daily", DAILY_PW, DAILY_SEED), wallet("w2", "Savings", SAVINGS_PW, SAVINGS_SEED)];
+async function openSettings(more: FakeWallet[] = []) {
+  ctx.wallets = [
+    wallet("w1", "Daily", DAILY_PW, DAILY_SEED),
+    { ...wallet("w2", "Savings", SAVINGS_PW, SAVINGS_SEED), firstAddress: "addr_test1qsavings" },
+    ...more,
+  ];
   await renderWithI18n(<LocalWalletPanel layout="popup" />);
   await unlockWith(DAILY_PW);
   await screen.findByRole("button", { name: en.local_lock_cta });
@@ -404,6 +407,50 @@ describe("popup: changing the password in Settings › Security", () => {
     expect(await screen.findByRole("button", { name: en.local_lock_cta })).toBeTruthy();
   });
 
+  const said = (text: string, n: number) => text.replace("{{n}}", String(n));
+
+  it("moves every other entry of the same seed that the old password opens, each with its own name", async () => {
+    const twin = { ...wallet("w1b", "Daily copy", DAILY_PW, DAILY_SEED), network: 2, accountIndex: 3, didSlot: {} };
+    twin.vault.label = "Daily copy";
+    // Another seed under the same password is another wallet: not this form's business.
+    const other = { ...wallet("w3", "Work", DAILY_PW, SAVINGS_SEED), firstAddress: "addr_test1qwork" };
+    await openSettings([twin, other]);
+    fill(DAILY_PW, NEW_PW, NEW_PW);
+    fireEvent.click(changeButton());
+    await screen.findByText(said(en.local_change_password_others, 1));
+    expect(screen.queryByText(said(en.local_change_password_left, 1))).toBeNull();
+    expect(ctx.puts.map((w) => w.id)).toEqual(["w1", "w1b"]);
+    expect(ctx.puts[1]).toMatchObject({ accountIndex: 3, network: 2, vault: { pw: NEW_PW, label: "Daily copy" } });
+    expect(ctx.puts[1]).not.toHaveProperty("didSlot");
+    expect(allWiped()).toBe(true);
+  });
+
+  it("says so when the same wallet stays behind under another password", async () => {
+    await openSettings([wallet("w1b", "Daily copy", "older-password-9", DAILY_SEED)]);
+    fill(DAILY_PW, NEW_PW, NEW_PW);
+    fireEvent.click(changeButton());
+    await screen.findByText(said(en.local_change_password_left, 1));
+    expect(screen.queryByText(said(en.local_change_password_others, 1))).toBeNull();
+    expect(ctx.puts.map((w) => w.id)).toEqual(["w1"]);
+  });
+
+  it.each([
+    ["changed in another window", en.local_change_password_elsewhere, (w: FakeWallet) => [{ ...w, vault: { ...w.vault, ct: "new" } }]],
+    ["removed in another window", en.local_wallet_missing, () => []],
+  ])("changes nothing when the wallet was %s meanwhile", async (_name, sentence, elsewhere) => {
+    await openSettings([wallet("w1b", "Daily copy", DAILY_PW, DAILY_SEED)]);
+    let release!: () => void;
+    ctx.gate = new Promise<void>((r) => (release = r));
+    fill(DAILY_PW, NEW_PW, NEW_PW);
+    fireEvent.click(changeButton());
+    await new Promise((r) => setTimeout(r, 0));
+    ctx.wallets = ctx.wallets.flatMap((w) => (w.id === "w1" ? elsewhere(w) : [w]));
+    release();
+    await screen.findByText(sentence);
+    expect(ctx.puts).toEqual([]);
+    expect(allWiped()).toBe(true);
+  });
+
   it("a lock empties the form", async () => {
     await openSettings();
     fill(DAILY_PW, NEW_PW, NEW_PW);
@@ -415,6 +462,64 @@ describe("popup: changing the password in Settings › Security", () => {
     expect(field(en.local_change_password_current).value).toBe("");
     expect(field(en.local_change_password_new).value).toBe("");
     expect(field(en.local_change_password_again).value).toBe("");
+  });
+});
+
+describe("popup: exporting the vault file", () => {
+  const field = () => screen.getByLabelText(en.local_export_password) as HTMLInputElement;
+  const exportButton = () => screen.getByRole("button", { name: en.local_export_vault }) as HTMLButtonElement;
+  const type = (value: string) => fireEvent.change(field(), { target: { value } });
+
+  /** The files the page handed to the browser. */
+  function files() {
+    const out: Blob[] = [];
+    vi.spyOn(URL, "createObjectURL").mockImplementation((b) => (out.push(b as Blob), "blob:x"));
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    return out;
+  }
+  afterEach(() => void vi.restoreAllMocks());
+
+  it("asks for the password, and hands out nothing on a wrong one", async () => {
+    const out = files();
+    await openSettings();
+    expect(exportButton().disabled).toBe(true);
+    type("not-the-password");
+    fireEvent.click(exportButton());
+    await screen.findByText(en.vault_bad_password);
+    expect(out).toEqual([]);
+  });
+
+  it("writes a file sealed again at the export cost, and keeps the saved vault as it was", async () => {
+    const out = files();
+    await openSettings();
+    type(DAILY_PW);
+    fireEvent.click(exportButton());
+    await waitFor(() => expect(out).toHaveLength(1));
+    expect(JSON.parse(await out[0]!.text())).toMatchObject({ pw: DAILY_PW, entropyHex: DAILY_SEED, kdf: EXPORT_COST });
+    expect(ctx.puts).toEqual([]);
+    expect(allWiped()).toBe(true);
+    await waitFor(() => expect(field().value).toBe(""));
+  });
+
+  it("hands out nothing once the wallet was locked, and forgets what was typed", async () => {
+    const out = files();
+    await openSettings();
+    let release!: () => void;
+    ctx.gate = new Promise<void>((r) => (release = r));
+    type(DAILY_PW);
+    fireEvent.click(exportButton());
+    fireEvent.click(screen.getByRole("button", { name: en.local_lock_cta }));
+    release();
+    ctx.gate = null;
+    await waitFor(() => expect(ctx.handedOut.length).toBeGreaterThan(opensBeforeRemoval));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(out).toEqual([]);
+    await unlockWith(DAILY_PW);
+    await screen.findByRole("button", { name: en.local_lock_cta });
+    fireEvent.click(screen.getAllByRole("button", { name: en.popup_nav_settings })[0]!);
+    await screen.findByText(en.popup_settings_wallets);
+    expect(field().value).toBe("");
   });
 });
 

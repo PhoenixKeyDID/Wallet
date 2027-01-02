@@ -131,10 +131,16 @@ describe("account copy", () => {
     ["no label", (r) => delete r.label],
     ["no address", (r) => delete r.firstAddress],
     ["no date", (r) => delete r.createdAt],
+    ["a date that is not one", (r) => (r.createdAt = "yesterday")],
   ])("refuses a copy with %s", async (_name, spoil) => {
     const r = JSON.parse(backupRecord(await stored()));
     spoil(r);
     expect(() => walletFromBackup(JSON.stringify(r))).toThrow(expect.objectContaining({ key: "backup_malformed" }));
+  });
+
+  it("cuts a name nobody would type, and keeps the wallet", async () => {
+    const w = { ...(await stored()), label: "x".repeat(5000) };
+    expect(walletFromBackup(backupRecord(w)).label).toBe("x".repeat(200));
   });
 
   it("is stale once the password, account or network changed, and absent for another DID", async () => {

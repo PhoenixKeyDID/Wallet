@@ -186,9 +186,9 @@ describe("idb vault store", () => {
     vi.stubGlobal("indexedDB", f.indexedDB);
     const store = vaultStore();
     await store.put(wallet);
-    await store.removeIf("w1", () => false);
+    await expect(store.removeIf("w1", () => false)).resolves.toBe(false);
     await expect(store.get("w1")).resolves.toEqual(wallet);
-    await store.removeIf("w1", (now) => now.id === "w1");
+    await expect(store.removeIf("w1", (now) => now.id === "w1")).resolves.toBe(true);
     await expect(store.get("w1")).resolves.toBeUndefined();
     expect(f.opened()).toBe(5);
   });

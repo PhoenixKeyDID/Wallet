@@ -78,6 +78,14 @@ export const VAULT_VERSION = 1;
  */
 export const DEFAULT_KDF = { alg: "argon2id", t: 2, m: 19456, p: 1 } as const;
 
+/**
+ * The cost of an exported file: RFC 9106's second choice, 64 MiB and 3 passes.
+ *
+ * A file that left the device can be guessed at for years, and a later release
+ * cannot raise its cost. It is paid once per export, not at every unlock.
+ */
+export const EXPORT_KDF = { t: 3, m: 65536, p: 1 } as const;
+
 const SALT_BYTES = 32;
 const IV_BYTES = 12; // 96 bits, the size AES-GCM is specified for
 const KEY_BYTES = 32; // AES-256

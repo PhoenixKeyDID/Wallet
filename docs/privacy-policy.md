@@ -29,8 +29,9 @@ All of this stays in your browser profile. The extension does not sync or upload
 - **Sites you connected** (their web address only, such as `https://example.com`), kept in session
   storage, which Chrome clears when the browser closes.
 
-If you use "Export encrypted backup", the wallet writes a file to the place you choose. The
-recovery phrase in it is encrypted; the wallet's name is not, and is also part of the file name.
+If you use "Export encrypted backup", the wallet asks for your password and writes a file to the place
+you choose. The recovery phrase in it is encrypted with that password, and changing the password later does
+not change a file you already have; the wallet's name is not, and is also part of the file name.
 
 ## 2. Who the extension contacts, and what they see
 

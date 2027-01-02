@@ -40,7 +40,7 @@ import {
   allAddresses,
   sealVault,
   openVault,
-  changeVaultPassword,
+  EXPORT_KDF,
   vaultToJson,
   MIN_PASSWORD_LENGTH,
   localPort,
@@ -247,6 +247,10 @@ export function LocalWalletPanel({
   /** An i18n key: why the change was refused. */
   const [pwChangeError, setPwChangeError] = useState<string | null>(null);
   const [pwChanged, setPwChanged] = useState(false);
+  /** Other saved entries of the same seed: moved to the new password, and not. */
+  const [pwOthers, setPwOthers] = useState({ moved: 0, left: 0 });
+  const [exportPw, setExportPw] = useState("");
+  const [exportError, setExportError] = useState<string | null>(null);
   /** The restore was entered from "Forgot password?" on the unlock screen. */
   const [forgot, setForgot] = useState(false);
   const [revealed, setRevealed] = useState<string | null>(null);
@@ -378,6 +382,8 @@ export function LocalWalletPanel({
       setNewPw2("");
       setPwChangeError(null);
       setPwChanged(false);
+      setExportPw("");
+      setExportError(null);
       // The next wallet opened starts on its own home screen, not on the
       // previous one's settings.
       setPopupView("home");
@@ -614,7 +620,7 @@ export function LocalWalletPanel({
     signal?: AbortSignal,
   ) => {
     const w = await store.get(walletId);
-    if (!w) throw new Error("local_wallet_missing");
+    if (!w) throw { key: "local_wallet_missing" };
     // Taken before the slow part, checked after it. Argon2id plus a full
     // account derivation is hundreds of milliseconds at best, and during that
     // window the user can press Lock, hide the tab, or let the idle timer fire.
@@ -644,7 +650,7 @@ export function LocalWalletPanel({
       // `finally`, not a plain next statement: a derivation that throws would
       // otherwise leave the seed — the one secret that regenerates every key
       // for every account — alive in the heap until the collector happens to
-      // run. This is the idiom `changeVaultPassword` already uses.
+      // run. Everything in the keystore that opens a vault does the same.
       entropy.fill(0);
     }
     // `session.unlock` wipes whatever account was open before it stores the new
@@ -661,6 +667,7 @@ export function LocalWalletPanel({
     // reveal and export name the wallet picked meanwhile over this one's
     // address and balance.
     setActiveId(w.id);
+    openedHere.current.add(w.id);
     // "That password did not open this wallet" from a try before this one is
     // now false; clear it rather than leave it over the open wallet.
     announceNoticesStale();
@@ -689,8 +696,15 @@ export function LocalWalletPanel({
       // another window may have changed its password in those seconds, and
       // writing the old copy back would bring the old password back with it.
       const proven = provenAddress === null ? {} : { firstAddress: provenAddress, addressUnproven: undefined };
-      await store.edit(w.id, (now) => now && { ...now, accountIndex: index, network: target, ...proven });
-      await refresh();
+      // The wallet is open by now. A write that fails is said, and the screen
+      // still follows: otherwise the keys are live behind an unlock form.
+      try {
+        const kept = await store.edit(w.id, (now) => now && { ...now, accountIndex: index, network: target, ...proven });
+        if (!kept) throw { key: "local_wallet_open_unsaved" };
+        await refresh();
+      } catch (e) {
+        err(e);
+      }
     }
     setStep("open");
     void loadBalance(acct);
@@ -707,7 +721,15 @@ export function LocalWalletPanel({
   const unlock = async (id: string | null = activeId) => {
     // An empty password cannot open anything, and Enter reaches here even
     // while the button is disabled for it: refuse before the Argon2id run.
-    if (!id || busy || !pw) return;
+    // A request on the phone does not hold the password up: it ends here.
+    const asking = phoneRequest.current;
+    if (!id || (busy && !asking) || !pw) return;
+    if (asking) {
+      phoneRequest.current = null;
+      asking.abort();
+      setPhoneShown(null);
+      setPhoneWaiting(false);
+    }
     // The popup picks the wallet on the unlock screen itself instead of on a
     // list before it, so the id arrives here; the page passes nothing and gets
     // the one it already chose. It becomes the active wallet in `openAccount`,
@@ -716,7 +738,7 @@ export function LocalWalletPanel({
     setBusy(true);
     try {
       const w = await store.get(id);
-      if (!w) throw new Error("local_wallet_missing");
+      if (!w) throw { key: "local_wallet_missing" };
       await openAccount(id, pw, w.accountIndex ?? 0);
       setPw("");
     } catch (e) {
@@ -728,7 +750,13 @@ export function LocalWalletPanel({
 
   // ── Phoenix account ───────────────────────────────────────────────────────
 
-  /** The request the unlock screen has open on the phone, and what it shows. */
+  /** The DID signed in now, for work that began under another one. */
+  const didNow = useRef(phoenixAccount?.did);
+  didNow.current = phoenixAccount?.did;
+  /**
+   * The request the unlock screen has open on the phone, and what it shows.
+   * Set only while one runs: `unlock` reads it as leave to end that request.
+   */
   const phoneRequest = useRef<AbortController | null>(null);
   const [phoneShown, setPhoneShown] = useState<PhoneRequest | null>(null);
   const [phoneWaiting, setPhoneWaiting] = useState(false);
@@ -802,9 +830,13 @@ export function LocalWalletPanel({
     } catch (e) {
       if (!ctl.signal.aborted) toastApiError(new Error(sentence(e)));
     } finally {
-      setPhoneShown(null);
-      setPhoneWaiting(false);
-      setBusy(false);
+      // Not when the password took over: `busy` is its own by then.
+      if (phoneRequest.current === ctl) {
+        phoneRequest.current = null;
+        setPhoneShown(null);
+        setPhoneWaiting(false);
+        setBusy(false);
+      }
     }
   };
 
@@ -882,8 +914,11 @@ export function LocalWalletPanel({
       await untilAborted(signal, fromHost(() => host.save({ id: w.id, rev, record })));
       const readBack = await untilAborted(signal, fromHost(() => host.load(w.id)));
       if (readBack !== record) throw { key: "account_backup_unconfirmed" };
-      const mark = backupMark(w, phoenixAccount.did, rev);
-      await store.edit(w.id, (now) => now && { ...now, backup: mark });
+      const { did } = phoenixAccount;
+      const mark = backupMark(w, did, rev);
+      // Another DID signed in meanwhile: a mark of the old one would take the
+      // place of the one this wallet may have for them.
+      await store.edit(w.id, (now) => (now && didNow.current === did ? { ...now, backup: mark } : undefined));
       await refresh();
       return null;
     } catch (e) {
@@ -897,6 +932,29 @@ export function LocalWalletPanel({
     const copy = (await copiesIn(phoenixAccount.backup)).find((c) => c.id === w.id);
     if (!copy) return "gone";
     return copy.rev === w.backup?.rev ? "held" : "replaced";
+  };
+
+  /**
+   * One copy, with the `rev` it was saved under. Another device may save over it
+   * between the list and the load, and a `rev` from before would then say "this
+   * device replaced it" about the very copy that arrived. So the list is asked
+   * again, and the load repeated while the two disagree.
+   */
+  const loadCopy = async (
+    host: NonNullable<PhoenixAccount["backup"]>,
+    { id, rev }: { id: string; rev: string },
+    signal: AbortSignal,
+  ) => {
+    let listed = rev;
+    for (let tries = 0; tries < 3; tries += 1) {
+      const w = walletFromBackup(await untilAborted(signal, fromHost(() => host.load(id))));
+      if (w.id !== id) throw { key: "backup_malformed" };
+      const now = (await untilAborted(signal, copiesIn(host))).find((c) => c.id === id)?.rev;
+      if (now === listed) return { w, rev: listed };
+      if (now === undefined) break;
+      listed = now;
+    }
+    throw new Error("the copy changed or went away while it was read");
   };
 
   /**
@@ -919,12 +977,13 @@ export function LocalWalletPanel({
     let unread = 0;
     const said: string[] = [];
     try {
-      for (const { id, rev } of await untilAborted(ctl.signal, copiesIn(host))) {
+      for (const copy of await untilAborted(ctl.signal, copiesIn(host))) {
+        const { id } = copy;
         if (await store.get(id)) continue;
         let w: StoredWallet;
+        let rev: string;
         try {
-          w = walletFromBackup(await untilAborted(ctl.signal, fromHost(() => host.load(id))));
-          if (w.id !== id) throw { key: "backup_malformed" };
+          ({ w, rev } = await loadCopy(host, copy, ctl.signal));
         } catch (e) {
           if (ctl.signal.aborted) throw e;
           unread += 1;
@@ -959,13 +1018,20 @@ export function LocalWalletPanel({
    * did open keeps the form that asks for its password and words.
    */
   const [droppingCopy, setDroppingCopy] = useState<string | null>(null);
+  /**
+   * Wallets whose keys were open on this page. The record says so too, unless
+   * writing it failed, and then it still reads as a copy nobody opened.
+   */
+  const openedHere = useRef(new Set<string>());
+  const droppable = (w: StoredWallet) => w.addressUnproven === true && !openedHere.current.has(w.id);
   const dropCopy = async (id: string) => {
     if (busy) return;
     setBusy(true);
     try {
-      await store.removeIf(id, (now) => now.addressUnproven === true);
+      const gone = await store.removeIf(id, droppable);
       setDroppingCopy(null);
       await refresh();
+      if (!gone) toastInfo("account_copy_not_removed");
     } catch (e) {
       err(e);
     } finally {
@@ -1007,7 +1073,7 @@ export function LocalWalletPanel({
     setRemoveError(null);
     try {
       const w = await store.get(id);
-      if (!w) throw new Error("local_wallet_missing");
+      if (!w) throw { key: "local_wallet_missing" };
       const entropy = await openVault(w.vault, removePw);
       // 4 bytes of entropy per 3 words: 16 → 12, 32 → 24.
       const wordCount = (entropy.length * 3) / 4;
@@ -1042,7 +1108,7 @@ export function LocalWalletPanel({
     setRemoveError(null);
     try {
       const w = await store.get(id);
-      if (!w) throw new Error("local_wallet_missing");
+      if (!w) throw { key: "local_wallet_missing" };
       const entropy = await openVault(w.vault, removePw);
       let match = false;
       try {
@@ -1067,9 +1133,13 @@ export function LocalWalletPanel({
 
   /**
    * Settings › Security: re-encrypt the open wallet's vault under a new
-   * password. The current password must open it (`changeVaultPassword` opens
-   * the vault first and throws `vault_bad_password` otherwise), so a wrong one
-   * changes nothing — the store is written only with the new vault.
+   * password. The current password must open it, so a wrong one changes
+   * nothing — the store is written only with the new vault.
+   *
+   * The same phrase may be saved more than once. An entry left behind would
+   * still open with the password the person is getting rid of, so every entry
+   * that the old password opens onto this same seed moves too, and the screen
+   * says how many did and how many could not.
    */
   const changePassword = async () => {
     if (!activeId || busy || !oldPw || newPw.length < MIN_PASSWORD_LENGTH || newPw !== newPw2) return;
@@ -1084,21 +1154,59 @@ export function LocalWalletPanel({
     const epoch = session.epoch();
     try {
       const w = await store.get(activeId);
-      if (!w) throw new Error("local_wallet_missing");
-      const vault = await changeVaultPassword(w.vault, oldPw, newPw);
-      // A person changes the password to shut somebody out. A slot turned on by
-      // whoever knew the old one would leave them a way in, so it goes too.
-      const kept = await store.edit(activeId, (saved) => {
-        if (!saved) return undefined;
-        const { didSlot: _ended, ...now } = saved;
-        return { ...now, vault };
-      });
-      if (!kept) throw new Error("local_wallet_missing");
+      if (!w) throw { key: "local_wallet_missing" };
+      const others = (await store.list()).filter((o) => o.id !== w.id);
+      const entropy = await openVault(w.vault, oldPw);
+      let moved = 0;
+      let left = 0;
+      try {
+        const vault = await sealVault(entropy, newPw, { label: w.vault.label });
+        // A person changes the password to shut somebody out. A slot turned on by
+        // whoever knew the old one would leave them a way in, so it goes too.
+        // Not over a vault sealed again in another window while this one was being
+        // opened: that window told the person its password is the one in force.
+        const kept = await store.edit(w.id, (saved) => {
+          if (!saved || saved.vault.ct !== w.vault.ct) return undefined;
+          const { didSlot: _ended, ...now } = saved;
+          return { ...now, vault };
+        });
+        if (!kept) {
+          throw { key: (await store.get(w.id)) ? "local_change_password_elsewhere" : "local_wallet_missing" };
+        }
+        const { label: _own, ...bare } = vault;
+        for (const o of others) {
+          // Same address and network: this wallet, whatever its password is.
+          let same = !o.addressUnproven && o.firstAddress === w.firstAddress && o.network === w.network;
+          let sealed = false;
+          try {
+            const theirs = await openVault(o.vault, oldPw);
+            same = theirs.length === entropy.length && theirs.every((b, i) => b === entropy[i]);
+            theirs.fill(0);
+            sealed =
+              same &&
+              (await store.edit(o.id, (saved) => {
+                if (!saved || saved.vault.ct !== o.vault.ct) return undefined;
+                const { didSlot: _ended, ...now } = saved;
+                const name = o.vault.label;
+                return { ...now, vault: name ? { ...bare, label: name } : bare };
+              }));
+          } catch (e) {
+            // Another password opens it, or the write failed. Counted below when
+            // it is this wallet; no business of this form when it is not.
+            if ((e as { key?: string })?.key !== "vault_bad_password") console.error("[wallet] entry not re-sealed:", e);
+          }
+          if (sealed) moved += 1;
+          else if (same) left += 1;
+        }
+      } finally {
+        entropy.fill(0);
+      }
       await refresh();
       if (session.epoch() !== epoch) return;
       setOldPw("");
       setNewPw("");
       setNewPw2("");
+      setPwOthers({ moved, left });
       setPwChanged(true);
     } catch (e) {
       if (session.epoch() !== epoch) return;
@@ -1252,16 +1360,40 @@ export function LocalWalletPanel({
     }
   };
 
+  /**
+   * The password is asked for two reasons: whoever finds the wallet open must not
+   * walk off with a file to guess at, and the file is sealed again at a higher
+   * cost (`EXPORT_KDF`), because once it has left nothing here can change it.
+   */
   const exportVault = async () => {
-    if (!activeId) return;
-    const w = await store.get(activeId);
-    if (!w) return;
-    const blob = new Blob([vaultToJson(w.vault)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${w.label.replace(/\s+/g, "-")}.vault.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    if (!activeId || busy || !exportPw) return;
+    setBusy(true);
+    setExportError(null);
+    const epoch = session.epoch();
+    try {
+      const w = await store.get(activeId);
+      if (!w) throw { key: "local_wallet_missing" };
+      const entropy = await openVault(w.vault, exportPw);
+      let vault;
+      try {
+        vault = await sealVault(entropy, exportPw, { label: w.vault.label, kdf: EXPORT_KDF });
+      } finally {
+        entropy.fill(0);
+      }
+      if (session.epoch() !== epoch) return;
+      setExportPw("");
+      const blob = new Blob([vaultToJson(vault)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${w.label.replace(/\s+/g, "-")}.vault.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch (e) {
+      if (session.epoch() !== epoch) return;
+      setExportError(refusalKey(e));
+    } finally {
+      setBusy(false);
+    }
   };
 
   // ── shared pieces ─────────────────────────────────────────────────────────
@@ -1527,11 +1659,28 @@ export function LocalWalletPanel({
               </select>
             </label>
 
-            <div className="flex flex-wrap gap-2">
-              <button className={btnCls} onClick={() => void exportVault()}>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                className={`${inputCls} max-w-xs`}
+                type="password"
+                aria-label={t("local_export_password")}
+                placeholder={t("local_export_password")}
+                value={exportPw}
+                autoComplete="current-password"
+                onChange={(e) => {
+                  setExportPw(e.target.value);
+                  setExportError(null);
+                }}
+              />
+              <button className={btnCls} disabled={busy || !exportPw} onClick={() => void exportVault()}>
                 {t("local_export_vault")}
               </button>
             </div>
+            {exportError && (
+              <p className="text-xs text-amber-brand" role="alert">
+                {t(exportError, { defaultValue: exportError })}
+              </p>
+            )}
             <p className="text-xs text-text-hint">{t("local_export_note")}</p>
 
             <div className="space-y-2 border-t border-border-soft pt-3">
@@ -1588,6 +1737,16 @@ export function LocalWalletPanel({
               {pwChanged && (
                 <p className="text-xs text-text-dim" role="status">
                   {t("local_change_password_done")}
+                </p>
+              )}
+              {pwChanged && pwOthers.moved > 0 && (
+                <p className="text-xs text-text-dim" role="status">
+                  {t("local_change_password_others", { n: pwOthers.moved })}
+                </p>
+              )}
+              {pwChanged && pwOthers.left > 0 && (
+                <p className="text-xs text-amber-brand" role="alert">
+                  {t("local_change_password_left", { n: pwOthers.left })}
                 </p>
               )}
               <button
@@ -2238,12 +2397,12 @@ export function LocalWalletPanel({
                   >
                     {t("local_unlock_cta")}
                   </button>
-                  {w.addressUnproven && droppingCopy !== w.id && (
+                  {droppable(w) && droppingCopy !== w.id && (
                     <button className={btnCls} disabled={busy} onClick={() => setDroppingCopy(w.id)}>
                       {t("account_copy_remove")}
                     </button>
                   )}
-                  {w.addressUnproven && droppingCopy === w.id && (
+                  {droppable(w) && droppingCopy === w.id && (
                     <div className="w-full space-y-2">
                       <p className="text-xs text-text-dim">{t("account_copy_remove_note")}</p>
                       <div className="flex flex-wrap gap-2">
@@ -2349,8 +2508,8 @@ export function LocalWalletPanel({
             }}
           />
           <div className="flex gap-2">
-            <button className={primaryCls} disabled={busy || !pw} onClick={() => void unlock()}>
-              {busy ? t("local_unlocking") : t("local_unlock_cta")}
+            <button className={primaryCls} disabled={(busy && !phoneWaiting) || !pw} onClick={() => void unlock()}>
+              {busy && !phoneWaiting ? t("local_unlocking") : t("local_unlock_cta")}
             </button>
             <button
               className={btnCls}

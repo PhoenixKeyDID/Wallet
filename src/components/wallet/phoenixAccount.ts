@@ -9,7 +9,8 @@
  * To tell the owner why a call failed, reject with `{ ownerMessage }`, already in
  * their language. Any other rejection shows the wallet's own sentence.
  *
- * A different `did` ends any request still open on the phone.
+ * A different `did` ends any request still open on the phone. So does opening
+ * the wallet with its password.
  */
 
 /** How long a request and its key are good for: three minutes to approve, three to come back. */
@@ -145,6 +146,7 @@ export function askPhone(
     let ended = false;
     const end = (why: unknown) => {
       ended = true;
+      signal.removeEventListener("abort", stop);
       reject(why);
       asking.abort();
     };
@@ -164,7 +166,13 @@ export function askPhone(
     };
     fromHost<unknown>(() => account.requestUnlockKey({ keyRef, signal: asking.signal, onRequest: show }))
       .then((key) => {
-        if (!(key instanceof Uint8Array)) throw { key: BAD_KEY };
+        if (!(key instanceof Uint8Array)) {
+          // Most likely the key itself in the wrong wrapping: wiped all the same.
+          const other: unknown = key;
+          if (ArrayBuffer.isView(other)) new Uint8Array(other.buffer, other.byteOffset, other.byteLength).fill(0);
+          else if (other instanceof ArrayBuffer) new Uint8Array(other).fill(0);
+          throw { key: BAD_KEY };
+        }
         if (ended || key.length !== KEY_BYTES) {
           key.fill(0);
           throw { key: BAD_KEY };

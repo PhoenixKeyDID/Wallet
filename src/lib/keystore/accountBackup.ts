@@ -46,6 +46,9 @@ export function backupMark(w: StoredWallet, did: string, rev: string): BackupMar
 
 const KIND = "phoenix-wallet-backup";
 
+/** Longer than anyone names a wallet. A copy's label is cut here, not refused. */
+const LABEL_MAX = 200;
+
 /** The text handed to the host. Never includes the DID slot. */
 export function backupRecord(w: StoredWallet): string {
   return JSON.stringify({
@@ -87,6 +90,7 @@ export function walletFromBackup(text: string): StoredWallet {
     typeof label !== "string" ||
     typeof firstAddress !== "string" ||
     typeof createdAt !== "string" ||
+    Number.isNaN(Date.parse(createdAt)) ||
     !(network === 0 || network === 1 || network === 2) ||
     typeof accountIndex !== "number" ||
     !Number.isInteger(accountIndex) ||
@@ -105,7 +109,7 @@ export function walletFromBackup(text: string): StoredWallet {
   if (!vaultIsOpenable(vault)) throw new VaultError("backup_malformed");
   return {
     id,
-    label,
+    label: label.slice(0, LABEL_MAX),
     vault,
     firstAddress,
     addressUnproven: true,
